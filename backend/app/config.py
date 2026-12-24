@@ -29,6 +29,13 @@ SHORTLIST_SIZE = _int("SHORTLIST_SIZE", 60)
 # Processus d'analyse audio : on laisse de la marge au reste de la machine.
 AUDIO_WORKERS = _int("AUDIO_WORKERS", max(1, min(5, (os.cpu_count() or 2) - 2)))
 
+# Taille maximale du cache local, en mégaoctets.
+CACHE_MAX_MB = _int("CACHE_MAX_MB", 300)
+# Noms sous lesquels l'application accepte d'être appelée (protège du « DNS rebinding »).
+ALLOWED_HOSTS = [
+    h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()
+] or ["localhost", "127.0.0.1", "[::1]"]
+
 USER_AGENT = "music-similarity-finder/1.0"
 
 DAY = 86_400

@@ -20,7 +20,7 @@ from ..config import MODEL_PATH
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-VERSION = 1  # à incrémenter si le calcul change : invalide les analyses en cache
+VERSION = 2  # à incrémenter si le calcul change : invalide les analyses en cache
 SR = 22_050
 MODEL_SR = 16_000
 
@@ -114,6 +114,19 @@ def _tonality(chroma: np.ndarray) -> tuple[int, int, float]:
     return int(key), int(mode), round(clarity, 3)
 
 
+def waveform(y: np.ndarray, bars: int = 96) -> list[int]:
+    """Niveau de chaque tranche de l'extrait (0 à 100), pour dessiner sa forme d'onde."""
+    levels = np.array([np.sqrt(np.mean(part**2)) for part in np.array_split(y, bars)])
+    return [int(round(v)) for v in 100 * (levels / (levels.max() + 1e-9)) ** 0.8]
+
+
+def loudness(y: np.ndarray) -> float:
+    """Niveau moyen perçu en dB, sans les silences : sert à égaliser deux extraits comparés."""
+    frames = y[: len(y) // SR * SR].reshape(-1, SR // 2)
+    levels = 20 * np.log10(np.sqrt(np.mean(frames**2, axis=1)) + 1e-9)
+    return round(float(np.mean(levels[levels > levels.max() - 20])), 1)
+
+
 def describe(y: np.ndarray) -> dict[str, Any]:
     """Descripteurs librosa, calculés sur un seul spectrogramme pour aller vite."""
     import librosa
@@ -163,7 +176,7 @@ def describe(y: np.ndarray) -> dict[str, Any]:
 
 def analyze(data: bytes) -> dict[str, Any]:
     y = decode(data)
-    result = describe(y)
+    result = describe(y) | {"waveform": waveform(y), "loudness": loudness(y)}
     embedded = embed(y)
     if embedded is not None:
         vector, styles = embedded

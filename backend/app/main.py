@@ -6,18 +6,20 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Path, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audio.pool import AudioPool
 from .cache import Cache
-from .config import DATA_DIR, FRONTEND_DIST, MODEL_PATH
+from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
-from .pipeline import Finder, TrackNotFound
-from .scoring.engine import DEFAULT_WEIGHTS
+from .pipeline import SOURCE_NAMES, Finder, TrackNotFound
+from .security import SecurityHeaders
 from .sources.links import looks_like_url, parse_link
 from .text import is_imitation
 
@@ -29,6 +31,8 @@ log = logging.getLogger("music-finder")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     http, cache, pool = Http(), Cache(DATA_DIR / "cache.sqlite"), AudioPool()
+    if removed := cache.trim(CACHE_MAX_MB * 1_000_000):
+        log.info("Cache allégé de %d entrées", removed)
     pool.start()
     app.state.finder = Finder(http, cache, pool)
     yield
@@ -37,7 +41,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     cache.close()
 
 
-app = FastAPI(title="Music Similarity Finder", lifespan=lifespan)
+app = FastAPI(title="Music Finder", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+app.add_middleware(SecurityHeaders)
+
+
+MAX_ID = 10**15
+TrackId = Annotated[int, Query(gt=0, lt=MAX_ID)]
 
 
 def _finder(request: Request) -> Finder:
@@ -46,7 +56,16 @@ def _finder(request: Request) -> Finder:
 
 @app.exception_handler(SourceError)
 async def source_error(_: Request, exc: SourceError) -> JSONResponse:
-    return JSONResponse({"detail": f"{exc.source} n'a pas répondu : {exc.message}"}, status_code=502)
+    return JSONResponse({"detail": _unavailable(exc)}, status_code=502)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_: Request, __: RequestValidationError) -> JSONResponse:
+    return JSONResponse({"detail": "Demande invalide."}, status_code=422)
+
+
+def _unavailable(exc: SourceError) -> str:
+    return f"{SOURCE_NAMES.get(exc.source, exc.source)} ne répond pas pour le moment. Réessaie dans un instant."
 
 
 @app.get("/api/search")
@@ -75,7 +94,7 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
 
 @app.get("/api/similar/stream")
 async def similar_stream(
-    request: Request, track_id: int = Query(gt=0), refresh: bool = False
+    request: Request, track_id: TrackId, refresh: bool = False
 ) -> StreamingResponse:
     """Résultats progressifs au format Server-Sent Events."""
 
@@ -86,7 +105,7 @@ async def similar_stream(
         except TrackNotFound as exc:
             yield _failure(str(exc))
         except SourceError as exc:
-            yield _failure(f"{exc.source} n'a pas répondu : {exc.message}")
+            yield _failure(_unavailable(exc))
         except Exception:
             log.exception("Recherche interrompue pour %s", track_id)
             yield _failure("La recherche a échoué. Réessaie dans un instant.")
@@ -102,7 +121,7 @@ def _failure(message: str) -> str:
 
 
 @app.get("/api/similar")
-async def similar(request: Request, track_id: int = Query(gt=0), refresh: bool = False) -> dict[str, Any]:
+async def similar(request: Request, track_id: TrackId, refresh: bool = False) -> dict[str, Any]:
     """Même recherche en une seule réponse, pour un usage en script."""
     source, tracks, last = None, {}, {}
     try:
@@ -120,7 +139,7 @@ async def similar(request: Request, track_id: int = Query(gt=0), refresh: bool =
 
 
 @app.get("/api/preview/{track_id}")
-async def preview(request: Request, track_id: int) -> RedirectResponse:
+async def preview(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> RedirectResponse:
     """Redirige vers l'extrait de 30 s, avec un lien toujours valide."""
     try:
         url = await _finder(request).preview_url(track_id)
@@ -131,11 +150,6 @@ async def preview(request: Request, track_id: int) -> RedirectResponse:
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/config")
-async def config(request: Request) -> dict[str, Any]:
-    return {"weights": DEFAULT_WEIGHTS, "lastfm": _finder(request).lastfm.enabled}
-
-
 @app.get("/api/health")
 async def health(request: Request) -> dict[str, Any]:
     finder = _finder(request)
@@ -143,6 +157,11 @@ async def health(request: Request) -> dict[str, Any]:
         "ok": True, "model": MODEL_PATH.exists(), "lastfm": finder.lastfm.enabled,
         "sources": finder.http.health, "cache": finder.cache.stats(),
     }
+
+
+@app.get("/api/{path:path}")
+async def unknown(path: str) -> None:
+    raise HTTPException(404, "Adresse inconnue.")
 
 
 if FRONTEND_DIST.exists():

@@ -90,6 +90,23 @@ class Cache:
         finally:
             self._inflight.pop(slot, None)
 
+    def trim(self, max_bytes: int) -> int:
+        """Si le cache dépasse sa taille maximale, retire les entrées les plus proches de l'expiration."""
+        with self._lock:
+            size = self._db.execute("SELECT COALESCE(SUM(LENGTH(value)), 0) FROM entries").fetchone()[0]
+            if size <= max_bytes:
+                return 0
+            doomed, freed = [], 0
+            for ns, key, length in self._db.execute("SELECT ns, key, LENGTH(value) FROM entries ORDER BY expires"):
+                if size - freed <= max_bytes * 0.8:
+                    break
+                doomed.append((ns, key))
+                freed += length
+            with self._db:
+                self._db.executemany("DELETE FROM entries WHERE ns = ? AND key = ?", doomed)
+            self._db.execute("VACUUM")
+            return len(doomed)
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             return dict(self._db.execute("SELECT ns, COUNT(*) FROM entries GROUP BY ns").fetchall())

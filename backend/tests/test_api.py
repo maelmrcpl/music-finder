@@ -1,0 +1,126 @@
+"""API HTTP, avec le faux internet de test_pipeline."""
+
+import asyncio
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app import main
+from backend.app.broadcast import Broadcast
+from backend.app.cache import Cache
+from backend.tests.test_pipeline import OTHERS, final, make, run  # noqa: F401
+
+
+@pytest.fixture
+def client(make):  # noqa: F811
+    finder, internet = make()
+    main.app.state.finder = finder
+    test_client = TestClient(main.app, base_url="http://localhost", follow_redirects=False)
+    test_client.internet = internet
+    return test_client
+
+
+def events(response):
+    return [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
+
+
+def test_flux_de_resultats(client):
+    response = client.get("/api/similar/stream?track_id=1")
+    assert response.headers["content-type"].startswith("text/event-stream")
+    received = events(response)
+    assert received[-1]["type"] == "done" and len(final(received)) == len(OTHERS)
+    track = next(iter(final(received).values()))
+    assert {"isrc", "popularity", "waveform", "loudness"} <= track.keys()
+
+
+def test_reponse_unique_pour_les_scripts(client):
+    body = client.get("/api/similar?track_id=1").json()
+    scores = [t["score"] for t in body["tracks"]]
+    assert len(scores) == len(OTHERS) and scores == sorted(scores, reverse=True)
+
+
+def test_titre_inconnu(client):
+    assert events(client.get("/api/similar/stream?track_id=999"))[-1]["type"] == "failure"
+    assert client.get("/api/similar?track_id=999").status_code == 404
+    assert client.get("/api/preview/999").status_code == 404
+
+
+def test_extrait_redirige(client):
+    response = client.get("/api/preview/2")
+    assert response.status_code == 302 and response.headers["location"] == "https://cdn.test/2.mp3"
+
+
+@pytest.mark.parametrize("path", [
+    "/api/search", "/api/search?q=", "/api/search?q=" + "a" * 301, "/api/similar?track_id=abc",
+    "/api/similar?track_id=-1", "/api/preview/abc", "/api/similar?track_id=99999999999999999999999",
+])
+def test_demandes_invalides(client, path):
+    response = client.get(path)
+    assert response.status_code == 422 and isinstance(response.json()["detail"], str)
+
+
+def test_lien_non_reconnu(client):
+    response = client.get("/api/search", params={"q": "https://exemple.fr/track/1"})
+    assert response.status_code == 422 and "Lien non reconnu" in response.json()["detail"]
+
+
+def test_adresse_inconnue(client):
+    response = client.get("/api/nimporte/quoi")
+    assert response.status_code == 404 and response.json() == {"detail": "Adresse inconnue."}
+
+
+def test_source_en_panne(make):  # noqa: F811
+    main.app.state.finder, _ = make(down=["deezer"])
+    response = TestClient(main.app, base_url="http://localhost").get("/api/search?q=test")
+    assert response.status_code == 502 and "Deezer ne répond pas" in response.json()["detail"]
+
+
+def test_en_tetes_de_securite(client):
+    for path in ("/api/health", "/api/nimporte", "/api/similar/stream?track_id=1"):
+        headers = client.get(path).headers
+        assert "default-src 'self'" in headers["content-security-policy"]
+        assert headers["x-content-type-options"] == "nosniff"
+
+
+def test_hote_etranger_refuse(client):
+    assert client.get("/api/health", headers={"host": "pirate.example"}).status_code == 400
+
+
+async def test_recherches_simultanees_partagees(make):  # noqa: F811
+    alone, internet_alone = make()
+    await run(alone)
+    finder, internet = make()
+    results = await asyncio.gather(*(run(finder) for _ in range(4)))
+    assert all(final(r) == final(results[0]) for r in results)
+    assert len(internet.calls) == len(internet_alone.calls)
+    assert finder._running == {}
+
+
+async def test_diffusion_abandonnee_sans_auditeur(monkeypatch):
+    monkeypatch.setattr("backend.app.broadcast.GRACE", 0.01)
+    ended = []
+
+    async def endless():
+        while True:
+            yield {"n": 1}
+            await asyncio.sleep(0.001)
+
+    broadcast = Broadcast(endless, lambda: ended.append(True))
+    stream = broadcast.listen()
+    await anext(stream)
+    await stream.aclose()
+    await asyncio.sleep(0.05)
+    assert ended == [True]
+
+
+def test_cache_borne(tmp_path):
+    cache = Cache(tmp_path / "c.sqlite")
+    import os
+
+    for i in range(50):
+        cache.set("t", str(i), os.urandom(1000).hex(), ttl=1000 + i)
+    assert cache.trim(10_000_000) == 0
+    assert cache.trim(20_000) > 0
+    left = cache.get_many("t", map(str, range(50)))
+    assert "49" in left and "0" not in left

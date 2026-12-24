@@ -15,6 +15,7 @@ from . import text
 from .audio import analysis
 from .audio.calibration import MOOD_FIELDS
 from .audio.pool import AudioPool
+from .broadcast import Broadcast
 from .cache import MISSING, Cache
 from .config import DAY, LASTFM_API_KEY, SHORTLIST_SIZE
 from .http import Http, SourceError
@@ -31,11 +32,12 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 2
+RESULTS_VERSION = 3
 PLAYLISTS = 22  # le quota Deezer (50 appels par 5 s) est la principale limite de vitesse
 SOURCE_NAMES = {
     "deezer": "Deezer", "reccobeats": "ReccoBeats", "listenbrainz": "ListenBrainz",
-    "musicbrainz": "MusicBrainz", "lastfm": "Last.fm", "audio": "Les extraits audio",
+    "musicbrainz": "MusicBrainz", "lastfm": "Last.fm", "itunes": "iTunes", "youtube": "YouTube",
+    "audio": "Le serveur d'extraits",
 }
 
 Event = dict[str, Any]
@@ -85,11 +87,25 @@ class Finder:
         self.lastfm = LastFm(http, cache, LASTFM_API_KEY)
         self.itunes = ITunes(http, cache)
         self.links = LinkResolver(http, self.deezer, self.recco)
+        self._running: dict[int, Broadcast] = {}
 
     # ---------------------------------------------------------------- recherche
 
     async def similar(self, track_id: int, *, refresh: bool = False) -> AsyncIterator[Event]:
-        """Événements successifs : progress, source, results, update, done."""
+        """Événements successifs : progress, source, results, update, done.
+
+        Deux demandes simultanées pour le même titre partagent une seule recherche.
+        """
+        shared = self._running.get(track_id)
+        if shared is None:
+            shared = Broadcast(
+                lambda: self._search(track_id, refresh), lambda: self._running.pop(track_id, None)
+            )
+            self._running[track_id] = shared
+        async for event in shared.listen():
+            yield event
+
+    async def _search(self, track_id: int, refresh: bool) -> AsyncIterator[Event]:
         started = time.monotonic()
         # La clé Last.fm change les résultats : elle fait partie de l'identité du cache.
         cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{SHORTLIST_SIZE}|{int(self.lastfm.enabled)}|{track_id}"
@@ -480,6 +496,10 @@ class Finder:
             "mood_estimated": bool(profile.mood) and profile.mood_confidence < 1,
             "tags": sorted(c.tags, key=lambda t: -c.tags[t])[:8],
             "analysed": c.audio is not None,
+            "isrc": track.get("isrc") or c.isrc,
+            "popularity": round(min(1.0, track.get("rank", 0) / 1_000_000), 3),
+            "waveform": (c.audio or {}).get("waveform"),
+            "loudness": (c.audio or {}).get("loudness"),
         }
         if c.criteria:
             result["criteria"] = c.criteria
