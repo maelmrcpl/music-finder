@@ -32,8 +32,9 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 3
+RESULTS_VERSION = 4
 PLAYLISTS = 22  # le quota Deezer (50 appels par 5 s) est la principale limite de vitesse
+NICHE_RANK = 500_000  # sur 1 000 000 : environ un tiers des candidats sont en dessous
 SOURCE_NAMES = {
     "deezer": "Deezer", "reccobeats": "ReccoBeats", "listenbrainz": "ListenBrainz",
     "musicbrainz": "MusicBrainz", "lastfm": "Last.fm", "itunes": "iTunes", "youtube": "YouTube",
@@ -153,6 +154,7 @@ class Finder:
         yield {"type": "results", "tracks": [self._present(c) for c in ready]}
 
         shortlist = await self._resolve(source, selected, warnings)
+        await self._complete_features(shortlist, warnings)
         if self.lastfm.enabled:
             await self._lastfm_tags(source, shortlist, warnings)
             space = TagSpace([source.tags, *(c.tags for c in candidates)])
@@ -349,6 +351,21 @@ class Finder:
         source.refresh()
         return TagSpace([source.tags, *(c.tags for c in candidates)])
 
+    async def _complete_features(self, shortlist: list[Candidate], warnings: list[str]) -> None:
+        """Les listes Deezer omettent souvent l'ISRC : on le retrouve pour mesurer plutôt qu'estimer."""
+
+        async def identify(c: Candidate) -> None:
+            c.isrc = (c.deezer or {}).get("isrc") or c.isrc
+            if not c.isrc and (track := await self._soft(self.deezer.track(c.deezer["id"]), None, warnings)):
+                c.deezer = c.deezer | {"isrc": track["isrc"], "preview": track["preview"] or c.deezer["preview"]}
+                c.isrc = track["isrc"]
+
+        await asyncio.gather(*(identify(c) for c in shortlist))
+        unknown = [c for c in shortlist if not c.recco and c.isrc]
+        found = await self._soft(self.recco.features([c.isrc for c in unknown]), {}, warnings)
+        for c in unknown:
+            c.recco = found.get(c.isrc)
+
     async def _lastfm_tags(self, source: Candidate, shortlist: list[Candidate], warnings: list[str]) -> None:
         async def add(candidate: Candidate) -> None:
             extra = clean(await self._soft(self.lastfm.tags(candidate.artist, candidate.title), {}, warnings))
@@ -388,6 +405,8 @@ class Finder:
             ))
             for name in measured
         }
+        # Une place réservée aux titres peu connus, pour qui veut sortir des tubes.
+        queues["niche"] = iter([c for c in ranking if c.deezer and c.deezer["rank"] < NICHE_RANK])
         while len(chosen) < target and queues:
             for name in list(queues):
                 for candidate in queues[name]:

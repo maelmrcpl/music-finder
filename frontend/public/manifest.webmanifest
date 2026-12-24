@@ -1,0 +1,15 @@
+{
+  "name": "Music Finder",
+  "short_name": "Music Finder",
+  "description": "Trouve des morceaux vraiment proches d'un titre, et explique pourquoi.",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121514",
+  "theme_color": "#121514",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
