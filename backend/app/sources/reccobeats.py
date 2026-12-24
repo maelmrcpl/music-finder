@@ -1,0 +1,72 @@
+"""ReccoBeats : tempo, tonalité et caractéristiques acoustiques (0 à 1)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from ..cache import Cache
+from ..config import DAY
+from ..http import Http, SourceError
+
+API = "https://api.reccobeats.com/v1"
+BATCH = 40  # maximum accepté par l'API
+FIELDS = (
+    "acousticness", "danceability", "energy", "instrumentalness", "speechiness",
+    "valence", "liveness", "loudness", "tempo", "key", "mode",
+)
+
+
+class ReccoBeats:
+    def __init__(self, http: Http, cache: Cache):
+        self.http, self.cache = http, cache
+
+    async def features(self, ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Features indexées par l'identifiant demandé (ISRC ou identifiant Spotify)."""
+        ids = [i for i in dict.fromkeys(ids) if i]
+        known = self.cache.get_many("rb_features", ids)
+        missing = [i for i in ids if i not in known]
+        failures: list[SourceError] = []
+
+        async def fetch(batch: list[str]) -> None:
+            try:
+                data = await self.http.json(
+                    "reccobeats", f"{API}/audio-features", params={"ids": ",".join(batch)}
+                )
+            except SourceError as exc:
+                failures.append(exc)
+                return
+            found: dict[str, Any] = {}
+            for row in data.get("content", []):
+                if row.get("tempo") is None or row.get("energy") is None:
+                    continue
+                features = {f: row.get(f) for f in FIELDS} | {"isrc": row.get("isrc")}
+                spotify_id = (row.get("href") or "").rsplit("/", 1)[-1]
+                for key in (row.get("isrc"), spotify_id):
+                    if key:
+                        found.setdefault(key, features)
+            wanted = {i: found[i] for i in batch if i in found}
+            self.cache.set_many("rb_features", wanted, 180 * DAY)
+            self.cache.set_many("rb_features", {i: None for i in batch if i not in found}, 7 * DAY)
+            known.update(wanted)
+
+        await asyncio.gather(*(fetch(missing[i : i + BATCH]) for i in range(0, len(missing), BATCH)))
+        result = {k: v for k, v in known.items() if v}
+        if failures:
+            raise SourceError("reccobeats", failures[0].message, failures[0].status, partial=result)
+        return result
+
+    async def track_by_spotify_id(self, spotify_id: str) -> dict[str, Any] | None:
+        async def produce() -> dict[str, Any] | None:
+            data = await self.http.json("reccobeats", f"{API}/track", params={"ids": spotify_id})
+            rows = data.get("content") or []
+            if not rows:
+                return None
+            row = rows[0]
+            return {
+                "title": row.get("trackTitle", ""),
+                "artist": (row.get("artists") or [{}])[0].get("name", ""),
+                "isrc": row.get("isrc"),
+            }
+
+        return await self.cache.remember("rb_track", spotify_id, 30 * DAY, produce)
