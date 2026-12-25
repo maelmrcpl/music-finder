@@ -847,7 +847,9 @@ h3 {
 }
 
 /* Résultats */
+/* Le reclassement compense lui-même le défilement : sans cela, le navigateur le ferait une seconde fois. */
 .results {
+  overflow-anchor: none;
   container: results / inline-size;
   min-width: 0;
 }

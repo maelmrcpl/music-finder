@@ -61,11 +61,11 @@ watch(status, async (value) => {
   if (playing) player.complete(playing)
   settling.value = true
   const followed = focusedId() ?? player.state.track?.id ?? openRow.value
-  const before = row(followed)?.offsetTop
+  const before = row(followed)?.getBoundingClientRect().top
   const pristine = !touched.value && !followed && window.scrollY < 40
   if (pristine) openRow.value = ranked.value[0]?.track.id ?? null
   await nextTick()
-  const after = row(followed)?.offsetTop
+  const after = row(followed)?.getBoundingClientRect().top
   if (before !== undefined && after !== undefined && window.scrollY > 0) window.scrollBy(0, after - before)
   await nextTick()
   settling.value = false
