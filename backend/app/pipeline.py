@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import text
-from .audio import analysis
+from .audio import analysis, calibration
 from .audio.calibration import MOOD_FIELDS
 from .audio.pool import AudioPool
 from .broadcast import Broadcast
@@ -32,7 +32,7 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 7
+RESULTS_VERSION = 8
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
 PLAYLISTS = 19
@@ -207,6 +207,9 @@ class Finder:
             for task in tasks:
                 task.cancel()
 
+        # La texture révèle des versions que les titres ne montraient pas.
+        shortlist = _without_versions(source, sorted(shortlist, key=lambda c: -total(c.criteria)))
+        yield {"type": "results", "tracks": [self._present(c) for c in shortlist]}
         if analysed < len(shortlist) / 2:
             warnings.append("Peu d’extraits audio disponibles : la texture sonore est moins fiable.")
         stats = {
@@ -560,25 +563,35 @@ class Finder:
 def _same_song(a: Candidate, b: Candidate) -> bool:
     """Même chanson sous un autre titre : version traduite, reprise sur la même bande.
 
-    La durée, le tempo et la tonalité qui coïncident tous les trois ne doivent rien au hasard.
+    Une durée et un tempo identiques, confirmés par la tonalité ou par la texture sonore, ne
+    doivent rien au hasard. La tonalité seule ne suffit pas : sa mesure varie d'une version à l'autre.
     """
     duration_a, duration_b = (a.deezer or {}).get("duration", 0), (b.deezer or {}).get("duration", 0)
-    if not (a.recco and b.recco and duration_a and duration_b) or abs(duration_a - duration_b) > 2:
+    if not (duration_a and duration_b) or abs(duration_a - duration_b) > 3 or not _same_tempo(a, b):
         return False
-    tempo_a, tempo_b = a.recco["tempo"], b.recco["tempo"]
-    return (
-        tempo_a > 30
-        and abs(tempo_a - tempo_b) / tempo_a < 0.007
-        and a.recco["key"] == b.recco["key"]
-        and a.recco["mode"] == b.recco["mode"]
-    )
+    if a.recco and b.recco and (a.recco["key"], a.recco["mode"]) == (b.recco["key"], b.recco["mode"]):
+        return True
+    one, two = a.profile.texture, b.profile.texture
+    return bool(one and two) and calibration.load().texture(one, two) >= 0.78
+
+
+def _same_tempo(a: Candidate, b: Candidate) -> bool:
+    if not (a.recco and b.recco and a.recco["tempo"] > 30):
+        return False
+    return abs(a.recco["tempo"] - b.recco["tempo"]) / a.recco["tempo"] < 0.007
 
 
 def _without_versions(source: Candidate, ranked: list[Candidate]) -> list[Candidate]:
     """Retire les versions du titre de départ, et les doublons d'une même chanson chez un artiste."""
+    versions = [c for c in ranked if _same_song(source, c)]
+    # L'artiste a sorti sa chanson sous un second titre (« アイドル » et « Idol ») : les reprises
+    # portent souvent celui-là.
+    aliases = [v.title for v in versions if text.same_artist(source.artist, v.artist)]
     kept: list[Candidate] = []
     for c in ranked:
-        if _same_song(source, c):
+        if c in versions:
+            continue
+        if _same_tempo(source, c) and any(text.is_homonym(source.artist, a, c.artist, c.title) for a in aliases):
             continue
         if any(_same_song(k, c) and text.same_artist(k.artist, c.artist) for k in kept):
             continue

@@ -258,6 +258,21 @@ async def test_cache_calcul_unique_et_erreurs_non_gardees():
     assert "vieux" not in cache.get_many("t", ["vieux"])
 
 
+def test_versions_reperees_a_l_oreille():
+    rng = np.random.default_rng(3)
+
+    def candidate(title, key, base):
+        c = pipeline.Candidate("X", title, deezer={"duration": 213}, recco={"tempo": 166.0, "key": key, "mode": 1})
+        c.audio = {"descriptors": base[:42].tolist(), "embedding": base.tolist(), "tempo": 166.0, "key": 1, "mode": 1}
+        c.profile.texture = pipeline.calibration.load().texture_vectors(c.audio)
+        return c
+
+    base, unrelated = rng.normal(size=1280), rng.normal(size=1280)
+    source = candidate("Original", 1, base)
+    same_band = candidate("Autre langue", 5, base + rng.normal(size=1280) * 0.02)
+    assert pipeline._without_versions(source, [same_band, candidate("Autre", 5, unrelated)])[0].title == "Autre"
+
+
 async def test_abandon_sans_effet_sur_les_autres():
     """Celui qui a lancé un calcul partagé s'en va : les autres le reçoivent quand même."""
     import asyncio
@@ -367,7 +382,8 @@ def test_versions_traduites_reperees():
     english, cover = candidate("YOASOBI", "Idol", 213, 166.01), candidate("Akano", "Idol (French)", 214, 166.0)
     monster_a, monster_b = candidate("YOASOBI", "怪物", 206, 170.0), candidate("YOASOBI", "Monster", 206, 170.0)
     other = candidate("Ado", "うっせぇわ", 204, 178.0)
-    kept = pipeline._without_versions(source, [english, cover, monster_a, monster_b, other])
+    short_cover = candidate("Sati Akura", "IDOL", 90, 166.02, key=9)
+    kept = pipeline._without_versions(source, [english, cover, monster_a, monster_b, short_cover, other])
     assert kept == [monster_a, other]
 
 

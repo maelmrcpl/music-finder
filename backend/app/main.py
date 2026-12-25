@@ -59,7 +59,7 @@ def _finder(request: Request) -> Finder:
 
 @app.exception_handler(SourceError)
 async def source_error(_: Request, exc: SourceError) -> JSONResponse:
-    return JSONResponse({"detail": _unavailable(exc)}, status_code=502)
+    return JSONResponse({"detail": _unavailable(exc)}, status_code=422 if (exc.status or 500) < 500 else 502)
 
 
 @app.exception_handler(RequestValidationError)
@@ -150,7 +150,9 @@ async def similar(request: Request, track_id: TrackId, refresh: bool = False) ->
         async for event in _finder(request).similar(track_id, refresh=refresh):
             if event["type"] == "source":
                 source = event["track"]
-            elif event["type"] in ("results", "update"):
+            elif event["type"] == "results":  # liste complète, qui remplace la précédente
+                tracks = {t["id"]: t for t in event["tracks"]}
+            elif event["type"] == "update":
                 tracks |= {t["id"]: t for t in event["tracks"]}
             elif event["type"] == "done":
                 last = event
