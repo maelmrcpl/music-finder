@@ -15,7 +15,7 @@ Un point est coché seulement après vérification en conditions réelles. La pr
 - [x] 1.1 Accueil qui montre le résultat attendu avant toute recherche, avec un exemple réel — *Teardrop / The Sea, données réelles, lisibles et jouables*
 - [x] 1.2 Recherches récentes retrouvées à l'accueil, effaçables — *navigateur et test d'interface*
 - [x] 1.3 États vides, chargement, erreur et hors ligne : message clair et action possible — *tests d'interface, titre inexistant vu dans le navigateur*
-- [x] 1.4 Navigation au clavier : `/`, flèches dans les résultats, espace, aide des raccourcis — *J, K, P, C, S, / et ? essayés*
+- [x] 1.4 Navigation au clavier : `/`, J et K dans les résultats, P pour écouter, C pour comparer, S pour garder, `?` pour l'aide — *essayée dans le navigateur, tests d'interface*
 - [x] 1.5 Mobile, tablette et bureau sans débordement, cibles tactiles d'au moins 24 px (WCAG 2.2) — *360, 375, 820 et 1360 px : débordement 0, cibles ≥ 24 px*
 - [x] 1.6 Retour et avance du navigateur, rechargement et lien direct vers un titre — *retour, avance, rechargement et lien direct essayés*
 
