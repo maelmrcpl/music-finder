@@ -16,11 +16,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audio.pool import AudioPool
+from .broadcast import Interrupted
 from .cache import Cache
 from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
-from .pipeline import SOURCE_NAMES, Finder, TrackNotFound
-from .security import SecurityHeaders
+from .pipeline import SOURCE_NAMES, Finder, TooBusy, TrackNotFound
+from .security import HEADERS, SecurityHeaders
 from .sources.links import looks_like_url, parse_link
 from .text import is_imitation
 
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     pool.start()
     app.state.finder = Finder(http, cache, pool)
     yield
+    await app.state.finder.close()
     pool.close()
     await http.close()
     cache.close()
@@ -65,8 +67,25 @@ async def invalid_request(_: Request, __: RequestValidationError) -> JSONRespons
     return JSONResponse({"detail": "Demande invalide."}, status_code=422)
 
 
+@app.exception_handler(StarletteHTTPException)
+async def http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+    known = {404: "Adresse inconnue.", 405: "Méthode non autorisée."}
+    generic = exc.detail in ("Not Found", "Method Not Allowed")
+    detail = known.get(exc.status_code, exc.detail) if generic else exc.detail
+    return JSONResponse({"detail": detail}, status_code=exc.status_code, headers=exc.headers)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(_: Request, exc: Exception) -> JSONResponse:
+    log.error("Erreur inattendue", exc_info=exc)
+    return JSONResponse({"detail": "Une erreur est survenue. Réessaie dans un instant."}, 500, HEADERS)
+
+
 def _unavailable(exc: SourceError) -> str:
-    return f"{SOURCE_NAMES.get(exc.source, exc.source)} ne répond pas pour le moment. Réessaie dans un instant."
+    name = SOURCE_NAMES.get(exc.source, exc.source)
+    if exc.status and exc.status < 500:
+        return f"{name} n’accepte pas cette recherche. Essaie avec d’autres mots."
+    return f"{name} ne répond pas pour le moment. Réessaie dans un instant."
 
 
 @app.get("/api/search")
@@ -77,14 +96,13 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
         if parse_link(query) is None:
             raise HTTPException(422, "Lien non reconnu. Colle un lien de titre Deezer, Spotify ou YouTube.")
         try:
-            track = await finder.links.resolve(query)
+            tracks = await finder.links.resolve(query)
         except SourceError as exc:
             if exc.status not in (400, 401, 403, 404):
                 raise
-            track = None  # vidéo privée, supprimée ou identifiant faux
-        if track is None:
-            raise HTTPException(404, "Aucun titre trouvé pour ce lien.")
-        tracks = [track]
+            tracks = []  # vidéo privée, supprimée ou identifiant faux
+        if not tracks:
+            raise HTTPException(404, "Aucun titre trouvé pour ce lien. Essaie avec l’artiste et le titre.")
     else:
         found = await finder.deezer.search(query, 12, direct=True) if query else []
         # Karaokés et reprises passent après les titres originaux.
@@ -107,6 +125,8 @@ async def similar_stream(
             yield _failure(str(exc), retry=False)
         except SourceError as exc:
             yield _failure(_unavailable(exc))
+        except (TooBusy, Interrupted) as exc:
+            yield _failure(str(exc))
         except Exception:
             log.exception("Recherche interrompue pour %s", track_id)
             yield _failure("La recherche a échoué. Réessaie dans un instant.")
@@ -136,6 +156,8 @@ async def similar(request: Request, track_id: TrackId, refresh: bool = False) ->
                 last = event
     except TrackNotFound as exc:
         raise HTTPException(404, str(exc)) from None
+    except (TooBusy, Interrupted) as exc:
+        raise HTTPException(503, str(exc)) from None
     ranked = sorted(tracks.values(), key=lambda t: -t["score"])
     return {"source": source, "tracks": ranked, "stats": last.get("stats"), "warnings": last.get("warnings", [])}
 

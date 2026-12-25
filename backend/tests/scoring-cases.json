@@ -10,14 +10,14 @@
     "expected": 0.655
   },
   {
-    "name": "texture non mesurée : elle sort du calcul, avec une légère pénalité",
+    "name": "texture non mesurée : elle sort du calcul, avec une pénalité",
     "weights": {"tempo": 20, "harmony": 15, "mood": 25, "texture": 25, "culture": 15},
     "criteria": {
       "tempo": {"score": 1, "confidence": 1}, "harmony": {"score": 1, "confidence": 1},
       "mood": {"score": 1, "confidence": 1}, "texture": {"score": 0, "confidence": 0},
       "culture": {"score": 1, "confidence": 1}
     },
-    "expected": 0.9625
+    "expected": 0.9
   },
   {
     "name": "un seul critère demandé",
@@ -37,7 +37,7 @@
       "mood": {"score": 0, "confidence": 0}, "texture": {"score": 0, "confidence": 0},
       "culture": {"score": 0, "confidence": 0}
     },
-    "expected": 0.6416667
+    "expected": 0.6
   },
   {
     "name": "tous les poids à zéro",

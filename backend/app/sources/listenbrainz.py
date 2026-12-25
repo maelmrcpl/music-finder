@@ -7,8 +7,8 @@ from typing import Any
 
 from ..cache import Cache
 from ..config import DAY
-from ..http import Http, SourceError
-from ..text import clean_title, norm, same_artist, versions
+from ..http import Http, SourceError, expecting
+from ..text import clean_title, norm, same_artist, title_within, versions
 
 API = "https://labs.api.listenbrainz.org"
 ALGORITHM = "session_based_days_7500_session_300_contribution_5_threshold_15_limit_50_skip_30"
@@ -21,12 +21,15 @@ class ListenBrainz:
 
     async def _post(self, dataset: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         data = await self.http.json("listenbrainz", f"{API}/{dataset}/json", method="POST", json=rows)
-        if not isinstance(data, list):
-            raise SourceError("listenbrainz", "format inattendu")
+        if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+            raise SourceError("listenbrainz", "réponse inattendue")
         return data
 
     async def recording_ids(self, artist: str, title: str) -> list[str]:
-        """Enregistrements MusicBrainz correspondant au titre (hors reprises, remix et lives)."""
+        """Enregistrements MusicBrainz correspondant au titre (hors reprises, remix et lives).
+
+        Si une des requêtes échoue, l'erreur porte ce qui a été trouvé et rien n'est mémorisé.
+        """
 
         async def produce() -> list[str]:
             wanted = norm(clean_title(title))
@@ -36,11 +39,13 @@ class ListenBrainz:
                 *(self._post("recording-search", [{"query": q}]) for q in queries),
                 return_exceptions=True,
             )
-            if all(isinstance(r, BaseException) for r in results):
-                raise SourceError("listenbrainz", "recherche indisponible")
+            failures = [r for r in results if isinstance(r, SourceError)]
+            for result in results:
+                if isinstance(result, BaseException) and not isinstance(result, SourceError):
+                    raise result
             ids: list[str] = []
             for rows in results:
-                if isinstance(rows, BaseException):
+                if isinstance(rows, SourceError):
                     continue
                 for row in rows:
                     name = row.get("recording_name") or ""
@@ -48,13 +53,18 @@ class ListenBrainz:
                     if (
                         row.get("recording_mbid")
                         and same_artist(artist, row.get("artist_credit_name") or "")
-                        and (found == wanted or found.startswith(wanted) or wanted.startswith(found))
+                        and (found == wanted or title_within(wanted, found) or title_within(found, wanted))
                         and not (versions(name) - versions(title))
                     ):
                         ids.append(row["recording_mbid"])
-            return list(dict.fromkeys(ids))[:8]
+            unique = list(dict.fromkeys(ids))[:8]
+            if failures:
+                raise SourceError("listenbrainz", failures[0].message, failures[0].status, partial=unique)
+            return unique
 
-        return await self.cache.remember("lb_ids", f"{norm(artist)}|{norm(title)}", 30 * DAY, produce)
+        return await self.cache.remember(
+            "lb_ids2", f"{norm(artist)}|{norm(title)}", 30 * DAY, produce, discovery=True
+        )
 
     async def similar(self, recording_ids: list[str]) -> list[dict[str, Any]]:
         """Titres écoutés dans les mêmes sessions, avec un score de co-écoute."""
@@ -66,21 +76,22 @@ class ListenBrainz:
                 "similar-recordings", [{"recording_mbids": recording_ids, "algorithm": ALGORITHM}]
             )
             best: dict[str, dict[str, Any]] = {}
-            for row in rows:
-                mbid = row.get("recording_mbid")
-                if not mbid or not row.get("recording_name"):
-                    continue
-                item = {
-                    "mbid": mbid,
-                    "title": row["recording_name"],
-                    "artist": row.get("artist_credit_name") or "",
-                    "score": row.get("score") or 0,
-                }
-                if mbid not in best or best[mbid]["score"] < item["score"]:
-                    best[mbid] = item
+            with expecting("listenbrainz"):
+                for row in rows:
+                    mbid = row.get("recording_mbid")
+                    if not mbid or not row.get("recording_name"):
+                        continue
+                    item = {
+                        "mbid": mbid,
+                        "title": row["recording_name"],
+                        "artist": row.get("artist_credit_name") or "",
+                        "score": float(row.get("score") or 0),
+                    }
+                    if mbid not in best or best[mbid]["score"] < item["score"]:
+                        best[mbid] = item
             return sorted(best.values(), key=lambda r: -r["score"])
 
-        return await self.cache.remember("lb_similar", ",".join(sorted(recording_ids)), 14 * DAY, produce)
+        return await self.cache.remember("lb_similar", ",".join(sorted(recording_ids)), 14 * DAY, produce, discovery=True)
 
     async def _bulk(self, ns: str, keys: list[str], ttl: float, fetch: Any) -> dict[str, Any]:
         """Lit le cache clé par clé, puis complète par lots."""
@@ -91,7 +102,8 @@ class ListenBrainz:
 
         async def one(batch: list[str]) -> None:
             try:
-                found = await fetch(batch)
+                with expecting("listenbrainz"):
+                    found = await fetch(batch)
             except SourceError as exc:
                 failures.append(exc)
                 return
@@ -119,7 +131,7 @@ class ListenBrainz:
                 if r.get("recording_mbid") and 0 <= r.get("index", -1) < len(batch)
             }
 
-        return await self._bulk("lb_lookup", list(songs), 30 * DAY, fetch)
+        return await self._bulk("lb_lookup2", list(songs), 30 * DAY, fetch)
 
     async def spotify_ids(self, mbids: list[str]) -> dict[str, list[str]]:
         async def fetch(batch: list[str]) -> dict[str, list[str]]:

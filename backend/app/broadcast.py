@@ -9,6 +9,10 @@ from typing import Any
 GRACE = 3.0  # secondes avant d'abandonner une recherche que plus personne ne suit
 
 
+class Interrupted(Exception):
+    """La recherche a été arrêtée avant la fin."""
+
+
 class Broadcast:
     """Exécute un générateur une seule fois et en rejoue tous les événements à chaque abonné."""
 
@@ -18,7 +22,8 @@ class Broadcast:
         self._error: Exception | None = None
         self._finished = False
         self._listeners = 0
-        self._on_end = on_end
+        self._on_end: Callable[[], None] | None = on_end
+        self._timer: asyncio.TimerHandle | None = None
         self._task = asyncio.create_task(self._run(produce))
 
     async def _run(self, produce: Callable[[], AsyncIterator[dict[str, Any]]]) -> None:
@@ -26,11 +31,14 @@ class Broadcast:
             async for event in produce():
                 self._events.append(event)
                 self._wake()
+        except asyncio.CancelledError:
+            # Un abonné encore présent doit savoir que la suite ne viendra pas.
+            self._error = Interrupted("Recherche interrompue.")
         except Exception as exc:
             self._error = exc
         finally:
             self._finished = True
-            self._on_end()
+            self._retire()
             self._wake()
 
     def _wake(self) -> None:
@@ -39,6 +47,9 @@ class Broadcast:
 
     async def listen(self) -> AsyncIterator[dict[str, Any]]:
         self._listeners += 1
+        if self._timer:
+            self._timer.cancel()
+            self._timer = None
         position = 0
         try:
             while True:
@@ -55,8 +66,15 @@ class Broadcast:
         finally:
             self._listeners -= 1
             if not self._listeners and not self._finished:
-                asyncio.get_running_loop().call_later(GRACE, self._abandon)
+                self._timer = asyncio.get_running_loop().call_later(GRACE, self.stop)
 
-    def _abandon(self) -> None:
-        if not self._listeners:
-            self._task.cancel()
+    def _retire(self) -> None:
+        if self._on_end:
+            self._on_end()
+            self._on_end = None
+
+    def stop(self) -> asyncio.Task:
+        """Abandonne la recherche. Elle n'est plus proposée au partage dès cet instant."""
+        self._retire()
+        self._task.cancel()
+        return self._task

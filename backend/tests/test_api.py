@@ -48,7 +48,7 @@ def test_titre_inconnu(client):
 
 def test_extrait_redirige(client):
     response = client.get("/api/preview/2")
-    assert response.status_code == 302 and response.headers["location"] == "https://cdn.test/2.mp3"
+    assert response.status_code == 302 and response.headers["location"] == "https://cdnt-preview.dzcdn.net/2.mp3"
 
 
 @pytest.mark.parametrize("path", [
@@ -139,3 +139,41 @@ def test_page_introuvable_servie_par_l_interface(tmp_path):
         missing = site.get("/inconnu")
         assert missing.status_code == 404 and "Music Finder" in missing.text
         assert "Music Finder" not in site.get("/assets/x.js").text
+
+
+def test_autre_site_refuse(client):
+    assert client.get("/api/search?q=x", headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert client.get("/api/health", headers={"sec-fetch-site": "same-origin"}).status_code == 200
+
+
+@pytest.mark.parametrize("query", ["https://[", "https://deezer.com\u2100/track/1", "https://link.deezer.com/\x01"])
+def test_lien_mal_forme(client, query):
+    response = client.get("/api/search", params={"q": query})
+    assert response.status_code in (404, 422) and isinstance(response.json()["detail"], str)
+
+
+def test_methode_non_autorisee(client):
+    assert client.post("/api/search?q=x").json() == {"detail": "Méthode non autorisée."}
+
+
+async def test_abonne_prevenu_si_la_recherche_est_arretee():
+    from backend.app.broadcast import Interrupted
+
+    async def endless():
+        while True:
+            yield {"n": 1}
+            await asyncio.sleep(0.001)
+
+    broadcast = Broadcast(endless, lambda: None)
+    with pytest.raises(Interrupted):
+        async for _ in broadcast.listen():
+            broadcast.stop()
+
+
+async def test_trop_de_recherches(make, monkeypatch):  # noqa: F811
+    from backend.app import pipeline
+
+    monkeypatch.setattr(pipeline, "MAX_SEARCHES", 0)
+    finder, _ = make()
+    with pytest.raises(pipeline.TooBusy):
+        await run(finder)

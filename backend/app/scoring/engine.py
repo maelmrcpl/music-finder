@@ -17,7 +17,7 @@ DEFAULT_WEIGHTS = {"tempo": 20, "harmony": 15, "mood": 25, "texture": 25, "cultu
 
 TEMPO_SIGMA = 0.06  # écart-type en octaves : environ 4 % d'écart de BPM
 OCTAVE_CEILING = 0.92  # 75 contre 150 BPM : équivalent, mais pas identique
-COVERAGE_FLOOR = 0.85  # score conservé quand presque aucun critère n'est mesurable
+COVERAGE_FLOOR = 0.6  # part du score conservée quand presque aucun critère n'est mesurable
 
 # (poids, écart-type mesuré sur l'échantillon de calibration) : met les dimensions à la même échelle.
 MOOD_SCALE = {

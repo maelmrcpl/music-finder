@@ -4,33 +4,57 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sqlite3
 import threading
 import time
 import zlib
 from collections.abc import Awaitable, Callable, Iterable
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+log = logging.getLogger("music-finder")
+
 MISSING = object()
+# Vrai pendant une recherche relancée à la main : les sources sont alors réinterrogées.
+refreshing: ContextVar[bool] = ContextVar("refreshing", default=False)
 
 
 class Cache:
     def __init__(self, path: Path | str):
+        self._lock = threading.Lock()
+        self._inflight: dict[tuple[str, str], asyncio.Task] = {}
+        try:
+            self._db = self._open(path)
+        except sqlite3.DatabaseError as exc:
+            # Fichier abîmé : on le met de côté et on repart d'un cache vide.
+            damaged = Path(path)
+            damaged.replace(damaged.with_name(f"{damaged.name}.abime-{int(time.time())}"))
+            for suffix in ("-wal", "-shm"):
+                damaged.with_name(damaged.name + suffix).unlink(missing_ok=True)
+            log.warning("Cache illisible (%s) : mis de côté, un nouveau est créé.", exc)
+            self._db = self._open(path)
+
+    @staticmethod
+    def _open(path: Path | str) -> sqlite3.Connection:
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(path), check_same_thread=False)
-        self._lock = threading.Lock()
-        self._inflight: dict[tuple[str, str], asyncio.Future] = {}
-        with self._lock, self._db:
-            self._db.execute("PRAGMA journal_mode=WAL")
-            self._db.execute("PRAGMA synchronous=NORMAL")
-            self._db.execute(
-                "CREATE TABLE IF NOT EXISTS entries ("
-                "ns TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, expires REAL NOT NULL,"
-                "PRIMARY KEY (ns, key)) WITHOUT ROWID"
-            )
-            self._db.execute("DELETE FROM entries WHERE expires < ?", (time.time(),))
+        db = sqlite3.connect(str(path), check_same_thread=False)
+        try:
+            with db:
+                db.execute("PRAGMA journal_mode=WAL")
+                db.execute("PRAGMA synchronous=NORMAL")
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS entries ("
+                    "ns TEXT NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, expires REAL NOT NULL,"
+                    "PRIMARY KEY (ns, key)) WITHOUT ROWID"
+                )
+                db.execute("DELETE FROM entries WHERE expires < ?", (time.time(),))
+        except sqlite3.DatabaseError:
+            db.close()
+            raise
+        return db
 
     def get(self, ns: str, key: str) -> Any:
         return self.get_many(ns, [key]).get(key, MISSING)
@@ -48,7 +72,13 @@ class Cache:
                     (ns, now, *chunk),
                 ).fetchall()
             for key, blob in rows:
-                found[key] = json.loads(zlib.decompress(blob))
+                try:
+                    value = json.loads(zlib.decompress(blob))
+                except (zlib.error, ValueError):
+                    continue  # entrée abîmée : comme si elle manquait
+                if value is None and refreshing.get():
+                    continue  # « introuvable la dernière fois » : on redemande
+                found[key] = value
         return found
 
     def set(self, ns: str, key: str, value: Any, ttl: float) -> None:
@@ -60,35 +90,53 @@ class Cache:
             (ns, k, zlib.compress(json.dumps(v, ensure_ascii=False).encode(), 3), expires)
             for k, v in values.items()
         ]
-        with self._lock, self._db:
-            self._db.executemany("INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?)", rows)
+        try:
+            with self._lock, self._db:
+                self._db.executemany("INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?)", rows)
+        except sqlite3.Error as exc:  # disque plein, par exemple : on continue sans mémoriser
+            log.warning("Cache non enregistré : %s", exc)
 
     async def remember(
-        self, ns: str, key: str, ttl: float, producer: Callable[[], Awaitable[Any]]
+        self, ns: str, key: str, ttl: float, producer: Callable[[], Awaitable[Any]], *, discovery: bool = False
     ) -> Any:
-        """Valeur en cache, sinon calcul unique même si plusieurs appels arrivent ensemble."""
-        value = self.get(ns, key)
-        if value is not MISSING:
-            return value
+        """Valeur en cache, sinon calcul unique même si plusieurs appels arrivent ensemble.
+
+        Le calcul a sa propre tâche : si celui qui l'a demandé en premier abandonne, les autres
+        le reçoivent quand même. `discovery` : donnée réinterrogée quand on relance une recherche.
+        """
+        if not (discovery and refreshing.get()):
+            value = self.get(ns, key)
+            if value is not MISSING:
+                return value
         slot = (ns, key)
-        if slot in self._inflight:
-            return await asyncio.shield(self._inflight[slot])
-        future: asyncio.Future = asyncio.get_running_loop().create_future()
-        self._inflight[slot] = future
-        try:
-            value = await producer()
-            self.set(ns, key, value, ttl)
-            future.set_result(value)
-            return value
-        except BaseException as exc:
-            if isinstance(exc, asyncio.CancelledError):
-                future.cancel()
-            else:
-                future.set_exception(exc)
-                future.exception()  # évite l'avertissement si personne n'attend
-            raise
-        finally:
-            self._inflight.pop(slot, None)
+        task = self._inflight.get(slot)
+        if task is None:
+            task = asyncio.create_task(self._produce(ns, key, ttl, producer))
+            self._inflight[slot] = task
+            task.add_done_callback(lambda done: self._finished(slot, done))
+        return await asyncio.shield(task)
+
+    async def _produce(self, ns: str, key: str, ttl: float, producer: Callable[[], Awaitable[Any]]) -> Any:
+        value = await producer()
+        self.set(ns, key, value, ttl)
+        return value
+
+    def _finished(self, slot: tuple[str, str], task: asyncio.Task) -> None:
+        self._inflight.pop(slot, None)
+        if not task.cancelled():
+            task.exception()  # consultée ici pour éviter un avertissement si plus personne n'attend
+
+    async def cancel_pending(self) -> None:
+        tasks = list(self._inflight.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    def size(self) -> int:
+        """Taille du fichier, en octets."""
+        with self._lock:
+            pages = self._db.execute("PRAGMA page_count").fetchone()[0]
+            return pages * self._db.execute("PRAGMA page_size").fetchone()[0]
 
     def trim(self, max_bytes: int) -> int:
         """Si le cache dépasse sa taille maximale, retire les entrées les plus proches de l'expiration."""

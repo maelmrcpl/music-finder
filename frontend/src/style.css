@@ -1464,6 +1464,12 @@ kbd {
 }
 /* Liste étroite (mobile, ou à côté des réglages sur un petit écran) : le score passe sous le texte. */
 @container results (max-width: 720px) {
+  .names > strong {
+    display: -webkit-box;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
   .summary {
     grid-template-columns: minmax(0, 1fr) auto 20px;
     gap: 8px 12px;
@@ -1571,8 +1577,9 @@ kbd {
     gap: 4px 10px;
     padding-inline: 12px;
   }
-  .transport .icon,
-  .volume {
+  .transport .icon:first-child,
+  .volume:not(.muted),
+  .volume input {
     display: none;
   }
   .player {

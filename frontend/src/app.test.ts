@@ -72,6 +72,19 @@ test('chercher, choisir au clavier, lancer la comparaison', async () => {
   expect(FakeEventSource.last.url).toContain('track_id=8')
 })
 
+test('Entrée attend les suggestions de la saisie en cours', async () => {
+  await type('adele', respond(200, { tracks: [{ ...suggestion, id: 111 }] }))
+  const input = wrapper.find('.search-input')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(200, { tracks: [{ ...suggestion, id: 222 }] })))
+  await input.setValue('daft punk one more time')
+  await input.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(location.search).toBe('')
+  vi.advanceTimersByTime(250)
+  await flushPromises()
+  expect(location.search).toBe('?titre=222')
+})
+
 test('aucune suggestion et serveur en erreur sont expliqués', async () => {
   await type('zzzz', respond(200, { tracks: [] }))
   expect(wrapper.find('.menu').text()).toContain('Aucun titre trouvé')
@@ -156,6 +169,7 @@ test('exports : guillemets, virgules et formules neutralisées', () => {
   const [, row] = asCsv([track]).split('\r\n')
   expect(row).toContain(`"'=HYPERLINK(""x"")","Un, ""deux""",+,`)
   expect(row).toContain(',120,')
+  expect(asCsv([{ ...track, artist: '=\n1+1' }])).toContain(`"'=\n1+1"`)
 })
 
 test('lecteur : comparaison au même instant, enchaînement et niveau égalisé', async () => {
@@ -182,6 +196,57 @@ test('lecteur : comparaison au même instant, enchaînement et niveau égalisé'
   audio.dispatchEvent(new Event('ended'))
   await flushPromises()
   expect(state.playing).toBe(false)
+})
+
+test('lecteur : pas de position héritée, extrait court repris au début', async () => {
+  await openResults()
+  const { play } = usePlayer()
+  const audio = FakeAudio.last
+  play(match(1), 20)
+  play(match(2))
+  audio.currentTime = 0
+  audio.dispatchEvent(new Event('loadedmetadata'))
+  expect(audio.currentTime).toBe(0)
+  audio.duration = 9.98
+  play(match(3), 12)
+  audio.dispatchEvent(new Event('loadedmetadata'))
+  expect(audio.currentTime).toBe(0)
+  play(match(1), 0.5)
+  audio.dispatchEvent(new Event('loadedmetadata'))
+  expect(audio.currentTime).toBeCloseTo(4.99)
+  audio.duration = 30
+})
+
+test('raccourcis actifs après usage d’un curseur, inactifs dans la recherche', async () => {
+  await openResults()
+  const slider = wrapper.find('#weight-tempo').element as HTMLElement
+  slider.focus()
+  press('p')
+  await flushPromises()
+  expect(usePlayer().state.track).not.toBeNull()
+  usePlayer().close()
+  ;(wrapper.find('.search-input').element as HTMLElement).focus()
+  press('p')
+  expect(usePlayer().state.track).toBeNull()
+})
+
+test('retour en arrière : la liste retrouve son étendue', async () => {
+  const many = Array.from({ length: 30 }, (_, i) => match(i + 1))
+  await openResults(many)
+  await wrapper.find('.more').trigger('click')
+  expect(titles()).toHaveLength(30)
+  Object.defineProperty(window, 'scrollY', { value: 900, configurable: true })
+  navigate({ name: 'selection' })
+  await flushPromises()
+  history.pushState({}, '', `/?titre=${source.id}`)
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  await flushPromises()
+  const stream = FakeEventSource.last
+  stream.send({ type: 'source', track: source })
+  stream.send({ type: 'results', tracks: many })
+  await flushPromises()
+  expect(titles()).toHaveLength(30)
+  Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
 })
 
 test('recherches récentes à l’accueil, effaçables', async () => {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..cache import Cache
 from ..config import DAY
-from ..http import Http, SourceError
+from ..http import Http, SourceError, expecting
 
 API = "https://musicbrainz.org/ws/2"
 
@@ -21,6 +21,7 @@ class MusicBrainz:
                 if exc.status == 404:  # ISRC inconnu : une réponse valable, pas une panne
                     return []
                 raise
-            return [{"mbid": r["id"], "title": r.get("title", "")} for r in data.get("recordings", [])]
+            with expecting("musicbrainz"):
+                return [{"mbid": r["id"], "title": r.get("title") or ""} for r in data.get("recordings", [])]
 
         return await self.cache.remember("mb_isrc", isrc, 30 * DAY, produce)

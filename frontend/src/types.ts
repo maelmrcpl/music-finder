@@ -22,7 +22,6 @@ export type Mood = Record<(typeof MOODS)[number], number>
 export interface Track {
   id: number
   title: string
-  full_title: string
   artist: string
   album: string
   cover: string

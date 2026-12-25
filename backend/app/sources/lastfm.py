@@ -7,10 +7,17 @@ from typing import Any
 
 from ..cache import Cache
 from ..config import DAY
-from ..http import Http, SourceError
+from ..http import Http, SourceError, expecting
 from ..text import clean_title, norm
 
 API = "https://ws.audioscrobbler.com/2.0/"
+
+
+def _as_list(value: Any) -> list[Any]:
+    """Last.fm renvoie un objet seul, et non une liste, quand il n'y a qu'un élément."""
+    if value is None or value == "":
+        return []
+    return value if isinstance(value, list) else [value]
 
 
 class LastFm:
@@ -26,6 +33,8 @@ class LastFm:
             "lastfm", API,
             params={"method": method, "api_key": self.api_key, "format": "json", "autocorrect": 1, **params},
         )
+        if not isinstance(data, dict):
+            raise SourceError("lastfm", "réponse inattendue")
         if data.get("error"):
             if data["error"] == 6:  # titre inconnu
                 return {}
@@ -35,27 +44,24 @@ class LastFm:
     async def similar(self, artist: str, title: str, limit: int = 100) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get("track.getSimilar", artist=artist, track=clean_title(title), limit=limit)
-            return [
-                {
-                    "artist": t["artist"]["name"],
-                    "title": t["name"],
-                    "score": float(t.get("match") or 0),
-                }
-                for t in (data.get("similartracks") or {}).get("track", [])
-            ]
+            with expecting("lastfm"):
+                return [
+                    {"artist": t["artist"]["name"], "title": t["name"], "score": float(t.get("match") or 0)}
+                    for t in _as_list((data.get("similartracks") or {}).get("track"))
+                ]
 
-        return await self.cache.remember("lf_similar", f"{norm(artist)}|{norm(title)}", 14 * DAY, produce)
+        return await self.cache.remember("lf_similar", f"{norm(artist)}|{norm(title)}", 14 * DAY, produce, discovery=True)
 
     async def tags(self, artist: str, title: str) -> dict[str, float]:
         """Tags du titre, complétés par ceux de l'artiste. Même échelle que ListenBrainz."""
 
         def bag(data: dict[str, Any], weight: float) -> dict[str, float]:
-            rows = (data.get("toptags") or {}).get("tag", [])
-            return {
-                t["name"].lower(): round(weight * (float(t.get("count") or 0) / 5) ** 0.5, 3)
-                for t in rows[:25]
-                if float(t.get("count") or 0) >= 3
-            }
+            with expecting("lastfm"):
+                return {
+                    t["name"].lower(): round(weight * (float(t.get("count") or 0) / 5) ** 0.5, 3)
+                    for t in _as_list((data.get("toptags") or {}).get("tag"))[:25]
+                    if float(t.get("count") or 0) >= 3
+                }
 
         async def for_track() -> dict[str, float]:
             return bag(await self._get("track.getTopTags", artist=artist, track=clean_title(title)), 1.0)

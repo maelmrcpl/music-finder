@@ -76,5 +76,28 @@ async def test_processus_liberes_au_repos(monkeypatch):
     assert pool._pool is not None
     await asyncio.sleep(0.15)
     assert pool._pool is None
-    assert await pool.analyze(b"pas du son") == {"error": "format non lu, et ffmpeg est absent"} or pool._pool
+    assert "error" in await pool.analyze(b"pas du son")  # le groupe se relance à la demande
     pool.close()
+
+
+def _crash_on_marker(data):
+    import os
+
+    from backend.app.audio.pool import _analyze
+
+    if data == b"fatal":
+        os._exit(1)
+    return {"ok": True} if data.startswith(b"bon") else _analyze(data)
+
+
+async def test_un_extrait_fatal_n_emporte_pas_les_autres(monkeypatch):
+    import asyncio
+
+    from backend.app.audio import pool as pool_module
+
+    monkeypatch.setattr(pool_module, "_analyze", _crash_on_marker)
+    monkeypatch.setattr(pool_module, "_init", int)
+    pool = pool_module.AudioPool(workers=2)
+    results = await asyncio.gather(*(pool.analyze(b"fatal" if i == 3 else b"bon%d" % i) for i in range(8)))
+    pool.close()
+    assert [i for i, r in enumerate(results) if "error" in r] == [3]

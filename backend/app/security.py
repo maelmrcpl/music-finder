@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from starlette.datastructures import MutableHeaders
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 POLICY = "; ".join([
@@ -47,4 +48,8 @@ class SecurityHeaders:
                     headers["Cache-Control"] = "no-cache"
             await send(message)
 
+        # Une page d'un autre site ne doit pas pouvoir lancer des recherches et vider les quotas.
+        if scope["path"].startswith("/api/") and Headers(scope=scope).get("sec-fetch-site") == "cross-site":
+            await JSONResponse({"detail": "Demande refusée."}, 403)(scope, receive, send_with_headers)
+            return
         await self.app(scope, receive, send_with_headers)

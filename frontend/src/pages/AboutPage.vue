@@ -10,6 +10,7 @@ const SOURCES = [
   { id: 'musicbrainz', name: 'MusicBrainz', url: 'https://musicbrainz.org', use: 'Identification des titres rares' },
   { id: 'itunes', name: 'iTunes', url: 'https://www.apple.com/itunes', use: 'Extrait de secours' },
   { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Lecture du titre d’une vidéo dont tu colles le lien' },
+  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', use: 'Lecture du nom d’un titre dont tu colles le lien' },
   { id: 'lastfm', name: 'Last.fm', url: 'https://www.last.fm', use: 'Tags et titres proches' },
 ]
 const DETAILS: Record<Criterion, string> = {

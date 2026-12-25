@@ -1,7 +1,7 @@
 import pytest
 
 from backend.app import text
-from backend.app.sources.links import clean_video_title, looks_like_url, parse_link
+from backend.app.sources.links import looks_like_url, matches_video, parse_link, video_queries
 
 
 @pytest.mark.parametrize("raw, expected", [
@@ -69,7 +69,55 @@ def test_texte_et_lien_distingues():
     assert not looks_like_url("deezer nuts") and not looks_like_url("Daft Punk")
 
 
-def test_titre_de_video():
-    assert clean_video_title("Daft Punk - Get Lucky (Official Audio) ft. Pharrell", "DaftPunkVEVO") == "Daft Punk Get Lucky"
-    assert clean_video_title("Au DD [Clip Officiel]", "PNL") == "PNL Au DD"
-    assert clean_video_title("Around the World", "Daft Punk - Topic") == "Daft Punk Around the World"
+@pytest.mark.parametrize("title, channel, expected", [
+    ("Daft Punk - Get Lucky (Official Audio) ft. Pharrell", "DaftPunkVEVO", "Daft Punk Get Lucky"),
+    ("Queen – Bohemian Rhapsody (Official Video Remastered)", "Queen Official", "Queen Bohemian Rhapsody"),
+    ("Au DD [Clip Officiel]", "PNL", "PNL Au DD"),
+    ("Around the World", "Daft Punk - Topic", "Daft Punk Around the World"),
+    ("YOASOBI「アイドル」 Official Music Video", "Ayase / YOASOBI", "YOASOBI アイドル"),
+    ("BTS (방탄소년단) 'Dynamite' Official MV", "HYBE LABELS", "BTS Dynamite"),
+])
+def test_recherches_pour_une_video(title, channel, expected):
+    assert any(q.endswith(expected) for q in video_queries(title, channel)), video_queries(title, channel)
+
+
+def test_video_sans_rapport_refusee():
+    track = {"title": "Bohemian Rhapsody", "artist": "Queen"}
+    assert matches_video(track, "Queen – Bohemian Rhapsody (Official Video)", "Queen Official")
+    assert not matches_video({"title": "Killer Queen", "artist": "Queen"}, "Queen – Bohemian Rhapsody", "Queen Official")
+    assert not matches_video({"title": "Beats", "artist": "DJ X"}, "lofi hip hop radio beats to relax", "Lofi Girl")
+    assert matches_video({"title": "One Dance", "artist": "Drake"}, "One Dance", "DrakeVEVO")
+
+
+@pytest.mark.parametrize("url", ["https://[", "https://deezer.com\u2100/track/1", "http://", "https://youtu.be/", "spotify:track:x"])
+def test_liens_mal_formes(url):
+    assert parse_link(url) is None
+
+
+def test_titres_avec_with():
+    for title in ("Stay With Me", "Die With A Smile", "A Horse With No Name", "Vivre avec toi"):
+        assert text.clean_title(title) == title
+    assert text.clean_title("Señorita (with Camila Cabello)") == "Señorita"
+
+
+def test_alphabets_et_symboles():
+    assert text.norm("Beyoncé") == "beyonce" and text.norm("Røyksopp") == text.norm("Royksopp")
+    assert text.norm("バス") != text.norm("パス") and text.norm("दिल") != text.norm("दाल")
+    assert text.norm("!!!") != text.norm("†††") and not text.same_artist("!!!", "†††")
+    assert text.norm("D.A.N.C.E.") == "dance" and text.norm("  ") == ""
+
+
+def test_version_affichee():
+    assert text.display_title("Are You Ready", "Are You Ready (Sam de Jong Remix)") == "Are You Ready (Sam de Jong Remix)"
+    assert text.display_title("Get Lucky", "Get Lucky (feat. Pharrell Williams)") == "Get Lucky"
+    assert text.display_title("Live Forever", "Live Forever (Remastered)") == "Live Forever"
+
+
+def test_motifs_rapides_sur_entree_hostile():
+    import time
+
+    start = time.perf_counter()
+    for hostile in ("a" + " " * 5000 + "b", "(" * 5000, "feat " * 2000, " - " * 2000, "[" + "official " * 2000):
+        text.clean_title(hostile), text.versions(hostile), text.norm(hostile), text.artist_names(hostile)
+        video_queries(hostile, hostile)
+    assert time.perf_counter() - start < 0.5

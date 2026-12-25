@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import multiprocessing
 import os
+import time
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any
 
 from ..config import AUDIO_WORKERS
+
+log = logging.getLogger("music-finder")
 
 
 def _init() -> None:
@@ -22,7 +26,10 @@ def _init() -> None:
         pass
     from .analysis import warm_up
 
-    warm_up()
+    try:
+        warm_up()
+    except Exception:  # la préparation accélère, elle n'est pas indispensable
+        pass
 
 
 def _analyze(data: bytes) -> dict[str, Any]:
@@ -37,27 +44,35 @@ def _analyze(data: bytes) -> dict[str, Any]:
 
 
 def _ping(delay: float) -> int:
-    import time
-
     time.sleep(delay)
     return os.getpid()
 
 
 IDLE_SECONDS = 300  # au repos, les processus rendent leur mémoire (environ 300 Mo chacun)
+TIME_LIMIT = 60  # secondes pour un extrait de 30 s : au-delà, le processus est bloqué
+MAX_CRASHES = 3  # arrêts brutaux d'affilée avant de renoncer à l'analyse pour un moment
+PAUSE_SECONDS = 60
+
+FAILED = {"error": "l'analyse de cet extrait a échoué"}
 
 
 class AudioPool:
     def __init__(self, workers: int = AUDIO_WORKERS):
-        self.workers = workers
+        self.workers = max(1, workers)
         self._pool: ProcessPoolExecutor | None = None
+        self._slots = asyncio.Semaphore(self.workers)
+        self._alone = asyncio.Lock()
         self._active = 0
+        self._crashes = 0
+        self._paused_until = 0.0
         self._idle_timer: asyncio.TimerHandle | None = None
+
+    def _new(self, workers: int) -> ProcessPoolExecutor:
+        return ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"), initializer=_init)
 
     def _get(self) -> ProcessPoolExecutor:
         if self._pool is None:
-            self._pool = ProcessPoolExecutor(
-                self.workers, mp_context=multiprocessing.get_context("spawn"), initializer=_init
-            )
+            self._pool = self._new(self.workers)
         return self._pool
 
     def start(self) -> None:
@@ -68,19 +83,54 @@ class AudioPool:
         self._schedule_release()
 
     async def analyze(self, data: bytes) -> dict[str, Any]:
-        loop = asyncio.get_running_loop()
         self._active += 1
         try:
-            pool = self._get()
-            try:
-                return await loop.run_in_executor(pool, _analyze, data)
-            except BrokenProcessPool:
-                if self._pool is pool:
+            async with self._slots:
+                if time.monotonic() < self._paused_until:
+                    return FAILED
+                pool = self._get()
+                result = await self._run(pool, data)
+                if result is None and self._pool is pool:
                     self._pool = None  # un processus est mort : on repart avec un groupe neuf
-                return await loop.run_in_executor(self._get(), _analyze, data)
+            return result if result is not None else await self._retry_alone(data)
         finally:
             self._active -= 1
             self._schedule_release()
+
+    async def _run(self, pool: ProcessPoolExecutor, data: bytes) -> dict[str, Any] | None:
+        """Résultat, ou None si le groupe de processus s'est arrêté pendant l'analyse."""
+        loop = asyncio.get_running_loop()
+        try:
+            return await asyncio.wait_for(loop.run_in_executor(pool, _analyze, data), TIME_LIMIT)
+        except TimeoutError:
+            _kill(pool)
+            if self._pool is pool:
+                self._pool = None
+            return FAILED
+        except (BrokenProcessPool, RuntimeError):  # RuntimeError : groupe fermé entre-temps
+            return None
+
+    async def _retry_alone(self, data: bytes) -> dict[str, Any]:
+        """Les extraits présents lors d'un arrêt brutal sont repris un par un, à l'écart.
+
+        Seul le vrai coupable échoue alors, sans emporter les autres.
+        """
+        async with self._alone:
+            if time.monotonic() < self._paused_until:
+                return FAILED
+            pool = self._new(1)
+            try:
+                result = await self._run(pool, data)
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+            if result is not None:
+                self._crashes = 0
+                return result
+            self._crashes += 1
+            if self._crashes >= MAX_CRASHES:
+                log.error("L'analyse audio s'arrête à répétition : suspendue %d s.", PAUSE_SECONDS)
+                self._crashes, self._paused_until = 0, time.monotonic() + PAUSE_SECONDS
+            return FAILED
 
     def _schedule_release(self) -> None:
         if self._idle_timer:
@@ -100,3 +150,9 @@ class AudioPool:
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
+
+
+def _kill(pool: ProcessPoolExecutor) -> None:
+    for process in list((pool._processes or {}).values()):
+        process.kill()
+    pool.shutdown(wait=False, cancel_futures=True)

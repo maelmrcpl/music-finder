@@ -13,6 +13,9 @@ const active = ref(-1)
 const open = ref(false)
 const busy = ref(false)
 const message = ref('')
+// Les suggestions affichées répondent-elles à la saisie actuelle ? Et a-t-on déjà validé ?
+let stale = false
+let submitted = false
 const input = ref<HTMLInputElement>()
 let timer: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | null = null
@@ -24,6 +27,8 @@ watch(query, (value) => {
   clearTimeout(timer)
   request?.abort()
   message.value = ''
+  stale = true
+  submitted = false
   if (value.trim().length < 2) {
     items.value = []
     open.value = busy.value = false
@@ -40,6 +45,12 @@ async function search(value: string) {
     if (current.signal.aborted) return
     items.value = found
     active.value = found.length ? 0 : -1
+    stale = false
+    if (submitted && found.length) {
+      busy.value = false
+      choose(found[0])
+      return
+    }
     message.value = found.length ? '' : 'Aucun titre trouvé. Essaie avec le nom de l’artiste.'
   } catch (error) {
     if (current.signal.aborted) return
@@ -48,6 +59,12 @@ async function search(value: string) {
   }
   busy.value = false
   open.value = document.activeElement === input.value
+}
+
+/** Entrée : si les suggestions n'ont pas encore suivi la saisie, on attend les bonnes. */
+function submit() {
+  if (stale) submitted = query.value.trim().length >= 2
+  else choose(items.value[active.value])
 }
 
 function choose(item: Suggestion | undefined) {
@@ -99,7 +116,7 @@ defineExpose({ focus: () => input.value?.focus() })
       @blur="open = false"
       @keydown.down.prevent="move(1)"
       @keydown.up.prevent="move(-1)"
-      @keydown.enter.prevent="choose(items[active])"
+      @keydown.enter.prevent="submit"
       @keydown.esc="open = false"
     />
     <span v-if="busy" class="spinner" role="status" aria-label="Recherche en cours" />

@@ -37,20 +37,27 @@ if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed 
 fi
 
 MODEL=backend/models/discogs-effnet-bsdynamic-1.onnx
+MODEL_SHA256=a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c
+matches() {
+  { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | grep -q "^$MODEL_SHA256"
+}
 if [ ! -f "$MODEL" ]; then
   echo "Téléchargement du modèle audio (18 Mo)..."
   mkdir -p backend/models
   curl -fL --progress-bar -o "$MODEL.part" \
     "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx" &&
-    mv "$MODEL.part" "$MODEL" ||
-    echo "Modèle indisponible : la texture sonore reposera sur librosa seul." >&2
+    matches "$MODEL.part" &&
+    mv "$MODEL.part" "$MODEL" || {
+    rm -f "$MODEL.part"
+    echo "Modèle indisponible ou altéré : la texture sonore reposera sur librosa seul." >&2
+  }
 fi
 
 if [ ! -f frontend/dist/index.html ] ||
   [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html | head -1)" ]; then
   command -v npm >/dev/null 2>&1 || { echo "Node.js est nécessaire pour construire l'interface." >&2; exit 1; }
   echo "Construction de l'interface..."
-  (cd frontend && { [ -d node_modules ] || npm ci --silent --no-audit --no-fund; } && npm run build --silent)
+  (cd frontend && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --silent --no-audit --no-fund; } && npm run build --silent)
 fi
 
 # Ouvre le navigateur dès que le serveur répond (désactivable avec OPEN=0).

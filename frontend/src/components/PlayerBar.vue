@@ -102,7 +102,7 @@ function mute() {
       >
         <Icon name="chain" />
       </button>
-      <div class="volume">
+      <div class="volume" :class="{ muted: !state.volume }">
         <button type="button" class="icon" :aria-label="state.volume ? 'Couper le son' : 'Remettre le son'" @click="mute">
           <Icon :name="state.volume ? 'volume' : 'muted'" />
         </button>

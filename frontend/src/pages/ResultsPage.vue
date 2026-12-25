@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
 import ResultRow from '../components/ResultRow.vue'
 import WeightControls from '../components/WeightControls.vue'
 import { CRITERIA, type Track } from '../types'
 import { DEFAULT_WEIGHTS } from '../scoring'
-import { useFinder } from '../useFinder'
+import { positionToRestore } from '../route'
+import { useFinder, views } from '../useFinder'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
 
@@ -17,9 +18,11 @@ const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: 
 const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
-const openRow = ref<number | null>(null)
-const touched = ref(false)
-const shown = ref(PAGE)
+const position = positionToRestore()
+const view = position ? views.get(props.id) : undefined
+const openRow = ref<number | null>(view?.open ?? null)
+const touched = ref(!!view)
+const shown = ref(view?.shown ?? PAGE)
 const controlsOpen = ref(window.matchMedia('(min-width: 960px)').matches)
 const list = ref<HTMLElement>()
 const settling = ref(false) // reclassement final : direct, car une ligne dépliée passerait devant les autres
@@ -60,8 +63,10 @@ watch(status, async (value) => {
   if (before !== undefined && after !== undefined && window.scrollY > 0) window.scrollBy(0, after - before)
   await nextTick()
   settling.value = false
+  if (view) window.scrollTo({ top: position })
 })
 load(props.id)
+onBeforeUnmount(() => views.set(props.id, { shown: shown.value, open: openRow.value }))
 
 function toggleRow(id: number) {
   touched.value = true
@@ -157,7 +162,7 @@ defineExpose({ move, listen, save, queue })
           <span v-if="filters" class="count">{{ filters }} filtre{{ filters > 1 ? 's' : '' }}</span>
           <Icon name="chevron" class="chevron" :size="18" />
         </summary>
-        <WeightControls :model-value="settings" :source-artist="source?.artist ?? 'l’artiste de départ'" />
+        <WeightControls :settings="settings" :source-artist="source?.artist ?? 'l’artiste de départ'" />
       </details>
     </aside>
 
@@ -168,7 +173,7 @@ defineExpose({ move, listen, save, queue })
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
         <p v-else-if="stats?.compared && !filters" class="progress">
-          {{ stats.compared }} titres écoutés parmi {{ stats.candidates }} candidats
+          {{ stats.analysed ?? stats.compared }} titres écoutés parmi {{ stats.candidates }} candidats
         </p>
         <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />

@@ -6,6 +6,8 @@ import asyncio
 import random
 import time
 from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -22,6 +24,15 @@ class SourceError(Exception):
         self.message = message
         self.status = status
         self.partial = partial
+
+
+@contextmanager
+def expecting(source: str) -> Iterator[None]:
+    """Une réponse de forme imprévue devient une panne de cette source, pas de toute la recherche."""
+    try:
+        yield
+    except (KeyError, TypeError, AttributeError, ValueError, IndexError) as exc:
+        raise SourceError(source, "réponse inattendue") from exc
 
 
 class RateLimiter:
@@ -56,6 +67,7 @@ LIMITS: dict[str, tuple[int, float, int, int, float]] = {
     "lastfm": (5, 1.0, 5, 2, 10),
     "itunes": (18, 60.0, 2, 1, 8),
     "youtube": (5, 1.0, 2, 2, 8),
+    "spotify": (5, 1.0, 2, 2, 8),
     "audio": (30, 1.0, 10, 3, 15),
 }
 
@@ -81,6 +93,8 @@ class Http:
                 async with limiter.slots:
                     await limiter.wait()
                     response = await self.client.request(method, url, timeout=timeout, **kwargs)
+            except httpx.InvalidURL:
+                raise SourceError(source.removesuffix("_direct"), "adresse invalide", 400) from None
             except httpx.HTTPError as exc:
                 error = f"injoignable ({type(exc).__name__})"
                 continue
@@ -94,6 +108,36 @@ class Http:
             return response
         self._mark(source, error)
         raise SourceError(source.removesuffix("_direct"), error)
+
+    async def download(self, source: str, url: str, max_bytes: int) -> bytes:
+        """Télécharge un petit fichier, en refusant de dépasser `max_bytes`."""
+        _, _, _, attempts, timeout = LIMITS[source]
+        limiter = self._limiters[source]
+        error = "erreur inconnue"
+        for attempt in range(attempts):
+            if attempt:
+                await asyncio.sleep(0.6 * 2 ** (attempt - 1))
+            try:
+                async with limiter.slots:
+                    await limiter.wait()
+                    async with self.client.stream("GET", url, timeout=timeout) as response:
+                        if response.status_code in RETRYABLE:
+                            error = f"indisponible (HTTP {response.status_code})"
+                            continue
+                        if response.status_code != 200:
+                            raise SourceError(source, f"requête refusée (HTTP {response.status_code})", response.status_code)
+                        data = bytearray()
+                        async for chunk in response.aiter_bytes():
+                            data += chunk
+                            if len(data) > max_bytes:
+                                raise SourceError(source, "fichier trop volumineux")
+            except (httpx.HTTPError, httpx.InvalidURL) as exc:
+                error = f"injoignable ({type(exc).__name__})"
+                continue
+            self._mark(source, None)
+            return bytes(data)
+        self._mark(source, error)
+        raise SourceError(source, error)
 
     async def json(self, source: str, url: str, *, method: str = "GET", **kwargs: Any) -> Any:
         response = await self.request(source, method, url, **kwargs)

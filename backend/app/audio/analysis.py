@@ -23,6 +23,7 @@ warnings.filterwarnings("ignore", category=FutureWarning)
 VERSION = 2  # à incrémenter si le calcul change : invalide les analyses en cache
 SR = 22_050
 MODEL_SR = 16_000
+MAX_SECONDS = 60  # les extraits durent 30 s ; au-delà, on n'écoute que le début
 
 # Profils de tonalité d'Albrecht et Shanahan (majeur, mineur). Sur 160 titres comparés à
 # ReccoBeats, avec un chroma CQT : 42 % d'accord exact et 73 % de tonalités compatibles,
@@ -49,7 +50,9 @@ def decode(data: bytes) -> np.ndarray:
     from scipy.signal import resample_poly
 
     try:
-        samples, rate = sf.read(io.BytesIO(_strip_id3(data)), dtype="float32", always_2d=True)
+        with sf.SoundFile(io.BytesIO(_strip_id3(data))) as sound:
+            rate = sound.samplerate
+            samples = sound.read(MAX_SECONDS * rate, dtype="float32", always_2d=True)
         mono = samples.mean(axis=1)
         if rate != SR:
             divisor = int(np.gcd(rate, SR))
@@ -58,7 +61,7 @@ def decode(data: bytes) -> np.ndarray:
         if not shutil.which("ffmpeg"):
             raise AudioError("format non lu, et ffmpeg est absent") from None
         run = subprocess.run(
-            ["ffmpeg", "-v", "error", "-i", "pipe:0", "-ac", "1", "-ar", str(SR), "-f", "f32le", "pipe:1"],
+            ["ffmpeg", "-v", "error", "-protocol_whitelist", "pipe", "-i", "pipe:0", "-t", str(MAX_SECONDS), "-ac", "1", "-ar", str(SR), "-f", "f32le", "pipe:1"],
             input=data, capture_output=True, timeout=30,
         )
         mono = np.frombuffer(run.stdout, dtype=np.float32)
@@ -77,11 +80,14 @@ def _session() -> Any:
     options = ort.SessionOptions()
     options.intra_op_num_threads = 1  # le parallélisme se fait entre titres
     options.inter_op_num_threads = 1
-    return ort.InferenceSession(str(MODEL_PATH), options, providers=["CPUExecutionProvider"])
+    try:
+        return ort.InferenceSession(str(MODEL_PATH), options, providers=["CPUExecutionProvider"])
+    except Exception:  # fichier incomplet ou abîmé : la texture reposera sur librosa seul
+        return None
 
 
-def embed(y: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
-    """Embedding Discogs-EffNet (1280 valeurs) et probabilités des 400 styles Discogs.
+def embed(y: np.ndarray) -> np.ndarray | None:
+    """Embedding Discogs-EffNet (1280 valeurs) : une empreinte de la texture sonore.
 
     Le prétraitement reproduit celui d'Essentia (TensorflowInputMusiCNN) : 16 kHz,
     fenêtres de 512, pas de 256, 96 bandes mel en puissance, log10(1 + 10000 x),
@@ -98,9 +104,7 @@ def embed(y: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     frames = np.log10(1 + 10_000 * mel).T.astype(np.float32)
     patches = np.stack([frames[i : i + 128] for i in range(0, len(frames) - 127, 62)])
     outputs = session.run(None, {session.get_inputs()[0].name: patches})
-    styles = next(o for o in outputs if o.shape[1] == 400).mean(axis=0)
-    vector = next(o for o in outputs if o.shape[1] == 1280).mean(axis=0)
-    return vector, styles
+    return next(o for o in outputs if o.shape[1] == 1280).mean(axis=0)
 
 
 def _tonality(chroma: np.ndarray) -> tuple[int, int, float]:
@@ -167,9 +171,6 @@ def describe(y: np.ndarray) -> dict[str, Any]:
         "key": key,
         "mode": mode,
         "key_clarity": clarity,
-        "brightness": round(float(centroid.mean()), 1),
-        "percussiveness": round(float(onset.mean()), 4),
-        "dynamics": round(float(rms.std() / (rms.mean() + 1e-6)), 4),
         "descriptors": [round(float(v), 5) for v in vector],
     }
 
@@ -177,12 +178,9 @@ def describe(y: np.ndarray) -> dict[str, Any]:
 def analyze(data: bytes) -> dict[str, Any]:
     y = decode(data)
     result = describe(y) | {"waveform": waveform(y), "loudness": loudness(y)}
-    embedded = embed(y)
-    if embedded is not None:
-        vector, styles = embedded
-        top = styles.argsort()[::-1][:5]
+    vector = embed(y)
+    if vector is not None:
         result["embedding"] = [round(float(v), 4) for v in vector]
-        result["styles"] = [[int(i), round(float(styles[i]), 3)] for i in top]
     return result
 
 

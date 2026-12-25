@@ -57,7 +57,7 @@ function onSource(track: Track) {
 function shortcuts(event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.altKey) return
   const target = event.target as HTMLElement
-  if (target.closest('input:not([type=checkbox]), textarea, select')) return
+  if (target.closest('input:not([type=checkbox], [type=range]), textarea, select')) return
   const actions: Record<string, () => void> = {
     '/': () => document.querySelector<HTMLInputElement>('.search-input')?.focus(),
     '?': () => navigate({ name: 'about' }),

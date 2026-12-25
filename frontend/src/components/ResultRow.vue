@@ -85,7 +85,7 @@ const fame = computed(() => {
           <dd class="text">
             <template v-if="c === 'texture' && !track.analysed && refining">Écoute de l’extrait en cours</template>
             <template v-else>{{ track.criteria[c].text }}</template>
-            <span v-if="track.criteria[c].confidence > 0 && track.criteria[c].confidence < 0.65" class="hint">
+            <span v-if="track.criteria[c].confidence > 0 && track.criteria[c].confidence < 0.75" class="hint">
               Estimation, qui pèse moins dans le score
             </span>
           </dd>

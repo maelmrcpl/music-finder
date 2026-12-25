@@ -7,13 +7,13 @@ from typing import Any
 
 from ..cache import Cache
 from ..config import DAY
-from ..http import Http, SourceError
+from ..http import Http, SourceError, expecting
 
 API = "https://api.reccobeats.com/v1"
 BATCH = 40  # maximum accepté par l'API
 FIELDS = (
     "acousticness", "danceability", "energy", "instrumentalness", "speechiness",
-    "valence", "liveness", "loudness", "tempo", "key", "mode",
+    "valence", "tempo", "key", "mode",
 )
 
 
@@ -37,14 +37,19 @@ class ReccoBeats:
                 failures.append(exc)
                 return
             found: dict[str, Any] = {}
-            for row in data.get("content", []):
-                if row.get("tempo") is None or row.get("energy") is None:
-                    continue
-                features = {f: row.get(f) for f in FIELDS} | {"isrc": row.get("isrc")}
-                spotify_id = (row.get("href") or "").rsplit("/", 1)[-1]
-                for key in (row.get("isrc"), spotify_id):
-                    if key:
-                        found.setdefault(key, features)
+            try:
+                with expecting("reccobeats"):
+                    for row in data["content"]:
+                        if row.get("tempo") is None or row.get("energy") is None:
+                            continue
+                        features = {f: row.get(f) for f in FIELDS} | {"isrc": row.get("isrc")}
+                        spotify_id = (row.get("href") or "").rsplit("/", 1)[-1]
+                        for key in (row.get("isrc"), spotify_id):
+                            if key:
+                                found.setdefault(key, features)
+            except SourceError as exc:
+                failures.append(exc)
+                return
             wanted = {i: found[i] for i in batch if i in found}
             self.cache.set_many("rb_features", wanted, 180 * DAY)
             self.cache.set_many("rb_features", {i: None for i in batch if i not in found}, 7 * DAY)
@@ -59,14 +64,14 @@ class ReccoBeats:
     async def track_by_spotify_id(self, spotify_id: str) -> dict[str, Any] | None:
         async def produce() -> dict[str, Any] | None:
             data = await self.http.json("reccobeats", f"{API}/track", params={"ids": spotify_id})
-            rows = data.get("content") or []
-            if not rows:
-                return None
-            row = rows[0]
-            return {
-                "title": row.get("trackTitle", ""),
-                "artist": (row.get("artists") or [{}])[0].get("name", ""),
-                "isrc": row.get("isrc"),
-            }
+            with expecting("reccobeats"):
+                rows = data["content"]
+                if not rows:
+                    return None
+                return {
+                    "title": rows[0].get("trackTitle") or "",
+                    "artist": (rows[0].get("artists") or [{}])[0].get("name") or "",
+                    "isrc": rows[0].get("isrc"),
+                }
 
         return await self.cache.remember("rb_track", spotify_id, 30 * DAY, produce)

@@ -34,6 +34,9 @@ function savedSettings(): Settings {
   }
 }
 
+/** Lignes affichées et détail ouvert de chaque recherche, retrouvés en revenant en arrière. */
+export const views = new Map<number, { shown: number; open: number | null }>()
+
 export function useFinder() {
   const settings = reactive(savedSettings())
   const source = ref<Track | null>(null)
@@ -111,5 +114,5 @@ export function useFinder() {
   }
 
   onScopeDispose(() => stop?.())
-  return { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load, reset }
+  return { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
 }

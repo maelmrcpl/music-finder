@@ -22,6 +22,7 @@ const state = reactive({
 })
 
 let queue: () => Playable[] = () => []
+let startAt = 0 // position de départ, appliquée quand l'extrait est chargé ; de 0 à 1 : une proportion
 let lastQueued: number | null = null // dernier extrait joué qui fait partie de la liste
 const audio = new Audio()
 audio.preload = 'none'
@@ -44,6 +45,13 @@ audio.addEventListener('timeupdate', () => (state.time = audio.currentTime))
 audio.addEventListener('durationchange', () => {
   if (Number.isFinite(audio.duration)) state.duration = audio.duration
 })
+audio.addEventListener('loadedmetadata', () => {
+  const length = Number.isFinite(audio.duration) ? audio.duration : 30
+  const target = startAt <= 1 ? startAt * length : startAt
+  startAt = 0
+  // Certains extraits sont plus courts : au-delà de leur fin, on reprend au début.
+  if (target > 0 && target < length - 1) seek(target)
+})
 audio.addEventListener('playing', () => Object.assign(state, { playing: true, loading: false, error: '' }))
 audio.addEventListener('waiting', () => (state.loading = true))
 audio.addEventListener('pause', () => (state.playing = false))
@@ -57,16 +65,17 @@ audio.addEventListener('error', () => {
   if (state.chain) step(1)
 })
 
+/** `at` : une position en secondes, ou une proportion de l'extrait entre 0 et 1. */
 function play(track: Playable, at = 0) {
   const changed = state.track?.id !== track.id
   if (changed || state.error) {
-    Object.assign(state, { track, time: at, duration: 30, error: '', loading: true })
+    startAt = at
+    Object.assign(state, { track, time: at <= 1 ? at * 30 : at, duration: 30, error: '', loading: true })
     if (queue().some((t) => t.id === track.id)) lastQueued = track.id
     audio.src = previewUrl(track.id)
-    if (at > 0) audio.addEventListener('loadedmetadata', () => (audio.currentTime = at), { once: true })
     announce(track)
   } else if (at > 0) {
-    seek(at)
+    seek(at <= 1 ? at * state.duration : at)
   }
   audio.play().catch((reason: DOMException) => {
     // AbortError : un autre extrait a été lancé entre-temps. NotSupportedError passe par « error ».
@@ -110,6 +119,7 @@ function step(direction: 1 | -1): boolean {
 }
 
 function close() {
+  startAt = 0
   audio.pause()
   audio.removeAttribute('src')
   audio.load()

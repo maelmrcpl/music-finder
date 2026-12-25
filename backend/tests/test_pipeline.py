@@ -16,7 +16,7 @@ from backend.app.pipeline import Finder, TrackNotFound
 def deezer_track(i, artist, title, preview=True):
     return {
         "id": i, "title": title, "title_short": title, "isrc": f"ISRC{i:08d}", "duration": 200, "rank": 1000,
-        "preview": f"https://cdn.test/{i}.mp3" if preview else "", "link": f"https://www.deezer.com/track/{i}",
+        "preview": f"https://cdnt-preview.dzcdn.net/{i}.mp3" if preview else "", "link": f"https://www.deezer.com/track/{i}",
         "artist": {"id": i * 10, "name": artist}, "album": {"title": "Album", "cover_medium": "https://img.test/x.jpg"},
     }
 
@@ -57,7 +57,7 @@ class FakeInternet:
                     {"name": "Morceau 3", "match": 1.0, "artist": {"name": "Artiste 3"}},
                 ]}})
             return httpx.Response(200, json={"toptags": {"tag": [{"name": "Dream Pop", "count": 100}]}})
-        if host == "cdn.test":
+        if host == "cdnt-preview.dzcdn.net":
             return httpx.Response(200, content=path.encode())
         return httpx.Response(404)
 
@@ -120,7 +120,7 @@ def make(monkeypatch):
         return None
 
     monkeypatch.setattr(http_module.asyncio, "sleep", no_sleep)
-    monkeypatch.setattr(http_module.RateLimiter, "wait", no_sleep)
+    monkeypatch.setattr(http_module.RateLimiter, "wait", no_sleep)  # testé à part, dans test_http.py
 
     def build(key="", **options):
         internet = FakeInternet(**options)
@@ -189,7 +189,7 @@ async def test_une_source_en_panne_n_arrete_rien(make, down, name):
 
 
 async def test_extraits_indisponibles(make):
-    finder, _ = make(down=["cdn.test"])
+    finder, _ = make(down=["dzcdn"])
     events = await run(finder)
     assert len(final(events)) == len(OTHERS)
     assert any("texture" in w for w in events[-1]["warnings"])
@@ -256,3 +256,128 @@ async def test_cache_calcul_unique_et_erreurs_non_gardees():
     assert await cache.remember("t", "autre", 60, slow) == {"n": 2}
     cache.set("t", "vieux", 1, ttl=-1)
     assert "vieux" not in cache.get_many("t", ["vieux"])
+
+
+async def test_abandon_sans_effet_sur_les_autres():
+    """Celui qui a lancé un calcul partagé s'en va : les autres le reçoivent quand même."""
+    import asyncio
+
+    cache, release = Cache(":memory:"), asyncio.Event()
+
+    async def slow():
+        await release.wait()
+        return "ok"
+
+    first = asyncio.create_task(cache.remember("t", "k", 60, slow))
+    second = asyncio.create_task(cache.remember("t", "k", 60, slow))
+    await asyncio.sleep(0)
+    first.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    assert await second == "ok"
+    with pytest.raises(asyncio.CancelledError):
+        await first
+
+
+async def test_panne_partielle_signalee_puis_reparee(make):
+    finder, internet = make()
+    real = internet.deezer
+
+    def flaky(path, params):
+        return httpx.Response(503) if path in ("/playlist/72/tracks", "/artist/10/radio") else real(path, params)
+
+    internet.deezer = flaky
+    events = await run(finder)
+    assert any("Deezer" in w for w in events[-1]["warnings"])
+    again = await run(finder)
+    assert again[-1]["cached"] and again[-1]["warnings"] == events[-1]["warnings"], "l'avertissement reste visible"
+    internet.deezer = real
+    assert (await run(finder, refresh=True))[-1]["warnings"] == []
+
+
+async def test_extrait_de_la_source_absent_signale(make, monkeypatch):
+    finder, internet = make()
+    real = FakeInternet.__call__
+
+    def without_source(self, request):
+        return httpx.Response(404) if request.url.path == "/1.mp3" else real(self, request)
+
+    monkeypatch.setattr(FakeInternet, "__call__", without_source)
+    events = await run(finder)
+    assert any("titre de départ" in w for w in events[-1]["warnings"])
+
+
+async def test_relance_reinterroge_les_sources(make):
+    finder, internet = make()
+    await run(finder)
+    before = len(internet.calls)
+    await run(finder, refresh=True)
+    assert any("similar-recordings" in c for c in internet.calls[before:])
+
+
+async def test_l_isrc_trouve_ailleurs_est_garde(make, monkeypatch):
+    """« Partir de ce titre » doit retrouver l'ISRC, même si la liste Deezer l'omettait."""
+    bare = [t | {"isrc": None} for t in OTHERS]
+    monkeypatch.setattr(f"{__name__}.OTHERS", bare)
+    finder, _ = make()
+    await run(finder)
+    assert (await finder.deezer.track(4))["isrc"] == "ISRC00000004"
+
+
+@pytest.mark.parametrize("content", [None, "texte", [1, 2]])
+async def test_reponse_de_forme_inattendue(make, monkeypatch, content):
+    real = FakeInternet.__call__
+
+    def strange(self, request):
+        if request.url.host == "api.reccobeats.com":
+            return httpx.Response(200, json={"content": content} if content != [1, 2] else content)
+        return real(self, request)
+
+    monkeypatch.setattr(FakeInternet, "__call__", strange)
+    finder, _ = make()
+    events = await run(finder)
+    assert len(final(events)) == len(OTHERS)
+    assert any("ReccoBeats" in w for w in events[-1]["warnings"])
+
+
+async def test_lastfm_avec_un_seul_element(make, monkeypatch):
+    real = FakeInternet.__call__
+
+    def single(self, request):
+        if request.url.host == "ws.audioscrobbler.com":
+            if request.url.params["method"] == "track.getSimilar":
+                track = {"name": "Morceau 3", "match": "1", "artist": {"name": "Artiste 3"}}
+                return httpx.Response(200, json={"similartracks": {"track": track}})
+            return httpx.Response(200, json={"toptags": {"tag": {"name": "Dream Pop", "count": 100}}})
+        return real(self, request)
+
+    monkeypatch.setattr(FakeInternet, "__call__", single)
+    finder, _ = make(key="cle-de-test")
+    events = await run(finder)
+    assert events[-1]["warnings"] == [] and "dream pop" in final(events)[3]["tags"]
+
+
+def test_versions_traduites_reperees():
+    def candidate(artist, title, duration, tempo, key=4):
+        return pipeline.Candidate(
+            artist, title, deezer={"duration": duration}, recco={"tempo": tempo, "key": key, "mode": 0}
+        )
+
+    source = candidate("YOASOBI", "アイドル", 213, 166.0)
+    english, cover = candidate("YOASOBI", "Idol", 213, 166.01), candidate("Akano", "Idol (French)", 214, 166.0)
+    monster_a, monster_b = candidate("YOASOBI", "怪物", 206, 170.0), candidate("YOASOBI", "Monster", 206, 170.0)
+    other = candidate("Ado", "うっせぇわ", 204, 178.0)
+    kept = pipeline._without_versions(source, [english, cover, monster_a, monster_b, other])
+    assert kept == [monster_a, other]
+
+
+def test_cache_abime_mis_de_cote(tmp_path):
+    path = tmp_path / "cache.sqlite"
+    path.write_bytes(b"pas une base" * 500)
+    cache = Cache(path)
+    cache.set("t", "k", 1, 60)
+    assert cache.get("t", "k") == 1
+    assert len(list(tmp_path.glob("*.abime-*"))) == 1
+    with cache._db:
+        cache._db.execute("UPDATE entries SET value = x'00'")
+    assert "k" not in cache.get_many("t", ["k"])

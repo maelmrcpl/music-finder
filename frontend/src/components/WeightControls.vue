@@ -4,14 +4,15 @@ import { PRESETS, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
 
-const settings = defineModel<Settings>({ required: true })
-defineProps<{ sourceArtist: string }>()
+// `settings` est l'objet réactif partagé de useFinder : le modifier ici met le classement à jour.
+const props = defineProps<{ settings: Settings; sourceArtist: string }>()
+const settings = props.settings
 
-const share = computed(() => shares(settings.value.weights))
+const share = computed(() => shares(settings.weights))
 const preset = computed(
-  () => PRESETS.find((p) => CRITERIA.every((c) => p.weights[c] === settings.value.weights[c]))?.id,
+  () => PRESETS.find((p) => CRITERIA.every((c) => p.weights[c] === settings.weights[c]))?.id,
 )
-const apply = (weights: Weights) => Object.assign(settings.value.weights, weights)
+const apply = (weights: Weights) => Object.assign(settings.weights, weights)
 </script>
 
 <template>

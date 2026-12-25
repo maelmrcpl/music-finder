@@ -25,12 +25,12 @@ CALIBRATION_PATH = ROOT / "backend" / "app" / "audio" / "calibration.npz"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 # Nombre de titres analysés en profondeur (audio) pour chaque recherche.
-SHORTLIST_SIZE = _int("SHORTLIST_SIZE", 60)
+SHORTLIST_SIZE = max(5, min(200, _int("SHORTLIST_SIZE", 60)))
 # Processus d'analyse audio : on laisse de la marge au reste de la machine.
-AUDIO_WORKERS = _int("AUDIO_WORKERS", max(1, min(5, (os.cpu_count() or 2) - 2)))
+AUDIO_WORKERS = max(1, _int("AUDIO_WORKERS", min(5, (os.cpu_count() or 2) - 2)))
 
 # Taille maximale du cache local, en mégaoctets.
-CACHE_MAX_MB = _int("CACHE_MAX_MB", 300)
+CACHE_MAX_MB = max(10, _int("CACHE_MAX_MB", 300))
 # Noms sous lesquels l'application accepte d'être appelée (protège du « DNS rebinding »).
 ALLOWED_HOSTS = [
     h.strip() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()

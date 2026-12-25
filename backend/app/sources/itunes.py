@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..cache import Cache
 from ..config import DAY
-from ..http import Http
+from ..http import Http, expecting
 from ..text import clean_title, norm, same_artist
 
 
@@ -19,14 +19,15 @@ class ITunes:
                 params={"term": f"{artist} {clean_title(title)}", "entity": "song", "limit": 5},
             )
             wanted = norm(clean_title(title))
-            for row in data.get("results", []):
-                url = row.get("previewUrl") or ""
-                if (
-                    url.startswith("https://audio-ssl.itunes.apple.com/")
-                    and same_artist(artist, row.get("artistName", ""))
-                    and norm(clean_title(row.get("trackName", ""))) == wanted
-                ):
-                    return url
+            with expecting("itunes"):
+                for row in data.get("results", []):
+                    url = row.get("previewUrl") or ""
+                    if (
+                        url.startswith("https://audio-ssl.itunes.apple.com/")
+                        and same_artist(artist, row.get("artistName") or "")
+                        and norm(clean_title(row.get("trackName") or "")) == wanted
+                    ):
+                        return url
             return ""
 
         return await self.cache.remember("it_preview", f"{norm(artist)}|{norm(title)}", 7 * DAY, produce)

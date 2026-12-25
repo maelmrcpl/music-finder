@@ -6,13 +6,15 @@ import asyncio
 import re
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 from ..cache import MISSING, Cache
 from ..config import DAY
-from ..http import Http, SourceError
-from ..text import norm, same_artist, clean_title
+from ..http import Http, SourceError, expecting
+from ..text import clean_title, norm, same_artist, title_within
 
 API = "https://api.deezer.com"
+TRACKS = "dz_track2"
 
 
 def _slim(track: dict[str, Any]) -> dict[str, Any]:
@@ -26,14 +28,24 @@ def _slim(track: dict[str, Any]) -> dict[str, Any]:
         "artist_id": artist.get("id"),
         "album": album.get("title", ""),
         "cover": album.get("cover_medium") or "",
-        "cover_big": album.get("cover_big") or album.get("cover_medium") or "",
         "isrc": track.get("isrc") or None,
         "duration": track.get("duration") or 0,
         "rank": track.get("rank") or 0,
-        "preview": track.get("preview") or "",
+        "preview": (track.get("preview") or "") if preview_is_allowed(track.get("preview") or "") else "",
         "link": track.get("link") or f"https://www.deezer.com/track/{track['id']}",
-        "release_date": track.get("release_date") or album.get("release_date"),
     }
+
+
+def _query_key(query: str) -> str:
+    """Clé de cache fidèle à la saisie : « !!! » et « ★ » sont deux recherches différentes."""
+    return " ".join(query.lower().split())
+
+
+def preview_is_allowed(url: str) -> bool:
+    """Un extrait ne se télécharge que depuis les serveurs audio de Deezer ou d'Apple."""
+    parts = urlparse(url)
+    host = parts.hostname or ""
+    return parts.scheme == "https" and (host.endswith(".dzcdn.net") or host == "audio-ssl.itunes.apple.com")
 
 
 def preview_is_fresh(url: str) -> bool:
@@ -66,58 +78,71 @@ class Deezer:
     async def search(self, query: str, limit: int = 8, *, direct: bool = False) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get("/search", direct=direct, q=query, limit=limit)
-            return [_slim(t) for t in data.get("data", [])]
+            with expecting("deezer"):
+                return [_slim(t) for t in data.get("data", [])]
 
-        return await self.cache.remember("dz_search", f"{limit}|{norm(query)}", DAY, produce)
+        return await self.cache.remember("dz_search", f"{limit}|{_query_key(query)}", DAY, produce)
 
     def keep(self, tracks: list[dict[str, Any]]) -> None:
         """Mémorise des fiches déjà reçues : leur extrait se lancera sans nouvel appel."""
-        self.cache.set_many("dz_track", {str(t["id"]): t for t in tracks if t["preview"]}, 30 * DAY)
+        complete = {str(t["id"]): t for t in tracks if t["preview"] and t["isrc"]}
+        self.cache.set_many(TRACKS, complete, 30 * DAY)
 
     async def track(
         self, track_id: int, *, fresh_preview: bool = False, direct: bool = False
     ) -> dict[str, Any] | None:
         key = str(track_id)
-        cached = self.cache.get("dz_track", key)
+        cached = self.cache.get(TRACKS, key)
         if cached is not MISSING and (not fresh_preview or preview_is_fresh(cached["preview"])):
             return cached
         data = await self._get(f"/track/{track_id}", direct=direct)
         if not data.get("id"):
             return None
-        track = _slim(data)
-        self.cache.set("dz_track", key, track, 30 * DAY)
+        with expecting("deezer"):
+            track = _slim(data)
+        self.cache.set(TRACKS, key, track, 30 * DAY)
         return track
 
     async def by_isrc(self, isrc: str) -> dict[str, Any] | None:
         async def produce() -> dict[str, Any] | None:
             data = await self._get(f"/track/isrc:{isrc}")
-            return _slim(data) if data.get("id") else None
+            with expecting("deezer"):
+                return _slim(data) if data.get("id") else None
 
         return await self.cache.remember("dz_isrc", isrc, 30 * DAY, produce)
 
     async def find(self, artist: str, title: str) -> dict[str, Any] | None:
         """Retrouve un titre par son nom, en vérifiant que l'artiste et le titre correspondent."""
         wanted = norm(clean_title(title))
+        near = None
         for query in (f"{artist} {clean_title(title)}", f'artist:"{artist}" track:"{clean_title(title)}"'):
             for track in await self.search(query, limit=8):
+                if not same_artist(artist, track["artist"]):
+                    continue
                 found = norm(clean_title(track["title"]))
-                if same_artist(artist, track["artist"]) and (found == wanted or wanted in found or found in wanted):
+                if found == wanted:
                     return track
-        return None
+                if title_within(wanted, found) or title_within(found, wanted):
+                    near = near or track
+        return near
 
     async def related_artists(self, artist_id: int, limit: int = 12) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get(f"/artist/{artist_id}/related", limit=limit)
-            return [{"id": a["id"], "name": a["name"]} for a in data.get("data", [])]
+            with expecting("deezer"):
+                return [{"id": a["id"], "name": a["name"]} for a in data.get("data", [])]
 
-        return await self.cache.remember("dz_related", f"{artist_id}|{limit}", 14 * DAY, produce)
+        return await self.cache.remember("dz_related", f"{artist_id}|{limit}", 14 * DAY, produce, discovery=True)
 
     async def _artist_tracks(self, artist_id: int, kind: str, limit: int) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get(f"/artist/{artist_id}/{kind}", limit=limit)
-            return [_slim(t) for t in data.get("data", [])]
+            with expecting("deezer"):
+                return [_slim(t) for t in data.get("data", [])]
 
-        return await self.cache.remember(f"dz_{kind}", f"{artist_id}|{limit}", 7 * DAY, produce)
+        return await self.cache.remember(
+            f"dz_{kind}", f"{artist_id}|{limit}", 7 * DAY, produce, discovery=True
+        )
 
     async def artist_top(self, artist_id: int, limit: int = 5) -> list[dict[str, Any]]:
         return await self._artist_tracks(artist_id, "top", limit)
@@ -128,16 +153,19 @@ class Deezer:
     async def search_playlists(self, query: str, limit: int = 50) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get("/search/playlist", q=query, limit=limit)
-            return [
-                {"id": p["id"], "title": p.get("title", ""), "size": p.get("nb_tracks", 0)}
-                for p in data.get("data", [])
-            ]
+            with expecting("deezer"):
+                return [{"id": p["id"], "size": p.get("nb_tracks") or 0} for p in data.get("data", [])]
 
-        return await self.cache.remember("dz_plsearch", f"{limit}|{norm(query)}", 7 * DAY, produce)
+        return await self.cache.remember(
+            "dz_plsearch", f"{limit}|{_query_key(query)}", 7 * DAY, produce, discovery=True
+        )
 
     async def playlist_tracks(self, playlist_id: int, limit: int = 200) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
             data = await self._get(f"/playlist/{playlist_id}/tracks", limit=limit)
-            return [_slim(t) for t in data.get("data", []) if t.get("id")]
+            with expecting("deezer"):
+                return [_slim(t) for t in data.get("data", []) if t.get("id")]
 
-        return await self.cache.remember("dz_playlist", f"{playlist_id}|{limit}", 7 * DAY, produce)
+        return await self.cache.remember(
+            "dz_playlist", f"{playlist_id}|{limit}", 7 * DAY, produce, discovery=True
+        )

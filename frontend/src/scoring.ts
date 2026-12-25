@@ -1,7 +1,7 @@
 import type { Criterion, CriterionResult, Match, Weights } from './types.ts'
 
 const ORDER: Criterion[] = ['tempo', 'harmony', 'mood', 'texture', 'culture']
-const COVERAGE_FLOOR = 0.85
+const COVERAGE_FLOOR = 0.6
 
 export const DEFAULT_WEIGHTS: Weights = { tempo: 20, harmony: 15, mood: 25, texture: 25, culture: 15 }
 
@@ -18,7 +18,7 @@ type Criteria = Record<Criterion, Pick<CriterionResult, 'score' | 'confidence'>>
 /**
  * Part de chaque critère dans le score global ; leur somme est le score.
  * Même formule que `total` dans backend/app/scoring/engine.py : un critère mal mesuré
- * pèse moins, et un titre mal connu est légèrement pénalisé.
+ * pèse moins, et un titre mal connu est pénalisé.
  */
 export function contributions(criteria: Criteria, weights: Weights): Record<Criterion, number> {
   const result: Record<Criterion, number> = { tempo: 0, harmony: 0, mood: 0, texture: 0, culture: 0 }
