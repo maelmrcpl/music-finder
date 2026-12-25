@@ -380,11 +380,12 @@ def test_versions_traduites_reperees():
 
     source = candidate("YOASOBI", "アイドル", 213, 166.0)
     english, cover = candidate("YOASOBI", "Idol", 213, 166.01), candidate("Akano", "Idol (French)", 214, 166.0)
+    chance = candidate("Nina Simone", "Feeling Good", 213, 166.0)  # mêmes chiffres, autre chanson
     monster_a, monster_b = candidate("YOASOBI", "怪物", 206, 170.0), candidate("YOASOBI", "Monster", 206, 170.0)
     other = candidate("Ado", "うっせぇわ", 204, 178.0)
     short_cover = candidate("Sati Akura", "IDOL", 90, 166.02, key=9)
-    kept = pipeline._without_versions(source, [english, cover, monster_a, monster_b, short_cover, other])
-    assert kept == [monster_a, other]
+    kept = pipeline._without_versions(source, [english, cover, monster_a, monster_b, short_cover, chance, other])
+    assert kept == [monster_a, chance, other]
 
 
 def test_cache_abime_mis_de_cote(tmp_path):
@@ -397,3 +398,38 @@ def test_cache_abime_mis_de_cote(tmp_path):
     with cache._db:
         cache._db.execute("UPDATE entries SET value = x'00'")
     assert "k" not in cache.get_many("t", ["k"])
+
+
+async def test_quelques_extraits_en_panne_raccourcissent_le_cache(make, monkeypatch):
+    real, kept = FakeInternet.__call__, {}
+
+    def flaky(self, request):
+        return httpx.Response(404) if request.url.path in ("/3.mp3", "/4.mp3") else real(self, request)
+
+    monkeypatch.setattr(FakeInternet, "__call__", flaky)
+    finder, _ = make()
+    original = finder.cache.set
+    monkeypatch.setattr(finder.cache, "set", lambda ns, key, value, ttl: (kept.setdefault(ns, ttl), original(ns, key, value, ttl)))
+    assert (await run(finder))[-1]["warnings"] == []
+    assert kept["results"] == 3600
+
+
+def test_cache_verrouille_jamais_ecarte(tmp_path, monkeypatch):
+    import sqlite3
+
+    path = tmp_path / "cache.sqlite"
+    Cache(path).set("t", "k", 1, 60)
+    real, attempts = Cache._open, []
+
+    def locked(target):
+        attempts.append(target)
+        if target == path:
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+        return real(target)
+
+    monkeypatch.setattr(Cache, "_open", staticmethod(locked))
+    Cache(path).set("t", "autre", 2, 60)  # fonctionne en mémoire
+    monkeypatch.undo()
+    assert Cache(path).get("t", "k") == 1 and not list(tmp_path.glob("*.abime-*"))

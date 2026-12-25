@@ -18,7 +18,7 @@ const halves = computed(() =>
 
 function playFrom(event: MouseEvent, track: Playable) {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  play(track, Math.min(0.96, Math.max(0.001, (event.clientX - box.left) / box.width)))
+  play(track, { ratio: Math.min(0.96, Math.max(0, (event.clientX - box.left) / box.width)) })
 }
 </script>
 

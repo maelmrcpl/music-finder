@@ -18,7 +18,7 @@ const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: 
 const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
-const position = positionToRestore()
+let position = positionToRestore() // rétablie une seule fois
 const view = position ? views.get(props.id) : undefined
 const openRow = ref<number | null>(view?.open ?? null)
 const touched = ref(!!view)
@@ -63,7 +63,8 @@ watch(status, async (value) => {
   if (before !== undefined && after !== undefined && window.scrollY > 0) window.scrollBy(0, after - before)
   await nextTick()
   settling.value = false
-  if (view) window.scrollTo({ top: position })
+  if (view && position) window.scrollTo({ top: position })
+  position = 0
 })
 load(props.id)
 onBeforeUnmount(() => views.set(props.id, { shown: shown.value, open: openRow.value }))
@@ -107,7 +108,7 @@ defineExpose({ move, listen, save, queue })
 </script>
 
 <template>
-  <section v-if="failure" class="page">
+  <section v-if="failure && !ranked.length" class="page">
     <h1 tabindex="-1">{{ failure.retry ? 'Recherche interrompue' : 'Titre introuvable' }}</h1>
     <div role="alert">
       <p class="intro">{{ failure.message }}</p>
@@ -188,6 +189,10 @@ defineExpose({ move, listen, save, queue })
         <button type="button" class="text-button" @click="clearFilters">Retirer les filtres</button>
       </p>
 
+      <div v-if="failure" class="notice" role="alert">
+        <p>{{ failure.message }} Les résultats affichés sont incomplets.</p>
+        <button type="button" class="text-button" @click="load(id)"><Icon name="refresh" :size="16" />Réessayer</button>
+      </div>
       <div v-if="warnings.length" class="notice">
         <p v-for="warning in warnings" :key="warning">{{ warning }}</p>
         <button type="button" class="text-button" @click="load(id, true)">

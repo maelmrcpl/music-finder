@@ -76,5 +76,9 @@ class Broadcast:
     def stop(self) -> asyncio.Task:
         """Abandonne la recherche. Elle n'est plus proposée au partage dès cet instant."""
         self._retire()
+        if not self._finished:
+            # Prévenir ici : une tâche annulée avant son premier pas n'exécute rien.
+            self._error, self._finished = Interrupted("Recherche interrompue."), True
+            self._wake()
         self._task.cancel()
         return self._task

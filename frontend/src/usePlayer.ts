@@ -24,7 +24,10 @@ const state = reactive({
 })
 
 let queue: () => Playable[] = () => []
-let startAt = 0 // position de départ, appliquée quand l'extrait est chargé ; de 0 à 1 : une proportion
+/** Point de départ : des secondes, ou une proportion de l'extrait (0 à 1). */
+type Start = { seconds: number } | { ratio: number }
+const inSeconds = (start: Start, length: number) => ('ratio' in start ? start.ratio * length : start.seconds)
+let startAt: Start | null = null // appliqué quand la durée de l'extrait est connue
 const audio = new Audio()
 audio.preload = 'none'
 
@@ -48,8 +51,8 @@ audio.addEventListener('durationchange', () => {
 })
 audio.addEventListener('loadedmetadata', () => {
   const length = Number.isFinite(audio.duration) ? audio.duration : 30
-  const target = startAt <= 1 ? startAt * length : startAt
-  startAt = 0
+  const target = startAt ? inSeconds(startAt, length) : 0
+  startAt = null
   // Certains extraits sont plus courts : au-delà de leur fin, on reprend au début.
   if (target > 0 && target < length - 1) seek(target)
 })
@@ -66,17 +69,16 @@ audio.addEventListener('error', () => {
   if (state.chain) step(1)
 })
 
-/** `at` : une position en secondes, ou une proportion de l'extrait entre 0 et 1. */
-function play(track: Playable, at = 0) {
+function play(track: Playable, at?: Start) {
   const changed = state.track?.id !== track.id
   if (changed || state.error) {
-    startAt = at
-    Object.assign(state, { track, time: at <= 1 ? at * 30 : at, duration: 30, error: '', loading: true })
+    startAt = at ?? null
+    Object.assign(state, { track, time: at ? inSeconds(at, 30) : 0, duration: 30, error: '', loading: true })
     if (queue().some((t) => t.id === track.id)) state.queued = track.id
     audio.src = previewUrl(track.id)
     announce(track)
-  } else if (at > 0) {
-    seek(at <= 1 ? at * state.duration : at)
+  } else if (at) {
+    seek(inSeconds(at, state.duration))
   }
   audio.play().catch((reason: DOMException) => {
     // AbortError : un autre extrait a été lancé entre-temps. NotSupportedError passe par « error ».
@@ -120,7 +122,7 @@ function step(direction: 1 | -1): boolean {
 }
 
 function close() {
-  startAt = 0
+  startAt = null
   audio.pause()
   audio.removeAttribute('src')
   audio.load()

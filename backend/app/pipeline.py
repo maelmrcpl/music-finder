@@ -60,6 +60,7 @@ class Candidate:
     playlists: float = 0.0
     recco: dict[str, Any] | None = None
     audio: dict[str, Any] | None = None
+    unheard: bool = False  # extrait existant, mais injoignable cette fois
     tags: dict[str, float] = field(default_factory=dict)
     profile: Profile = field(default_factory=Profile)
     criteria: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -210,6 +211,7 @@ class Finder:
             for task in tasks:
                 task.cancel()
 
+        listened = shortlist
         # La texture révèle des versions que les titres ne montraient pas.
         shortlist = _without_versions(source, sorted(shortlist, key=lambda c: -total(c.criteria)))
         yield {"type": "results", "tracks": [self._present(c) for c in shortlist]}
@@ -226,9 +228,10 @@ class Finder:
             "warnings": _unique(warnings),
         }
         # Un résultat dégradé par une panne n'est gardé qu'une heure.
-        self.cache.set("results", cache_key, payload, 3600 if warnings else 7 * DAY)
+        degraded = warnings or any(c.unheard for c in listened)
+        self.cache.set("results", cache_key, payload, 3600 if degraded else 7 * DAY)
         yield {"type": "done", "cached": False, "stats": stats, "warnings": _unique(warnings)}
-        if self.cache.size() > CACHE_MAX_MB * 1_300_000:
+        if self.cache.size() > CACHE_MAX_MB * 1_000_000:
             await asyncio.to_thread(self.cache.trim, CACHE_MAX_MB * 1_000_000)
 
     # --------------------------------------------------------------- candidats
@@ -505,7 +508,10 @@ class Finder:
             if not preview_is_allowed(url):
                 return None
             data = await self.http.download("audio", url, MAX_PREVIEW_BYTES)
-        except (SourceError, TrackNotFound):
+        except SourceError:
+            candidate.unheard = True
+            return None
+        except TrackNotFound:
             return None
         result = await self.pool.analyze(data)
         if "error" in result:
@@ -566,13 +572,14 @@ class Finder:
 def _same_song(a: Candidate, b: Candidate) -> bool:
     """Même chanson sous un autre titre : version traduite, reprise sur la même bande.
 
-    Une durée et un tempo identiques, confirmés par la tonalité ou par la texture sonore, ne
-    doivent rien au hasard. La tonalité seule ne suffit pas : sa mesure varie d'une version à l'autre.
+    Durée et tempo identiques ne suffisent pas : il faut aussi la même tonalité chez le même artiste,
+    ou une texture sonore très proche.
     """
     duration_a, duration_b = (a.deezer or {}).get("duration", 0), (b.deezer or {}).get("duration", 0)
     if not (duration_a and duration_b) or abs(duration_a - duration_b) > 3 or not _same_tempo(a, b):
         return False
-    if a.recco and b.recco and (a.recco["key"], a.recco["mode"]) == (b.recco["key"], b.recco["mode"]):
+    same_key = (a.recco["key"], a.recco["mode"]) == (b.recco["key"], b.recco["mode"])
+    if same_key and text.same_artist(a.artist, b.artist):
         return True
     one, two = a.profile.texture, b.profile.texture
     return bool(one and two) and calibration.load().texture(one, two) >= 0.78

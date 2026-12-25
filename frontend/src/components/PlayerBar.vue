@@ -19,7 +19,7 @@ watch(() => props.source?.id, () => (rival.value = null))
 
 const other = computed(() => (onSource.value ? rival.value : props.source))
 const compare = () => {
-  if (other.value) play(other.value, state.time)
+  if (other.value) play(other.value, { seconds: state.time })
 }
 defineExpose({ compare })
 

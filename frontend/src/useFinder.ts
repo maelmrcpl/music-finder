@@ -91,8 +91,10 @@ export function useFinder() {
           source.value = event.track
           break
         case 'results':
-          matches.value = new Map(event.tracks.map((t) => [t.id, t]))
-          pending = new Map(matches.value)
+          pending = new Map(event.tracks.map((t) => [t.id, t]))
+          // Une liste reçue pendant l'écoute est la liste finale : elle attend « done », comme le reste.
+          if (progress.value.total) break
+          matches.value = new Map(pending)
           status.value = 'refining'
           break
         case 'update':

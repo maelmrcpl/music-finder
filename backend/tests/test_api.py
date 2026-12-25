@@ -118,12 +118,12 @@ def test_cache_borne(tmp_path):
     cache = Cache(tmp_path / "c.sqlite")
     import os
 
-    for i in range(50):
+    for i in range(600):
         cache.set("t", str(i), os.urandom(1000).hex(), ttl=1000 + i)
     assert cache.trim(10_000_000) == 0
-    assert cache.trim(20_000) > 0
-    left = cache.get_many("t", map(str, range(50)))
-    assert "49" in left and "0" not in left
+    assert cache.trim(500_000, compact=True) > 0 and cache.size() <= 500_000
+    left = cache.get_many("t", map(str, range(600)))
+    assert "599" in left and "0" not in left
 
 
 def test_page_introuvable_servie_par_l_interface(tmp_path):
@@ -177,3 +177,15 @@ async def test_trop_de_recherches(make, monkeypatch):  # noqa: F811
     finder, _ = make()
     with pytest.raises(pipeline.TooBusy):
         await run(finder)
+
+
+async def test_arret_avant_le_premier_pas():
+    from backend.app.broadcast import Interrupted
+
+    async def never():
+        yield {"n": 1}
+
+    broadcast = Broadcast(never, lambda: None)
+    broadcast.stop()
+    with pytest.raises(Interrupted):
+        await asyncio.wait_for(anext(broadcast.listen()), 1)

@@ -34,14 +34,14 @@ log = logging.getLogger("music-finder")
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     http, cache, pool = Http(), Cache(DATA_DIR / "cache.sqlite"), AudioPool()
-    if removed := cache.trim(CACHE_MAX_MB * 1_000_000):
+    if removed := cache.trim(CACHE_MAX_MB * 1_000_000, compact=True):
         log.info("Cache allégé de %d entrées", removed)
     pool.start()
     app.state.finder = Finder(http, cache, pool)
     app.state.loop = asyncio.get_running_loop()
     yield
     await app.state.finder.close()
-    pool.close()
+    pool.close(force=True)
     await http.close()
     cache.close()
 

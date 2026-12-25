@@ -28,8 +28,15 @@ class Cache:
         try:
             self._db = self._open(path)
         except sqlite3.DatabaseError as exc:
-            # Fichier abîmé : on le met de côté et on repart d'un cache vide.
+            if getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+                # Fichier sain mais inutilisable pour l'instant (verrouillé, disque plein...).
+                log.warning("Cache indisponible (%s) : rien ne sera mémorisé cette fois.", exc)
+                self._db = self._open(":memory:")
+                return
+            # Fichier abîmé : on le met de côté (en ne gardant que le dernier) et on repart de zéro.
             damaged = Path(path)
+            for older in damaged.parent.glob(f"{damaged.name}.abime-*"):
+                older.unlink(missing_ok=True)
             damaged.replace(damaged.with_name(f"{damaged.name}.abime-{int(time.time())}"))
             for suffix in ("-wal", "-shm"):
                 damaged.with_name(damaged.name + suffix).unlink(missing_ok=True)
@@ -133,27 +140,33 @@ class Cache:
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def size(self) -> int:
-        """Taille du fichier, en octets."""
+        """Place réellement occupée, en octets."""
         with self._lock:
-            pages = self._db.execute("PRAGMA page_count").fetchone()[0]
-            return pages * self._db.execute("PRAGMA page_size").fetchone()[0]
+            read = lambda name: self._db.execute(f"PRAGMA {name}").fetchone()[0]  # noqa: E731
+            return (read("page_count") - read("freelist_count")) * read("page_size")
 
-    def trim(self, max_bytes: int) -> int:
-        """Si le cache dépasse sa taille maximale, retire les entrées les plus proches de l'expiration."""
-        with self._lock:
-            size = self._db.execute("SELECT COALESCE(SUM(LENGTH(value)), 0) FROM entries").fetchone()[0]
-            if size <= max_bytes:
-                return 0
-            doomed, freed = [], 0
-            for ns, key, length in self._db.execute("SELECT ns, key, LENGTH(value) FROM entries ORDER BY expires"):
-                if size - freed <= max_bytes * 0.8:
-                    break
-                doomed.append((ns, key))
-                freed += length
-            with self._db:
-                self._db.executemany("DELETE FROM entries WHERE ns = ? AND key = ?", doomed)
-            self._db.execute("VACUUM")
-            return len(doomed)
+    def trim(self, max_bytes: int, *, compact: bool = False) -> int:
+        """Si le cache dépasse sa taille maximale, retire les entrées les plus proches de l'expiration.
+
+        Par petits lots, pour ne pas bloquer les lectures. `compact` réduit aussi le fichier : c'est
+        lent, donc réservé au démarrage.
+        """
+        if self.size() <= max_bytes:
+            return 0
+        removed = 0
+        while self.size() > max_bytes * 0.8:
+            with self._lock, self._db:
+                batch = self._db.execute(
+                    "DELETE FROM entries WHERE (ns, key) IN (SELECT ns, key FROM entries ORDER BY expires "
+                    "LIMIT (SELECT 1 + COUNT(*) / 20 FROM entries))"
+                ).rowcount
+            if not batch:
+                break
+            removed += batch
+        if compact:
+            with self._lock:
+                self._db.execute("VACUUM")
+        return removed
 
     def stats(self) -> dict[str, int]:
         with self._lock:

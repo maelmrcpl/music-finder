@@ -74,10 +74,11 @@ def video_queries(title: str, channel: str) -> list[str]:
 def matches_video(track: dict[str, Any], title: str, channel: str) -> bool:
     """Le titre et l'artiste trouvés figurent bien dans la vidéo : sinon, c'est un hasard de recherche."""
     seen = f"{norm(title)} {norm(channel)}"
-    compact = seen.replace(" ", "")
+    # Les chaînes s'écrivent souvent en un mot : « DaftPunkVEVO », « Drake - Topic ».
+    owner = re.sub(r"(?:vevo|topic|official|officiel|music|channel|tv)+$", "", norm(channel).replace(" ", ""))
     artist = norm(track["artist"])
     return title_within(norm(clean_title(track["title"])), seen) and (
-        title_within(artist, seen) or artist.replace(" ", "") in compact
+        title_within(artist, seen) or artist.replace(" ", "") == owner
     )
 
 

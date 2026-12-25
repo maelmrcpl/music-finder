@@ -143,12 +143,16 @@ class AudioPool:
         else:
             self.close()
 
-    def close(self) -> None:
+    def close(self, *, force: bool = False) -> None:
+        """`force` : arrêt du programme, on n'attend pas une analyse bloquée."""
         if self._idle_timer:
             self._idle_timer.cancel()
             self._idle_timer = None
         if self._pool is not None:
-            self._pool.shutdown(wait=False, cancel_futures=True)
+            if force:
+                _kill(self._pool)
+            else:
+                self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
 
 

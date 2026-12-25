@@ -6,7 +6,6 @@ export type Route =
   | { name: 'selection' }
   | { name: 'about' }
   | { name: 'missing' }
-  | { name: 'missing' }
 
 function read(): Route {
   if (location.pathname !== '/') return { name: 'missing' }

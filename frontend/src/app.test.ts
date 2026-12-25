@@ -85,6 +85,28 @@ test('Entrée attend les suggestions de la saisie en cours', async () => {
   expect(location.search).toBe('?titre=222')
 })
 
+test('quitter la recherche annule la validation en attente', async () => {
+  await openResults()
+  const input = wrapper.find('.search-input')
+  ;(input.element as HTMLInputElement).focus()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(200, { tracks: [{ ...suggestion, id: 333 }] })))
+  await input.setValue('stromae')
+  await input.trigger('keydown', { key: 'Enter' })
+  await input.trigger('blur')
+  navigate({ name: 'selection' })
+  vi.advanceTimersByTime(250)
+  await flushPromises()
+  expect(location.search).toBe('?page=selection')
+})
+
+test('connexion perdue en cours d’écoute : les résultats restent', async () => {
+  const stream = await openResults([match(1), match(2)], false)
+  stream.onerror?.()
+  await flushPromises()
+  expect(titles()).toHaveLength(2)
+  expect(wrapper.find('[role=alert]').text()).toContain('incomplets')
+})
+
 test('aucune suggestion et serveur en erreur sont expliqués', async () => {
   await type('zzzz', respond(200, { tracks: [] }))
   expect(wrapper.find('.menu').text()).toContain('Aucun titre trouvé')
@@ -98,7 +120,9 @@ test('résultats provisoires pendant l’écoute, puis un seul reclassement', as
   expect(document.title).toContain(source.title)
   const better = match(3)
   better.criteria = { ...better.criteria, texture: { score: 1, confidence: 1, text: 'Texture sonore quasi identique' } }
+  stream.send({ type: 'progress', stage: 'audio', message: 'Écoute des extraits', done: 0, total: 3 })
   stream.send({ type: 'update', tracks: [better] })
+  stream.send({ type: 'results', tracks: [better, match(1), match(2)] }) // liste finale du serveur
   await flushPromises()
   expect(titles()[0]).toBe('Titre 1') // classement stable pendant l'écoute
   expect(wrapper.find('.verdict').text()).toBe('Provisoire')
@@ -202,19 +226,22 @@ test('lecteur : pas de position héritée, extrait court repris au début', asyn
   await openResults()
   const { play } = usePlayer()
   const audio = FakeAudio.last
-  play(match(1), 20)
+  play(match(1), { seconds: 20 })
   play(match(2))
   audio.currentTime = 0
   audio.dispatchEvent(new Event('loadedmetadata'))
   expect(audio.currentTime).toBe(0)
   audio.duration = 9.98
-  play(match(3), 12)
+  play(match(3), { seconds: 12 })
   audio.dispatchEvent(new Event('loadedmetadata'))
   expect(audio.currentTime).toBe(0)
-  play(match(1), 0.5)
+  play(match(1), { ratio: 0.5 })
   audio.dispatchEvent(new Event('loadedmetadata'))
   expect(audio.currentTime).toBeCloseTo(4.99)
   audio.duration = 30
+  play(match(2), { seconds: 0.7 }) // comparaison dès la première seconde
+  audio.dispatchEvent(new Event('loadedmetadata'))
+  expect(audio.currentTime).toBeCloseTo(0.7)
 })
 
 test('raccourcis actifs après usage d’un curseur, inactifs dans la recherche', async () => {

@@ -46,7 +46,9 @@ async function search(value: string) {
     items.value = found
     active.value = found.length ? 0 : -1
     stale = false
-    if (submitted && found.length) {
+    // Lien ambigu (même titre chez plusieurs artistes) : on laisse choisir.
+    const ambiguous = isLink.value && new Set(found.map((t) => t.artist)).size > 1
+    if (submitted && found.length && !ambiguous) {
       busy.value = false
       choose(found[0])
       return
@@ -76,6 +78,11 @@ function choose(item: Suggestion | undefined) {
   items.value = []
   open.value = false
   input.value?.blur()
+}
+
+function leave() {
+  open.value = false
+  submitted = false // parti ailleurs : ne plus ouvrir de résultat à sa place
 }
 
 function move(step: number) {
@@ -113,7 +120,7 @@ defineExpose({ focus: () => input.value?.focus() })
       :aria-activedescendant="activeId"
       :placeholder="props.large ? 'Artiste, titre ou lien' : 'Chercher un titre'"
       @focus="open = items.length > 0 || !!message"
-      @blur="open = false"
+      @blur="leave"
       @keydown.down.prevent="move(1)"
       @keydown.up.prevent="move(-1)"
       @keydown.enter.prevent="submit"

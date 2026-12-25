@@ -86,6 +86,7 @@ def test_video_sans_rapport_refusee():
     assert matches_video(track, "Queen – Bohemian Rhapsody (Official Video)", "Queen Official")
     assert not matches_video({"title": "Killer Queen", "artist": "Queen"}, "Queen – Bohemian Rhapsody", "Queen Official")
     assert not matches_video({"title": "Beats", "artist": "DJ X"}, "lofi hip hop radio beats to relax", "Lofi Girl")
+    assert not matches_video({"title": "Fairytale", "artist": "Air"}, "Alexander Rybak - Fairytale", "Rybak")
     assert matches_video({"title": "One Dance", "artist": "Drake"}, "One Dance", "DrakeVEVO")
 
 
