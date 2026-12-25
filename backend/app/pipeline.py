@@ -32,7 +32,7 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 4
+RESULTS_VERSION = 5
 PLAYLISTS = 22  # le quota Deezer (50 appels par 5 s) est la principale limite de vitesse
 NICHE_RANK = 500_000  # sur 1 000 000 : environ un tiers des candidats sont en dessous
 SOURCE_NAMES = {
@@ -118,7 +118,7 @@ class Finder:
 
         warnings: list[str] = []
         yield _progress("source", "Analyse du titre de départ")
-        track = await self.deezer.track(track_id, fresh_preview=True)
+        track = await self.deezer.track(track_id, fresh_preview=True, direct=True)
         if track is None:
             raise TrackNotFound("Ce titre n'existe pas sur Deezer.")
         source = Candidate(track["artist"], track["title"], isrc=track["isrc"], deezer=track)
@@ -147,7 +147,7 @@ class Finder:
             c.refresh()
             c.criteria = compare(source.profile, c.profile, space)
 
-        selected = self._shortlist(source, candidates)
+        selected = self._shortlist(source, [c for c in candidates if not _is_cover(source, c)])
         yield {"type": "source", "track": self._present(source)}
         # Les titres déjà connus de Deezer s'affichent sans attendre les autres.
         ready = [c for c in selected if c.deezer and c.deezer["preview"]]
@@ -155,6 +155,7 @@ class Finder:
 
         shortlist = await self._resolve(source, selected, warnings)
         await self._complete_features(shortlist, warnings)
+        self.deezer.keep([c.deezer for c in shortlist])
         if self.lastfm.enabled:
             await self._lastfm_tags(source, shortlist, warnings)
             space = TagSpace([source.tags, *(c.tags for c in candidates)])
@@ -235,7 +236,12 @@ class Finder:
             known.mbid = known.mbid or candidate.mbid
             known.deezer = known.deezer or candidate.deezer
             known.isrc = known.isrc or candidate.isrc
-        return list(merged.values())
+        # Une playlist nommée « Dreams » réunit des homonymes : on ne garde que ceux que des
+        # auditeurs écoutent vraiment avec le titre source.
+        return [
+            c for c in merged.values()
+            if c.listening > 0 or not text.is_homonym(source.artist, source.title, c.artist, c.title)
+        ]
 
     async def _from_listening(self, mbids: list[str]) -> list[Candidate]:
         rows = await self.listenbrainz.similar(mbids)
@@ -447,9 +453,9 @@ class Finder:
 
     # -------------------------------------------------------------------- audio
 
-    async def preview_url(self, track_id: int) -> str:
+    async def preview_url(self, track_id: int, *, direct: bool = False) -> str:
         """Lien d'extrait valide maintenant : ceux de Deezer expirent vite."""
-        track = await self.deezer.track(track_id, fresh_preview=True)
+        track = await self.deezer.track(track_id, fresh_preview=True, direct=direct)
         if track is None:
             raise TrackNotFound("Titre introuvable.")
         if preview_is_fresh(track["preview"]):
@@ -524,6 +530,15 @@ class Finder:
             result["criteria"] = c.criteria
             result["score"] = round(total(c.criteria, DEFAULT_WEIGHTS), 4)
         return result
+
+
+def _is_cover(source: Candidate, c: Candidate) -> bool:
+    """Même titre, même tempo et tonalité compatible chez un autre artiste : une reprise."""
+    return (
+        text.is_homonym(source.artist, source.title, c.artist, c.title)
+        and c.criteria["tempo"]["score"] > 0.8
+        and c.criteria["harmony"]["score"] >= 0.85
+    )
 
 
 def _scaled(rows: list[dict[str, Any]], origin: str, build: Any) -> list[Candidate]:

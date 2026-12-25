@@ -38,6 +38,12 @@ def test_homonymes_gardes():
     assert not text.is_duplicate_of("Adele", "Hello", "Lionel Richie", "Hello")
 
 
+def test_homonymes_reperes():
+    assert text.is_homonym("Fleetwood Mac", "Dreams - 2004 Remaster", "Glee Cast", "Dreams (feat. Kristin Chenoweth)")
+    assert not text.is_homonym("Fleetwood Mac", "Dreams", "Fleetwood Mac", "Dreams (Live)")
+    assert not text.is_homonym("Fleetwood Mac", "Dreams", "Gabrielle", "Dreams Come True")
+
+
 def test_imitations():
     assert text.is_imitation("Karaoke Hits Band", "Hello")
     assert text.is_imitation("歌っちゃ王", "Lemon [カラオケ]")

@@ -15,7 +15,7 @@
   --tempo: #257de0;
   --harmony: #f47230;
   --mood: #6a4ce2;
-  --match: #00a383;
+  --match: #007f66;
   --texture: #f2a600;
   --culture: #ee7fac;
   --shadow: 0 10px 30px -8px rgb(23 32 29 / 0.28);
@@ -1370,6 +1370,14 @@ kbd {
   }
 }
 @media (max-width: 959px) {
+  .player {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px 14px;
+  }
+  .timeline {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
   .why {
     grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   }
@@ -1389,8 +1397,14 @@ kbd {
 }
 @media (max-width: 640px) {
   .topbar {
-    gap: 12px;
-    padding: 8px 16px;
+    gap: 10px;
+    padding: 8px 12px;
+  }
+  .topbar .search input {
+    padding: 0 10px 0 38px;
+  }
+  .topbar .search .lens {
+    left: 11px;
   }
   .brand span {
     display: none;
@@ -1412,7 +1426,7 @@ kbd {
   .summary .facts {
     display: flex;
     grid-row: 2;
-    grid-column: 1;
+    grid-column: 1 / -1;
     flex-wrap: nowrap;
     justify-content: start;
     font-size: 0.8125rem;
@@ -1426,9 +1440,9 @@ kbd {
     align-self: start;
   }
   .score-bar {
-    grid-row: 2;
-    grid-column: 2;
-    width: 92px;
+    grid-row: 3;
+    grid-column: 1 / -1;
+    height: 6px;
   }
   .names .reason {
     white-space: normal;
@@ -1439,17 +1453,16 @@ kbd {
   .detail {
     padding: 4px 14px 16px;
   }
+  .actions {
+    width: 100%;
+  }
   .actions .button {
-    flex: 1 1 160px;
+    flex: 1 1 130px;
   }
   .player {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 4px 10px;
     padding-inline: 12px;
-  }
-  .timeline {
-    grid-row: 2;
-    grid-column: 1 / -1;
   }
   .transport .icon,
   .volume {

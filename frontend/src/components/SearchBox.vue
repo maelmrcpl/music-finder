@@ -94,7 +94,7 @@ defineExpose({ focus: () => input.value?.focus() })
       aria-controls="suggestions"
       :aria-expanded="open"
       :aria-activedescendant="activeId"
-      placeholder="Artiste, titre ou lien"
+      :placeholder="props.large ? 'Artiste, titre ou lien' : 'Chercher un titre'"
       @focus="open = items.length > 0 || !!message"
       @blur="open = false"
       @keydown.down.prevent="move(1)"

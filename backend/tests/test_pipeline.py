@@ -154,6 +154,18 @@ async def test_recherche_complete(make):
     json.dumps(events)  # tout est sérialisable
 
 
+async def test_homonymes_de_playlist_ecartes(make, monkeypatch):
+    homonym = deezer_track(30, "Autre Artiste", "Dreams")
+    renamed = SOURCE | {"title": "Dreams", "title_short": "Dreams"}
+    monkeypatch.setitem(TRACKS, 1, renamed)
+    monkeypatch.setitem(TRACKS, 30, homonym)
+    monkeypatch.setattr(f"{__name__}.SOURCE", renamed)
+    monkeypatch.setattr(f"{__name__}.OTHERS", [homonym, *OTHERS])
+    finder, _ = make()
+    tracks = final(await run(finder))
+    assert 30 not in tracks and 3 in tracks
+
+
 async def test_second_appel_depuis_le_cache(make):
     finder, internet = make()
     first = final(await run(finder))

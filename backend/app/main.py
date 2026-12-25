@@ -85,7 +85,7 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
             raise HTTPException(404, "Aucun titre trouvé pour ce lien.")
         tracks = [track]
     else:
-        found = await finder.deezer.search(query, 12) if query else []
+        found = await finder.deezer.search(query, 12, direct=True) if query else []
         # Karaokés et reprises passent après les titres originaux.
         tracks = sorted(found, key=lambda t: is_imitation(t["artist"], t["title"]))[:8]
     fields = ("id", "title", "artist", "album", "cover", "duration")
@@ -142,7 +142,7 @@ async def similar(request: Request, track_id: TrackId, refresh: bool = False) ->
 async def preview(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> RedirectResponse:
     """Redirige vers l'extrait de 30 s, avec un lien toujours valide."""
     try:
-        url = await _finder(request).preview_url(track_id)
+        url = await _finder(request).preview_url(track_id, direct=True)
     except TrackNotFound as exc:
         raise HTTPException(404, str(exc)) from None
     if not url:

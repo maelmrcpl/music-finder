@@ -86,6 +86,12 @@ def is_duplicate_of(source_artist: str, source_title: str, artist: str, title: s
     if same_artist(source_artist, artist):
         return mine == other or (len(mine) > 5 and mine in other) or (len(other) > 5 and other in mine)
     if mine == other:
-        # Un titre d'un seul mot (« Hello ») est souvent une simple homonymie.
+        # Un titre d'un seul mot (« Hello ») peut être une simple homonymie : voir is_homonym.
         return len(mine.split()) > 1 or bool(versions(title) & {"cover", "karaoke", "remix", "speed"})
     return len(mine) > 5 and mine in norm(title) and norm(source_artist) in norm(title)
+
+
+def is_homonym(source_artist: str, source_title: str, artist: str, title: str) -> bool:
+    """Même titre chez un autre artiste : une reprise, ou une chanson sans rapport."""
+    same_title = norm(clean_title(source_title)) == norm(clean_title(title))
+    return same_title and not same_artist(source_artist, artist)

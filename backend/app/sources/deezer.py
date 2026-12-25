@@ -48,10 +48,10 @@ class Deezer:
     def __init__(self, http: Http, cache: Cache):
         self.http, self.cache = http, cache
 
-    async def _get(self, path: str, **params: Any) -> dict[str, Any]:
+    async def _get(self, path: str, *, direct: bool = False, **params: Any) -> dict[str, Any]:
         # Deezer signale ses erreurs dans le corps, avec un statut HTTP 200.
         for attempt in range(4):
-            data = await self.http.json("deezer", f"{API}{path}", params=params)
+            data = await self.http.json("deezer_direct" if direct else "deezer", f"{API}{path}", params=params)
             error = data.get("error") if isinstance(data, dict) else None
             if not error:
                 return data
@@ -63,19 +63,25 @@ class Deezer:
             raise SourceError("deezer", str(error.get("message", "erreur"))[:120])
         raise SourceError("deezer", "quota atteint")
 
-    async def search(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
+    async def search(self, query: str, limit: int = 8, *, direct: bool = False) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:
-            data = await self._get("/search", q=query, limit=limit)
+            data = await self._get("/search", direct=direct, q=query, limit=limit)
             return [_slim(t) for t in data.get("data", [])]
 
         return await self.cache.remember("dz_search", f"{limit}|{norm(query)}", DAY, produce)
 
-    async def track(self, track_id: int, *, fresh_preview: bool = False) -> dict[str, Any] | None:
+    def keep(self, tracks: list[dict[str, Any]]) -> None:
+        """Mémorise des fiches déjà reçues : leur extrait se lancera sans nouvel appel."""
+        self.cache.set_many("dz_track", {str(t["id"]): t for t in tracks if t["preview"]}, 30 * DAY)
+
+    async def track(
+        self, track_id: int, *, fresh_preview: bool = False, direct: bool = False
+    ) -> dict[str, Any] | None:
         key = str(track_id)
         cached = self.cache.get("dz_track", key)
         if cached is not MISSING and (not fresh_preview or preview_is_fresh(cached["preview"])):
             return cached
-        data = await self._get(f"/track/{track_id}")
+        data = await self._get(f"/track/{track_id}", direct=direct)
         if not data.get("id"):
             return None
         track = _slim(data)

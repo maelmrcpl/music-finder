@@ -46,7 +46,10 @@ class RateLimiter:
 
 # (appels, période en s, appels simultanés, tentatives, délai max en s)
 LIMITS: dict[str, tuple[int, float, int, int, float]] = {
-    "deezer": (45, 5.0, 10, 4, 12),
+    # Deezer accepte 50 appels par 5 s. Une part est réservée à ce que l'utilisateur attend
+    # tout de suite (suggestions, lecture), pour ne pas passer derrière une recherche en cours.
+    "deezer": (38, 5.0, 10, 4, 12),
+    "deezer_direct": (10, 5.0, 4, 3, 8),
     "reccobeats": (10, 1.0, 4, 3, 15),
     "listenbrainz": (8, 1.0, 4, 3, 25),
     "musicbrainz": (1, 1.1, 1, 3, 10),
@@ -86,11 +89,11 @@ class Http:
                 continue
             if response.status_code >= 400:
                 # Requête refusée : la source fonctionne, inutile d'insister.
-                raise SourceError(source, f"requête refusée (HTTP {response.status_code})", response.status_code)
+                raise SourceError(source.removesuffix("_direct"), f"requête refusée (HTTP {response.status_code})", response.status_code)
             self._mark(source, None)
             return response
         self._mark(source, error)
-        raise SourceError(source, error)
+        raise SourceError(source.removesuffix("_direct"), error)
 
     async def json(self, source: str, url: str, *, method: str = "GET", **kwargs: Any) -> Any:
         response = await self.request(source, method, url, **kwargs)
@@ -98,9 +101,10 @@ class Http:
             return response.json()
         except ValueError:
             self._mark(source, "réponse illisible")
-            raise SourceError(source, "réponse illisible") from None
+            raise SourceError(source.removesuffix("_direct"), "réponse illisible") from None
 
     def _mark(self, source: str, error: str | None) -> None:
+        source = source.removesuffix("_direct")
         self.health[source] = {"ok": error is None, "error": error, "at": time.time()}
 
     async def close(self) -> None:
