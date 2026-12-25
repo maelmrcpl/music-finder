@@ -8,7 +8,7 @@ export type Route =
   | { name: 'missing' }
 
 function read(): Route {
-  if (location.pathname !== '/') return { name: 'missing' }
+  if (!['/', '/index.html'].includes(location.pathname)) return { name: 'missing' }
   const params = new URLSearchParams(location.search)
   const id = Number(params.get('titre'))
   if (Number.isSafeInteger(id) && id > 0 && id < 1e15) return { name: 'results', id }

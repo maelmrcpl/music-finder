@@ -32,6 +32,12 @@ const busy = computed(() => status.value === 'loading' || status.value === 'refi
 const progressRatio = computed(() => (progress.value.total ? progress.value.done / progress.value.total : 0))
 const savedSource = computed(() => !!source.value && selectedIds.value.has(source.value.id))
 const silent = computed(() => CRITERIA.every((c) => settings.weights[c] === 0))
+const tally = computed(() => {
+  const heard = stats.value?.analysed ?? stats.value?.compared ?? 0
+  const base = `${heard} titres écoutés parmi ${stats.value?.candidates} candidats`
+  if (!settings.perArtist || ranked.value.length >= (stats.value?.compared ?? 0)) return base
+  return `${base}, ${ranked.value.length} affichés (${settings.perArtist} par artiste au plus)`
+})
 const passing = computed(() => {
   const n = ranked.value.length
   return n > 1 ? `${n} titres passent tes filtres` : `${n} titre passe tes filtres`
@@ -178,7 +184,7 @@ defineExpose({ move, listen, save, queue })
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
         <p v-else-if="stats?.compared && !filters" class="progress">
-          {{ stats.analysed ?? stats.compared }} titres écoutés parmi {{ stats.candidates }} candidats
+          {{ tally }}
         </p>
         <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />

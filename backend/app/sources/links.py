@@ -111,9 +111,9 @@ class LinkResolver:
             "spotify", "https://open.spotify.com/oembed", params={"url": f"https://open.spotify.com/track/{track_id}"}
         )
         with expecting("spotify"):
-            title = norm(clean_title(data["title"]))
-        found = await self.deezer.search(data["title"], 12, direct=True)
-        return [t for t in found if norm(clean_title(t["title"])) == title][:8]
+            title = clean_title(str(data["title"]))  # « - Remastered 2011 » ferait échouer la recherche
+        found = await self.deezer.search(title, 12, direct=True)
+        return [t for t in found if norm(clean_title(t["title"])) == norm(title)][:8]
 
     async def _youtube(self, video_id: str) -> list[dict[str, Any]]:
         data = await self.http.json(

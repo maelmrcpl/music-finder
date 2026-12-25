@@ -257,6 +257,26 @@ test('raccourcis actifs après usage d’un curseur, inactifs dans la recherche'
   expect(usePlayer().state.track).toBeNull()
 })
 
+test('la musique garde ses commandes sur les autres pages', async () => {
+  await openResults()
+  const { state, step, setChain } = usePlayer()
+  const order = titles().map((t) => Number(t.split(' ')[1]))
+  await wrapper.find('.row .cover-play').trigger('click')
+  navigate({ name: 'about' })
+  await flushPromises()
+  press('p')
+  await flushPromises()
+  expect(state.playing).toBe(false)
+  press('p')
+  await flushPromises()
+  expect(state.playing).toBe(true)
+  expect(step(1)).toBe(true)
+  expect(state.track?.id).toBe(order[1])
+  setChain(true)
+  FakeAudio.last.dispatchEvent(new Event('ended'))
+  expect(state.track?.id).toBe(order[2])
+})
+
 test('retour en arrière : la liste retrouve son étendue', async () => {
   const many = Array.from({ length: 30 }, (_, i) => match(i + 1))
   await openResults(many)

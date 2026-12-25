@@ -23,7 +23,15 @@ const state = reactive({
   ...preferences,
 })
 
-let queue: () => Playable[] = () => []
+let page: () => Playable[] = () => [] // liste affichée par la page ouverte
+let held: Playable[] = [] // liste où l'écoute a commencé, gardée quand on change de page
+
+function queue(): Playable[] {
+  const listed = page()
+  const id = state.queued ?? state.track?.id
+  const here = listed.some((t) => t.id === id || t.id === state.track?.id)
+  return !here && held.some((t) => t.id === id) ? held : listed
+}
 /** Point de départ : des secondes, ou une proportion de l'extrait (0 à 1). */
 type Start = { seconds: number } | { ratio: number }
 const inSeconds = (start: Start, length: number) => ('ratio' in start ? start.ratio * length : start.seconds)
@@ -74,7 +82,7 @@ function play(track: Playable, at?: Start) {
   if (changed || state.error) {
     startAt = at ?? null
     Object.assign(state, { track, time: at ? inSeconds(at, 30) : 0, duration: 30, error: '', loading: true })
-    if (queue().some((t) => t.id === track.id)) state.queued = track.id
+    if (page().some((t) => t.id === track.id) || held.some((t) => t.id === track.id)) state.queued = track.id
     audio.src = previewUrl(track.id)
     announce(track)
   } else if (at) {
@@ -152,7 +160,8 @@ export const usePlayer = () => ({
   setVolume: (value: number) => (state.volume = value),
   setChain: (value: boolean) => (state.chain = value),
   setQueue: (tracks: () => Playable[]) => {
-    queue = tracks
-    state.queued = null
+    held = state.track ? [...queue()] : []
+    if (!state.track) state.queued = null
+    page = tracks
   },
 })

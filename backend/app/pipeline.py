@@ -218,7 +218,8 @@ class Finder:
         if analysed < len(shortlist) / 2:
             warnings.append("Peu d’extraits audio disponibles : la texture sonore est moins fiable.")
         stats = {
-            "candidates": len(candidates), "compared": len(shortlist), "analysed": analysed,
+            "candidates": len(candidates), "compared": len(shortlist),
+            "analysed": sum(c.audio is not None for c in shortlist),
             "seconds": round(time.monotonic() - started, 1),
         }
         payload = {

@@ -16,7 +16,7 @@ import { useToast } from './useToast'
 
 const { selection } = useLibrary()
 const { toast, dismiss } = useToast()
-const { state: playing, setQueue } = usePlayer()
+const { state: playing, resume, setQueue } = usePlayer()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
@@ -63,7 +63,7 @@ function shortcuts(event: KeyboardEvent) {
     '?': () => navigate({ name: 'about' }),
     j: () => results.value?.move(1),
     k: () => results.value?.move(-1),
-    p: () => results.value?.listen(),
+    p: () => (results.value ? results.value.listen() : resume()),
     s: () => results.value?.save(),
     c: () => player.value?.compare(),
   }
