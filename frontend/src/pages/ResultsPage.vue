@@ -25,7 +25,7 @@ const touched = ref(!!view)
 const shown = ref(view?.shown ?? PAGE)
 const controlsOpen = ref(window.matchMedia('(min-width: 960px)').matches)
 const list = ref<HTMLElement>()
-const settling = ref(false) // reclassement final : direct, car une ligne dépliée passerait devant les autres
+const settling = ref(false) // déplacements immédiats, sans animation
 
 const visible = computed(() => ranked.value.slice(0, shown.value))
 const busy = computed(() => status.value === 'loading' || status.value === 'refining')
@@ -68,9 +68,13 @@ watch(status, async (value) => {
 load(props.id)
 onBeforeUnmount(() => views.set(props.id, { shown: shown.value, open: openRow.value }))
 
-function toggleRow(id: number) {
+async function toggleRow(id: number) {
   touched.value = true
+  settling.value = true // ouvrir un détail n'est pas un reclassement : pas d'animation
   openRow.value = openRow.value === id ? null : id
+  await nextTick()
+  await nextTick()
+  settling.value = false
 }
 // Une ligne sortante disparaît aussitôt : seuls les déplacements sont animés.
 const leaveNow = (_: Element, done: () => void) => done()
@@ -104,7 +108,7 @@ defineExpose({ move, listen, save, queue })
 
 <template>
   <section v-if="failure" class="page">
-    <h1 tabindex="-1">Recherche interrompue</h1>
+    <h1 tabindex="-1">{{ failure.retry ? 'Recherche interrompue' : 'Titre introuvable' }}</h1>
     <div role="alert">
       <p class="intro">{{ failure.message }}</p>
     </div>

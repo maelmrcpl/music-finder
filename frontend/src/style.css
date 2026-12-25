@@ -173,6 +173,9 @@ abbr {
   text-decoration: none;
   transition: background-color 0.15s, border-color 0.15s;
 }
+.button svg {
+  flex: none;
+}
 .button:hover {
   background: var(--hover);
   border-color: var(--ink-2);
@@ -653,7 +656,7 @@ input[type='range']:focus-visible {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
   gap: 14px;
-  align-items: center;
+  align-items: start;
 }
 .origin h1 {
   font-size: 1.25rem;
@@ -1376,6 +1379,14 @@ kbd {
   background: var(--action);
   color: var(--on-action);
 }
+.compare {
+  max-width: 240px;
+}
+.compare .long {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .now {
   display: grid;
   min-width: 0;
@@ -1472,7 +1483,13 @@ kbd {
   }
   .summary {
     grid-template-columns: minmax(0, 1fr) auto 20px;
-    gap: 8px 12px;
+    gap: 3px 12px;
+  }
+  .summary .names {
+    display: contents;
+  }
+  .summary .names > span {
+    grid-column: 1 / -1;
   }
   .summary .chevron {
     grid-row: 1;
@@ -1482,8 +1499,9 @@ kbd {
   }
   .summary .facts {
     display: flex;
-    grid-row: 2;
+    grid-row: 5;
     grid-column: 2 / -1;
+    justify-content: end;
     flex-wrap: nowrap;
     font-size: 0.8125rem;
   }
@@ -1496,15 +1514,18 @@ kbd {
     align-self: start;
   }
   .gauge {
-    grid-row: 2;
-    grid-column: 1;
-    grid-template-columns: minmax(40px, 180px) auto;
-    align-items: center;
-    justify-content: start;
-    gap: 10px;
+    display: contents;
   }
   .score-bar {
+    grid-row: 4;
+    grid-column: 1 / -1;
     height: 6px;
+    margin: 6px 0 3px;
+  }
+  .verdict {
+    grid-row: 5;
+    grid-column: 1;
+    align-self: center;
   }
   .line > :is(.cover-play, .save) {
     align-self: start;
@@ -1565,6 +1586,14 @@ kbd {
   }
   .actions {
     width: 100%;
+  }
+  .page .heading .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin: 12px 0;
+  }
+  .pair .names strong {
+    white-space: normal;
   }
   .actions .button {
     flex: 1 1 auto;

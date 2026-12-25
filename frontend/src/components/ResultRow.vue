@@ -18,6 +18,10 @@ const { state } = usePlayer()
 const track = computed(() => props.entry.track)
 const reasons = computed(() => mainReasons(props.entry))
 const saved = computed(() => selectedIds.value.has(track.value.id))
+// En cours d'écoute, ou mis de côté le temps d'écouter le titre de départ.
+const current = computed(
+  () => state.track?.id === track.value.id || (state.track?.id === props.source.id && state.queued === track.value.id),
+)
 const percent = (value: number) => Math.round(value * 100)
 const fame = computed(() => {
   const p = track.value.popularity
@@ -26,21 +30,23 @@ const fame = computed(() => {
 </script>
 
 <template>
-  <li class="row" :class="{ open, current: state.track?.id === track.id }" :data-track="track.id">
+  <li class="row" :class="{ open, current }" :data-track="track.id">
     <div class="line">
       <PlayButton :track="track" :size="56" />
       <h3>
         <button
         type="button"
         class="summary"
+        :aria-label="`${track.title}, ${track.artist}, ${percent(entry.score)} sur 100${refining ? ', score provisoire' : ''}`"
+        :aria-describedby="`reasons-${track.id}`"
         :aria-expanded="open"
         :aria-controls="open ? `detail-${track.id}` : undefined"
         @click="$emit('toggle')"
       >
         <span class="names">
           <strong :title="track.title">{{ track.title }}</strong>
-          <span :title="track.artist">{{ track.artist }}<span class="visually-hidden">. </span></span>
-          <span class="reason">
+          <span :title="track.artist">{{ track.artist }}</span>
+          <span :id="`reasons-${track.id}`" class="reason">
             <span v-for="reason in reasons" :key="reason">{{ reason }}<span class="visually-hidden">. </span></span>
             <span v-if="!reasons.length">Peu de points communs avec ces réglages</span>
           </span>
@@ -51,7 +57,7 @@ const fame = computed(() => {
         </span>
         <span class="score">
           <span class="number" :class="{ provisional: refining }" :title="refining ? 'Score provisoire, avant l’écoute de l’extrait' : undefined">
-            {{ percent(entry.score) }}<span class="visually-hidden"> sur 100{{ refining ? ', provisoire' : '' }}. </span>
+            {{ percent(entry.score) }}
           </span>
           <span class="gauge">
             <ScoreBar :entry="entry" />

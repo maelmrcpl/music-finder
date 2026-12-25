@@ -18,12 +18,13 @@ const state = reactive({
   time: 0,
   duration: 30,
   error: '',
+  /** Dernier extrait joué qui fait partie de la liste : on y revient après le titre de départ. */
+  queued: null as number | null,
   ...preferences,
 })
 
 let queue: () => Playable[] = () => []
 let startAt = 0 // position de départ, appliquée quand l'extrait est chargé ; de 0 à 1 : une proportion
-let lastQueued: number | null = null // dernier extrait joué qui fait partie de la liste
 const audio = new Audio()
 audio.preload = 'none'
 
@@ -71,7 +72,7 @@ function play(track: Playable, at = 0) {
   if (changed || state.error) {
     startAt = at
     Object.assign(state, { track, time: at <= 1 ? at * 30 : at, duration: 30, error: '', loading: true })
-    if (queue().some((t) => t.id === track.id)) lastQueued = track.id
+    if (queue().some((t) => t.id === track.id)) state.queued = track.id
     audio.src = previewUrl(track.id)
     announce(track)
   } else if (at > 0) {
@@ -112,7 +113,7 @@ function step(direction: 1 | -1): boolean {
   const tracks = queue().filter((t) => t.has_preview)
   // Pendant l'écoute du titre de départ, on reprend là où l'on en était dans la liste.
   const position = (id: number | null | undefined) => tracks.findIndex((t) => t.id === id)
-  const index = position(state.track?.id) >= 0 ? position(state.track?.id) : position(lastQueued)
+  const index = position(state.track?.id) >= 0 ? position(state.track?.id) : position(state.queued)
   const next = tracks[index < 0 ? (direction > 0 ? 0 : -1) : index + direction]
   if (next) play(next)
   return !!next
@@ -150,6 +151,6 @@ export const usePlayer = () => ({
   setChain: (value: boolean) => (state.chain = value),
   setQueue: (tracks: () => Playable[]) => {
     queue = tracks
-    lastQueued = null
+    state.queued = null
   },
 })

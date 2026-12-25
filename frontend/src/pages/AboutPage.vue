@@ -47,7 +47,7 @@ const services = computed(() => SOURCES.filter((s) => s.id !== 'lastfm' || healt
 
 function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
   const entry = health.value?.sources[id]
-  if (!entry) return { label: 'Pas utilisé pour l’instant', state: 'idle' }
+  if (!entry) return { label: 'Pas encore sollicité depuis le lancement', state: 'idle' }
   return entry.ok ? { label: 'Répond', state: 'ok' } : { label: 'En panne au dernier appel', state: 'down' }
 }
 </script>

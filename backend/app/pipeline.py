@@ -32,7 +32,7 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 8
+RESULTS_VERSION = 9
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
 PLAYLISTS = 19
@@ -545,12 +545,12 @@ class Finder:
             "link": track.get("link", ""),
             "duration": track.get("duration", 0),
             "has_preview": bool(track.get("preview")) or c.audio is not None,
-            "bpm": round(profile.tempo, 1) if profile.tempo else None,
+            "bpm": round(profile.tempo, 3) if profile.tempo else None,
             "key": camelot.name(*profile.key) if profile.key else None,
             "camelot": camelot.code(*profile.key) if profile.key else None,
             "mood": {f: round(profile.mood[f], 3) for f in MOOD_FIELDS} if profile.mood else None,
             "mood_estimated": bool(profile.mood) and profile.mood_confidence < 1,
-            "tags": sorted(c.tags, key=lambda t: -c.tags[t])[:8],
+            "tags": sorted(c.tags, key=lambda t: -c.tags[t])[:6],
             "analysed": c.audio is not None,
             "isrc": track.get("isrc") or c.isrc,
             "popularity": round(min(1.0, track.get("rank", 0) / 1_000_000), 3),

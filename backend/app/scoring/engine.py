@@ -172,7 +172,7 @@ def _culture(source: Profile, other: Profile, tags: TagSpace) -> dict[str, Any]:
         cosine, shared = tags.similarity(source.tags, other.tags)
         tag_score = min(1.0, cosine / 0.85) ** 0.8
         # On ne cite que des tags mis en avant pour le titre de départ : les autres étonnent.
-        main = sorted(source.tags, key=lambda t: -source.tags[t])[:8]
+        main = sorted(source.tags, key=lambda t: -source.tags[t])[:6]
         shared = [t for t in shared if t in main]
         score, confidence = 1 - (1 - 0.75 * tag_score) * (1 - 0.6 * together), 1.0
     elif together > 0:
