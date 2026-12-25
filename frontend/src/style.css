@@ -407,7 +407,7 @@ input[type='range']:focus-visible {
 }
 .pitch .search {
   width: 100%;
-  max-width: none;
+  max-width: 760px;
   margin-top: 8px;
 }
 .bar {
@@ -1561,7 +1561,10 @@ kbd {
     width: 100%;
   }
   .actions .button {
-    flex: 1 1 130px;
+    flex: 1 1 auto;
+    padding: 0 10px;
+    font-size: 0.875rem;
+    white-space: nowrap;
   }
   .player {
     grid-template-columns: auto minmax(0, 1fr) auto;
