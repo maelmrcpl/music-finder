@@ -2,10 +2,13 @@
 import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
 import { asCsv, asText, download } from '../exports'
+import type { ExportRequest } from '../pendingExport'
+import { useAccount } from '../useAccount'
 import { useLibrary } from '../useLibrary'
 import { useToast } from '../useToast'
 
-defineEmits<{ explore: [id: number]; home: [] }>()
+defineEmits<{ explore: [id: number]; home: []; account: []; export: [request: ExportRequest] }>()
+const { available, user } = useAccount()
 const { selection, toggleSaved, clearSelection } = useLibrary()
 const { show } = useToast()
 
@@ -24,6 +27,9 @@ async function copy() {
     <div class="heading">
       <h1 tabindex="-1">Ma sélection</h1>
       <div v-if="selection.length" class="actions">
+        <button type="button" class="button primary" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
+          <Icon name="playlist" :size="18" />Créer une playlist
+        </button>
         <button type="button" class="button" @click="copy"><Icon name="copy" :size="18" />Copier la liste</button>
         <button type="button" class="button" @click="download('selection.txt', asText(selection), 'text/plain')">
           <Icon name="download" :size="18" />Texte
@@ -37,8 +43,13 @@ async function copy() {
 
     <template v-if="selection.length">
       <p class="intro">
-        Pour en faire une playlist, importe la liste ou le CSV dans un service de transfert comme TuneMyMusic ou
-        Soundiiz. Ta sélection reste enregistrée dans ce navigateur.
+        Fais-en une playlist Spotify, YouTube, Deezer, Apple Music ou SoundCloud.
+        <template v-if="user">Ta sélection est enregistrée dans ton compte.</template>
+        <template v-else-if="available">
+          Ta sélection est enregistrée dans ce navigateur.
+          <button type="button" class="text-button" @click="$emit('account')">Connecte-toi pour la retrouver partout</button>
+        </template>
+        <template v-else>Ta sélection est enregistrée dans ce navigateur.</template>
       </p>
       <ol class="rows">
         <li v-for="track in selection" :key="track.id" class="row saved">
@@ -85,7 +96,7 @@ async function copy() {
     <div v-else class="message">
       <p>
         Garde ici les titres qui te plaisent : le marque-page <Icon name="bookmark" :size="18" /> est au bout de chaque
-        résultat. Tu pourras ensuite copier la liste ou l’exporter pour en faire une playlist.
+        résultat. Tu pourras ensuite en faire une playlist sur ton service de musique.
       </p>
       <button type="button" class="button" @click="$emit('home')">
         <Icon name="search" :size="18" />Chercher un titre

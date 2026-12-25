@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -26,6 +28,8 @@ HEADERS = {
     "Cross-Origin-Opener-Policy": "same-origin",
 }
 
+CALLBACK = re.compile(r"/api/connect/\w+/callback")
+
 
 class SecurityHeaders:
     def __init__(self, app: ASGIApp):
@@ -48,8 +52,11 @@ class SecurityHeaders:
                     headers["Cache-Control"] = "no-cache"
             await send(message)
 
-        # Une page d'un autre site ne doit pas pouvoir lancer des recherches et vider les quotas.
-        if scope["path"].startswith("/api/") and Headers(scope=scope).get("sec-fetch-site") == "cross-site":
+        # Une page d'un autre site ne doit pas pouvoir lancer des recherches et vider les quotas, ni
+        # agir au nom de la personne connectée. Seul le retour d'une autorisation vient d'ailleurs.
+        origin = Headers(scope=scope).get("sec-fetch-site")
+        foreign = origin == "cross-site" or (origin == "same-site" and scope["method"] not in ("GET", "HEAD"))
+        if scope["path"].startswith("/api/") and foreign and not CALLBACK.fullmatch(scope["path"]):
             await JSONResponse({"detail": "Demande refusée."}, 403)(scope, receive, send_with_headers)
             return
         await self.app(scope, receive, send_with_headers)

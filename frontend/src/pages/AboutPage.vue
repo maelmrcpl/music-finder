@@ -9,8 +9,8 @@ const SOURCES = [
   { id: 'listenbrainz', name: 'ListenBrainz', url: 'https://listenbrainz.org', use: 'Écoutes communes et tags de la communauté' },
   { id: 'musicbrainz', name: 'MusicBrainz', url: 'https://musicbrainz.org', use: 'Identification des titres rares' },
   { id: 'itunes', name: 'iTunes', url: 'https://www.apple.com/itunes', use: 'Extrait de secours' },
-  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Lecture du titre d’une vidéo dont tu colles le lien' },
-  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', use: 'Lecture du nom d’un titre dont tu colles le lien' },
+  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Lecture du titre d’une vidéo dont tu colles le lien, création de playlists' },
+  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', use: 'Lecture du nom d’un titre dont tu colles le lien, création de playlists' },
   { id: 'lastfm', name: 'Last.fm', url: 'https://www.last.fm', use: 'Tags et titres proches' },
 ]
 const DETAILS: Record<Criterion, string> = {
@@ -109,9 +109,14 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
 
     <h2>Tes données</h2>
     <p>
-      Il n’y a ni compte, ni publicité, ni mesure d’audience. Tes réglages, tes recherches récentes et ta sélection
-      restent dans ce navigateur. Les services ci-dessus reçoivent seulement le titre recherché et l’adresse IP de
+      Il n’y a ni publicité, ni mesure d’audience, et le compte est facultatif. Sans compte, tes réglages, tes
+      recherches récentes et ta sélection restent dans ce navigateur. Les services ci-dessus reçoivent seulement le titre recherché et l’adresse IP de
       l’ordinateur qui fait tourner l’application. Les pochettes et les extraits viennent directement de Deezer.
+    </p>
+    <p>
+      Avec un compte, le serveur garde ton nom, ton adresse e-mail, ta sélection et tes recherches récentes. Tu peux tout
+      effacer depuis la page de ton compte. Quand tu crées une playlist, l’autorisation donnée par Spotify, YouTube ou
+      SoundCloud reste dans ton navigateur une heure au plus : le serveur ne l’enregistre pas.
     </p>
     <p>
       Les analyses sont gardées dans un fichier local pour accélérer les recherches suivantes. Les extraits audio, eux,

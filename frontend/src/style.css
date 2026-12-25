@@ -183,6 +183,18 @@ abbr {
 .button:active {
   background: var(--track);
 }
+.button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.button.primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+.button.primary:hover {
+  background: color-mix(in srgb, var(--action) 86%, var(--page));
+}
 .icon {
   display: inline-grid;
   place-items: center;
@@ -590,6 +602,17 @@ input[type='range']:focus-visible {
 .topbar nav a[aria-current] {
   background: var(--surface);
 }
+.initial {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--action);
+  color: var(--on-action);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
 .count {
   min-width: 22px;
   padding: 1px 6px;
@@ -893,6 +916,17 @@ div + .filtered {
   font-size: 1.375rem;
   font-stretch: 108%;
   font-weight: 700;
+}
+/* Hauteur réservée au bouton de playlist, qui n'arrive qu'à la fin : la liste ne bouge pas. */
+.results .heading h2 {
+  line-height: 40px;
+}
+.make .short {
+  display: none;
+}
+.results .heading > .progress {
+  order: 1;
+  flex-basis: 100%;
 }
 .progress {
   display: flex;
@@ -1223,6 +1257,121 @@ div + .filtered {
 .message svg {
   vertical-align: -3px;
 }
+.intro .text-button {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.account > :is(.message, .notice) {
+  max-width: 720px;
+}
+.account > .hint {
+  max-width: 60ch;
+  margin-top: 12px;
+}
+.account .danger {
+  margin-top: 18px;
+}
+.account .notice .actions {
+  margin-top: 12px;
+}
+
+/* Création de playlist */
+.export {
+  width: min(560px, calc(100vw - 24px));
+  /* Ancrée en haut : changer de service modifie sa hauteur, les boutons ne doivent pas bouger. */
+  max-height: 84dvh;
+  margin: 12dvh auto auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.export::backdrop {
+  background: rgb(10 14 12 / 0.5);
+}
+.sheet {
+  padding: 18px 22px 24px;
+}
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.sheet h2 {
+  font-size: 1.375rem;
+  font-stretch: 108%;
+  font-weight: 700;
+}
+.outcome {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  margin-top: 20px;
+}
+.outcome .notice {
+  width: 100%;
+  margin: 0;
+}
+.outcome .track {
+  position: static;
+  width: 100%;
+  height: 6px;
+}
+.named {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  font-weight: 550;
+}
+.named input {
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  font-weight: 400;
+}
+.amount {
+  width: 100%;
+  font-weight: 550;
+}
+.amount select {
+  font-weight: 400;
+}
+.steps {
+  display: grid;
+  gap: 12px;
+  counter-reset: step;
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 12px;
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--track);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+.missing {
+  width: 100%;
+  max-height: 180px;
+  overflow-y: auto;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+}
 .prose > * {
   max-width: 800px;
 }
@@ -1463,8 +1612,9 @@ kbd {
     display: none;
   }
 }
-@media (max-width: 860px) {
-  .topbar nav .label {
+/* La recherche garde sa place : l'aide se réduit d'abord à « ? », puis tous les liens à leur icône. */
+@media (max-width: 1160px) {
+  .topbar nav .help .label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1473,6 +1623,15 @@ kbd {
   }
   .mark {
     display: inline;
+  }
+}
+@media (max-width: 960px) {
+  .topbar nav .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 /* Liste étroite (mobile, ou à côté des réglages sur un petit écran) : le score passe sous le texte. */
@@ -1597,6 +1756,18 @@ kbd {
     display: grid;
     grid-template-columns: 1fr 1fr;
     margin: 12px 0;
+  }
+  .page .heading .actions .primary {
+    grid-column: 1 / -1;
+  }
+  .sheet {
+    padding: 14px 16px 20px;
+  }
+  .make .long {
+    display: none;
+  }
+  .make .short {
+    display: inline;
   }
   .pair .names strong {
     white-space: normal;

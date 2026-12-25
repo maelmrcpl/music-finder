@@ -1,4 +1,20 @@
+import type { ExportTrack } from './pendingExport'
 import type { StreamEvent, Suggestion } from './types'
+import type { Recent, Saved } from './useLibrary'
+
+/** Réponse d'erreur du serveur, avec un message prêt à afficher. */
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+async function failure(response: Response): Promise<ApiError> {
+  const body = await response.json().catch(() => ({}))
+  return new ApiError(response.status, typeof body.detail === 'string' ? body.detail : 'Le serveur ne répond pas.')
+}
 
 export async function suggest(query: string, signal: AbortSignal): Promise<Suggestion[]> {
   const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal })
@@ -41,4 +57,88 @@ export function streamSimilar(
     onEvent({ type: 'failure', retry: true, message: 'La connexion au serveur a été perdue. Réessaie dans un instant.' })
   }
   return () => source.close()
+}
+
+export interface User {
+  id: string
+  email: string
+  name: string
+}
+export interface Library {
+  version: number
+  selection: Saved[]
+  recents: Recent[]
+}
+
+const send = (method: string, body?: object): RequestInit => ({
+  method,
+  headers: body && { 'Content-Type': 'application/json' },
+  body: body && JSON.stringify(body),
+})
+
+export async function fetchMe(): Promise<{ available: boolean; user: User | null }> {
+  const response = await fetch('/api/me')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+export async function logout(): Promise<void> {
+  const response = await fetch('/api/logout', send('POST'))
+  if (!response.ok) throw await failure(response)
+}
+
+export async function deleteAccount(): Promise<void> {
+  const response = await fetch('/api/me', send('DELETE'))
+  if (!response.ok) throw await failure(response)
+}
+
+export async function fetchLibrary(): Promise<Library> {
+  const response = await fetch('/api/library')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+/** Enregistre par-dessus `version`. Renvoie le contenu en place si un autre appareil l'a changé entre-temps. */
+export async function saveLibrary(library: Library): Promise<Library | null> {
+  const response = await fetch('/api/library', send('PUT', library))
+  if (response.status === 409) return response.json()
+  if (!response.ok) throw await failure(response)
+  return null
+}
+
+/** Page d'autorisation d'un service, puis retour à l'adresse actuelle. */
+export const connectUrl = (service: string) =>
+  `/api/connect/${service}?then=${encodeURIComponent(location.pathname + location.search)}`
+
+/** Services où l'on peut créer une playlist directement, avec ou sans autorisation déjà donnée. */
+export async function fetchExportServices(): Promise<Record<string, { connected: boolean }>> {
+  const response = await fetch('/api/export')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+export type ExportEvent =
+  | { type: 'progress'; stage: 'match' | 'add'; done: number; total: number }
+  | { type: 'done'; url: string; added: number; missing: number[]; note: string }
+  | { type: 'failure'; message: string; reconnect: boolean }
+
+/** Crée une playlist, en signalant chaque étape. */
+export async function exportPlaylist(
+  service: string,
+  name: string,
+  tracks: ExportTrack[],
+  onEvent: (event: ExportEvent) => void,
+): Promise<void> {
+  const response = await fetch(`/api/export/${service}`, send('POST', { name, tracks }))
+  if (!response.ok) throw await failure(response)
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let pending = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return
+    const lines = (pending + decoder.decode(value, { stream: true })).split('\n')
+    pending = lines.pop() ?? ''
+    for (const line of lines) onEvent(JSON.parse(line) as ExportEvent)
+  }
 }

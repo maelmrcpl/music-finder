@@ -16,15 +16,17 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .accounts import Store, StoreError
 from .audio.pool import AudioPool
 from .broadcast import Interrupted
 from .cache import Cache
-from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, FRONTEND_DIST, MODEL_PATH
+from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
 from .pipeline import SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders
 from .sources.links import looks_like_url, parse_link
 from .text import is_imitation
+from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -39,17 +41,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
         pool.start()
     app.state.finder = Finder(http, cache, pool)
+    app.state.store = Store(DATABASE_URL) if DATABASE_URL else None
     app.state.loop = asyncio.get_running_loop()
     yield
     await app.state.finder.close()
     pool.close(force=True)
     await http.close()
     cache.close()
+    if app.state.store:
+        app.state.store.close()
 
 
 app = FastAPI(title="Music Finder", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 app.add_middleware(SecurityHeaders)
+app.include_router(user_router)
 
 
 MAX_ID = 10**15
@@ -63,6 +69,11 @@ def _finder(request: Request) -> Finder:
 @app.exception_handler(SourceError)
 async def source_error(_: Request, exc: SourceError) -> JSONResponse:
     return JSONResponse({"detail": _unavailable(exc)}, status_code=422 if (exc.status or 500) < 500 else 502)
+
+
+@app.exception_handler(StoreError)
+async def store_error(_: Request, __: StoreError) -> JSONResponse:
+    return JSONResponse({"detail": "Les comptes sont indisponibles pour le moment. Réessaie dans un instant."}, 503)
 
 
 @app.exception_handler(RequestValidationError)

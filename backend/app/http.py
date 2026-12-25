@@ -16,14 +16,18 @@ from .config import USER_AGENT
 
 
 class SourceError(Exception):
-    """Une source externe n'a pas pu répondre. `partial` : ce qui a tout de même été obtenu."""
+    """Une source externe n'a pas pu répondre. `partial` : ce qui a tout de même été obtenu.
 
-    def __init__(self, source: str, message: str, status: int | None = None, partial: Any = None):
+    `body` : début de sa réponse, qui précise souvent la raison d'un refus.
+    """
+
+    def __init__(self, source: str, message: str, status: int | None = None, partial: Any = None, body: str = ""):
         super().__init__(f"{source} : {message}")
         self.source = source
         self.message = message
         self.status = status
         self.partial = partial
+        self.body = body
 
 
 @contextmanager
@@ -68,6 +72,8 @@ LIMITS: dict[str, tuple[int, float, int, int, float]] = {
     "itunes": (18, 60.0, 2, 1, 8),
     "youtube": (5, 1.0, 2, 2, 8),
     "spotify": (5, 1.0, 2, 2, 8),
+    "soundcloud": (5, 1.0, 2, 2, 10),
+    "google": (10, 1.0, 5, 2, 8),
     "audio": (30, 1.0, 10, 3, 15),
 }
 
@@ -82,10 +88,12 @@ class Http:
         self._limiters = {name: RateLimiter(c, p, n) for name, (c, p, n, _, _) in LIMITS.items()}
         self.health: dict[str, dict[str, Any]] = {}
 
-    async def request(self, source: str, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    async def request(self, source: str, method: str, url: str, *, once: bool = False, **kwargs: Any) -> httpx.Response:
+        """`once` : ne pas insister, quand répéter la demande ferait deux fois la même chose."""
         _, _, _, attempts, timeout = LIMITS[source]
+        attempts = 1 if once else attempts
         limiter = self._limiters[source]
-        error = "erreur inconnue"
+        error, body = "erreur inconnue", ""
         for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(0.6 * 2 ** (attempt - 1) + random.random() * 0.3)
@@ -99,15 +107,18 @@ class Http:
                 error = f"injoignable ({type(exc).__name__})"
                 continue
             if response.status_code in RETRYABLE:
-                error = f"indisponible (HTTP {response.status_code})"
+                error, body = f"indisponible (HTTP {response.status_code})", response.text[:2000]
                 continue
             if response.status_code >= 400:
                 # Requête refusée : la source fonctionne, inutile d'insister.
-                raise SourceError(source.removesuffix("_direct"), f"requête refusée (HTTP {response.status_code})", response.status_code)
+                raise SourceError(
+                    source.removesuffix("_direct"), f"requête refusée (HTTP {response.status_code})",
+                    response.status_code, body=response.text[:2000],
+                )
             self._mark(source, None)
             return response
         self._mark(source, error)
-        raise SourceError(source.removesuffix("_direct"), error)
+        raise SourceError(source.removesuffix("_direct"), error, body=body)
 
     async def download(self, source: str, url: str, max_bytes: int) -> bytes:
         """Télécharge un petit fichier, en refusant de dépasser `max_bytes`."""

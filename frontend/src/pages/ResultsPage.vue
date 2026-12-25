@@ -6,6 +6,7 @@ import ResultRow from '../components/ResultRow.vue'
 import WeightControls from '../components/WeightControls.vue'
 import { CRITERIA, type Track } from '../types'
 import { DEFAULT_WEIGHTS } from '../scoring'
+import type { ExportRequest } from '../pendingExport'
 import { positionToRestore } from '../route'
 import { useFinder, views } from '../useFinder'
 import { useLibrary } from '../useLibrary'
@@ -13,7 +14,7 @@ import { usePlayer } from '../usePlayer'
 
 const PAGE = 20
 const props = defineProps<{ id: number }>()
-const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: [] }>()
+const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: []; export: [request: ExportRequest] }>()
 
 const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
@@ -122,6 +123,16 @@ function save() {
   const track = focused()
   if (track) toggleSaved(track)
 }
+/** Les titres dans l'ordre affiché, après celui de départ, sauf si son artiste est masqué. */
+function makePlaylist() {
+  if (!source.value) return
+  const tracks = ranked.value.map((r) => r.track)
+  emit('export', {
+    name: `Proche de ${source.value.title}`,
+    tracks: settings.hideSource ? tracks : [source.value, ...tracks],
+    pick: true,
+  })
+}
 const queue = () => ranked.value.map((r) => r.track)
 defineExpose({ move, listen, save, queue })
 </script>
@@ -199,6 +210,9 @@ defineExpose({ move, listen, save, queue })
         <p v-else-if="stats?.compared && !filters" class="progress">
           {{ tally }}
         </p>
+        <button v-if="!busy && !silent && ranked.length" type="button" class="button make" aria-label="Créer une playlist" @click="makePlaylist">
+          <Icon name="playlist" :size="18" /><span class="long">Créer une playlist</span><span class="short">Playlist</span>
+        </button>
         <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />
         </span>

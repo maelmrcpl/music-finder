@@ -67,10 +67,15 @@ vi.stubGlobal('Audio', FakeAudio)
 vi.stubGlobal('EventSource', FakeEventSource)
 beforeEach(() => {
   FakeEventSource.all = []
+  // Par défaut, un serveur sans comptes ni export direct.
+  vi.stubGlobal('fetch', async (url: string) => ({
+    ok: true, status: 200, json: async () => (url === '/api/me' ? { available: false, user: null } : {}),
+  }))
   window.scrollTo = () => {}
   Element.prototype.scrollIntoView = () => {}
 })
 afterEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
   document.body.innerHTML = ''
 })

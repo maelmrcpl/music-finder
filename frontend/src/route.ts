@@ -5,6 +5,7 @@ export type Route =
   | { name: 'results'; id: number }
   | { name: 'selection' }
   | { name: 'about' }
+  | { name: 'account' }
   | { name: 'missing' }
 
 function read(): Route {
@@ -15,6 +16,7 @@ function read(): Route {
   const page = params.get('page')
   if (page === 'selection') return { name: 'selection' }
   if (page === 'a-propos') return { name: 'about' }
+  if (page === 'compte') return { name: 'account' }
   return params.has('titre') || page ? { name: 'missing' } : { name: 'home' }
 }
 
@@ -22,11 +24,24 @@ export function href(route: Route): string {
   if (route.name === 'results') return `/?titre=${route.id}`
   if (route.name === 'selection') return '/?page=selection'
   if (route.name === 'about') return '/?page=a-propos'
+  if (route.name === 'account') return '/?page=compte'
   if (route.name === 'missing') return location.pathname + location.search
   return '/'
 }
 
 export const route = ref<Route>(read())
+
+/** Retour d'une page d'autorisation : service connecté ou problème rencontré. Lu une seule fois. */
+export function takeNews(): { connected: string | null; problem: string | null } {
+  const params = new URLSearchParams(location.search)
+  const news = { connected: params.get('connexion'), problem: params.get('probleme') }
+  if (news.connected || news.problem) {
+    params.delete('connexion')
+    params.delete('probleme')
+    history.replaceState(history.state, '', location.pathname + (params.size ? `?${params}` : ''))
+  }
+  return news
+}
 
 /** Position de défilement de chaque page quittée, pour la retrouver au retour. */
 const positions = new Map<string, number>()

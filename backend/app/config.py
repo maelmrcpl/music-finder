@@ -24,6 +24,18 @@ MODEL_PATH = ROOT / "backend" / "models" / "discogs-effnet-bsdynamic-1.onnx"
 CALIBRATION_PATH = ROOT / "backend" / "app" / "audio" / "calibration.npz"
 FRONTEND_DIST = ROOT / "frontend" / "dist"
 
+# Comptes : une base Postgres si elle est indiquée, sinon un fichier local. Sur Vercel, les fichiers
+# disparaissent avec l'instance : sans base, les comptes y restent désactivés.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip() or (
+    "" if os.environ.get("VERCEL") else str(DATA_DIR / "accounts.sqlite")
+)
+# Une même application Google sert à la connexion et à l'export vers YouTube.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
+SOUNDCLOUD_CLIENT_ID = os.environ.get("SOUNDCLOUD_CLIENT_ID", "").strip()
+SOUNDCLOUD_CLIENT_SECRET = os.environ.get("SOUNDCLOUD_CLIENT_SECRET", "").strip()
+
 # Nombre de titres analysés en profondeur (audio) pour chaque recherche.
 SHORTLIST_SIZE = max(5, min(200, _int("SHORTLIST_SIZE", 60)))
 # Processus d'analyse audio : on laisse de la marge au reste de la machine. 0 : dans le serveur même.

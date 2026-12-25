@@ -1,25 +1,31 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue'
+import ExportDialog from './components/ExportDialog.vue'
 import Icon from './components/Icon.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import SearchBox from './components/SearchBox.vue'
 import example from './example.json'
 import AboutPage from './pages/AboutPage.vue'
+import AccountPage from './pages/AccountPage.vue'
 import HomePage from './pages/HomePage.vue'
 import ResultsPage from './pages/ResultsPage.vue'
 import SelectionPage from './pages/SelectionPage.vue'
-import { href, navigate, route, type Route } from './route'
+import { takePending } from './pendingExport'
+import { href, navigate, route, takeNews, type Route } from './route'
 import type { Playable, Track } from './types'
+import { useAccount } from './useAccount'
 import { useLibrary } from './useLibrary'
 import { usePlayer } from './usePlayer'
 import { useToast } from './useToast'
 
 const { selection } = useLibrary()
-const { toast, dismiss } = useToast()
+const { toast, show, dismiss } = useToast()
+const { available, user, start, catchUp } = useAccount()
 const { state: playing, resume, setQueue } = usePlayer()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
+const playlist = ref<InstanceType<typeof ExportDialog>>()
 const main = ref<HTMLElement>()
 const offline = ref(!navigator.onLine)
 const crashed = ref(false)
@@ -31,7 +37,7 @@ const go = (event: MouseEvent, to: Route) => {
   navigate(to)
 }
 const key = computed(() => (route.value.name === 'results' ? `results-${route.value.id}` : route.value.name))
-const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder' }
+const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder' }
 
 watch(
   key,
@@ -57,6 +63,7 @@ function onSource(track: Track) {
 function shortcuts(event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.altKey) return
   const target = event.target as HTMLElement
+  if (target.closest('dialog')) return
   if (target.closest('input:not([type=checkbox], [type=range]), textarea, select')) return
   const actions: Record<string, () => void> = {
     '/': () => document.querySelector<HTMLInputElement>('.search-input')?.focus(),
@@ -74,7 +81,24 @@ function shortcuts(event: KeyboardEvent) {
 }
 // Le lecteur recouvre le bas de la page : la colonne de réglages en tient compte.
 watch(() => !!playing.track, (open) => document.documentElement.classList.toggle('listening', open), { immediate: true })
-const setOffline = () => (offline.value = !navigator.onLine)
+const setOffline = () => {
+  offline.value = !navigator.onLine
+  if (!offline.value) void start()
+}
+
+/* Retour d'une page d'autorisation */
+const PROBLEMS: Record<string, string> = {
+  refus: 'Autorisation non donnée : rien n’a été changé.',
+  expire: 'La demande de connexion a expiré. Recommence.',
+}
+const news = takeNews()
+if (news.problem) {
+  takePending() // l'export en attente n'a pas été autorisé
+  show(PROBLEMS[news.problem] ?? 'La connexion n’a pas abouti. Réessaie dans un instant.')
+}
+void start().then(() => {
+  if (news.connected === 'google' && user.value) show('Connecté. Ta sélection est enregistrée dans ton compte.')
+})
 
 onErrorCaptured((error) => {
   console.error(error)
@@ -85,11 +109,13 @@ onMounted(() => {
   document.addEventListener('keydown', shortcuts)
   window.addEventListener('online', setOffline)
   window.addEventListener('offline', setOffline)
+  document.addEventListener('visibilitychange', catchUp)
 })
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', shortcuts)
   window.removeEventListener('online', setOffline)
   window.removeEventListener('offline', setOffline)
+  document.removeEventListener('visibilitychange', catchUp)
 })
 const reload = () => location.reload()
 </script>
@@ -113,11 +139,22 @@ const reload = () => location.reload()
         <span v-if="selection.length" class="count">{{ selection.length }}</span>
       </a>
       <a
+        class="help"
         :href="href({ name: 'about' })"
         :aria-current="route.name === 'about' ? 'page' : undefined"
         @click="go($event, { name: 'about' })"
       >
         <span class="label">Comment ça marche</span><span class="mark" aria-hidden="true">?</span>
+      </a>
+      <a
+        v-if="available"
+        :href="href({ name: 'account' })"
+        :aria-current="route.name === 'account' ? 'page' : undefined"
+        @click="go($event, { name: 'account' })"
+      >
+        <span v-if="user" class="initial" aria-hidden="true">{{ [...user.name][0]?.toUpperCase() }}</span>
+        <Icon v-else name="user" :size="18" />
+        <span class="label">{{ user ? 'Mon compte' : 'Se connecter' }}</span>
       </a>
     </nav>
   </header>
@@ -133,8 +170,9 @@ const reload = () => location.reload()
       </div>
     </div>
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
-    <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" />
+    <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" @account="navigate({ name: 'account' })" @export="playlist?.open($event)" />
     <AboutPage v-else-if="route.name === 'about'" />
+    <AccountPage v-else-if="route.name === 'account'" @selection="navigate({ name: 'selection' })" />
     <section v-else-if="route.name === 'missing'" class="page">
       <h1 tabindex="-1">Page introuvable</h1>
       <p class="intro">Cette adresse ne mène à aucun titre ni à aucune page. Le lien est peut-être incomplet.</p>
@@ -142,8 +180,9 @@ const reload = () => location.reload()
         <Icon name="search" :size="18" />Chercher un titre
       </button>
     </section>
-    <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" @home="navigate({ name: 'home' })" />
+    <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" @home="navigate({ name: 'home' })" @export="playlist?.open($event)" />
   </main>
+  <ExportDialog ref="playlist" />
 
   <div class="dock">
     <div class="toasts" role="status" aria-live="polite">
