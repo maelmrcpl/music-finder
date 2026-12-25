@@ -80,6 +80,23 @@ async def test_processus_liberes_au_repos(monkeypatch):
     pool.close()
 
 
+async def test_analyse_dans_le_serveur_sans_processus(monkeypatch):
+    """Certains hébergements refusent les processus : l'analyse doit alors s'en passer."""
+    import asyncio
+
+    from backend.app.audio import pool as pool_module
+
+    def refused(*_, **__):
+        raise OSError("processus interdits")
+
+    monkeypatch.setattr(pool_module, "ProcessPoolExecutor", refused)
+    pool = pool_module.AudioPool(workers=0)
+    pool.start()
+    good, bad = await asyncio.gather(pool.analyze(wav(song(seconds=8))), pool.analyze(b"pas du son"))
+    pool.close(force=True)
+    assert "tempo" in good and "error" in bad
+
+
 def _crash_on_marker(data):
     import os
 

@@ -38,7 +38,7 @@ export function streamSimilar(
   }
   source.onerror = () => {
     source.close()
-    onEvent({ type: 'failure', retry: true, message: 'La connexion au serveur a été perdue. Vérifie qu’il tourne toujours, puis réessaie.' })
+    onEvent({ type: 'failure', retry: true, message: 'La connexion au serveur a été perdue. Réessaie dans un instant.' })
   }
   return () => source.close()
 }

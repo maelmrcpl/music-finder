@@ -36,7 +36,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     http, cache, pool = Http(), Cache(DATA_DIR / "cache.sqlite"), AudioPool()
     if removed := cache.trim(CACHE_MAX_MB * 1_000_000, compact=True):
         log.info("Cache allégé de %d entrées", removed)
-    pool.start()
+    if not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
+        pool.start()
     app.state.finder = Finder(http, cache, pool)
     app.state.loop = asyncio.get_running_loop()
     yield

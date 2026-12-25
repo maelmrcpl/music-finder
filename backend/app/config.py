@@ -26,8 +26,8 @@ FRONTEND_DIST = ROOT / "frontend" / "dist"
 
 # Nombre de titres analysés en profondeur (audio) pour chaque recherche.
 SHORTLIST_SIZE = max(5, min(200, _int("SHORTLIST_SIZE", 60)))
-# Processus d'analyse audio : on laisse de la marge au reste de la machine.
-AUDIO_WORKERS = max(1, _int("AUDIO_WORKERS", min(5, (os.cpu_count() or 2) - 2)))
+# Processus d'analyse audio : on laisse de la marge au reste de la machine. 0 : dans le serveur même.
+AUDIO_WORKERS = max(0, _int("AUDIO_WORKERS", max(1, min(5, (os.cpu_count() or 2) - 2))))
 
 # Taille maximale du cache local, en mégaoctets.
 CACHE_MAX_MB = max(10, _int("CACHE_MAX_MB", 300))

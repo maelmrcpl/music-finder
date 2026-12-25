@@ -1,4 +1,7 @@
-"""Exécute les analyses audio dans plusieurs processus, sans bloquer le serveur."""
+"""Exécute les analyses audio dans plusieurs processus, sans bloquer le serveur.
+
+Avec 0 processus, elles passent dans un fil du serveur, pour les hébergements qui n'en permettent pas.
+"""
 
 from __future__ import annotations
 
@@ -7,8 +10,9 @@ import logging
 import multiprocessing
 import os
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Executor, ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from functools import lru_cache
 from typing import Any
 
 from ..config import AUDIO_WORKERS
@@ -24,6 +28,11 @@ def _init() -> None:
         os.nice(5)
     except OSError:
         pass
+    _warm_up()
+
+
+@lru_cache(maxsize=1)  # une fois par processus suffit
+def _warm_up() -> None:
     from .analysis import warm_up
 
     try:
@@ -40,7 +49,7 @@ def _analyze(data: bytes) -> dict[str, Any]:
     except AudioError as exc:
         return {"error": str(exc)}
     except Exception as exc:  # un extrait corrompu ne doit pas arrêter la recherche
-        return {"error": f"analyse impossible ({type(exc).__name__})"}
+        return {"error": f"analyse impossible ({type(exc).__name__} : {exc})"}
 
 
 def _ping(delay: float) -> int:
@@ -58,8 +67,9 @@ FAILED = {"error": "l'analyse de cet extrait a échoué"}
 
 class AudioPool:
     def __init__(self, workers: int = AUDIO_WORKERS):
+        self.threaded = workers < 1
         self.workers = max(1, workers)
-        self._pool: ProcessPoolExecutor | None = None
+        self._pool: Executor | None = None
         self._slots = asyncio.Semaphore(self.workers)
         self._alone = asyncio.Lock()
         self._active = 0
@@ -67,10 +77,12 @@ class AudioPool:
         self._paused_until = 0.0
         self._idle_timer: asyncio.TimerHandle | None = None
 
-    def _new(self, workers: int) -> ProcessPoolExecutor:
+    def _new(self, workers: int) -> Executor:
+        if self.threaded:
+            return ThreadPoolExecutor(workers, "audio", initializer=_warm_up)
         return ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"), initializer=_init)
 
-    def _get(self) -> ProcessPoolExecutor:
+    def _get(self) -> Executor:
         if self._pool is None:
             self._pool = self._new(self.workers)
         return self._pool
@@ -97,7 +109,7 @@ class AudioPool:
             self._active -= 1
             self._schedule_release()
 
-    async def _run(self, pool: ProcessPoolExecutor, data: bytes) -> dict[str, Any] | None:
+    async def _run(self, pool: Executor, data: bytes) -> dict[str, Any] | None:
         """Résultat, ou None si le groupe de processus s'est arrêté pendant l'analyse."""
         loop = asyncio.get_running_loop()
         try:
@@ -156,7 +168,7 @@ class AudioPool:
             self._pool = None
 
 
-def _kill(pool: ProcessPoolExecutor) -> None:
-    for process in list((pool._processes or {}).values()):
+def _kill(pool: Executor) -> None:
+    for process in list((getattr(pool, "_processes", None) or {}).values()):
         process.kill()
     pool.shutdown(wait=False, cancel_futures=True)

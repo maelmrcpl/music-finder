@@ -52,6 +52,23 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 
 Une source en panne réduit la précision et affiche un avertissement, avec un bouton pour relancer ; elle n'arrête pas la recherche. Si ReccoBeats ne connaît pas un titre, tempo, tonalité et ambiance sont estimés depuis l'extrait et pèsent moins.
 
+## Mettre en ligne sur Vercel
+
+```bash
+npx vercel@latest login
+```
+```bash
+npx vercel@latest deploy --prod
+```
+
+`vercel.json` règle tout : l'interface est servie en fichiers statiques, l'API par une fonction Python à Paris (`api/index.py`), et le modèle audio est téléchargé pendant la construction. À savoir :
+
+- L'adresse est publique, et chaque nouvelle recherche consomme du calcul. L'offre gratuite inclut 4 h de processeur par mois.
+- Le cache est effacé quand la fonction s'arrête : une recherche déjà faite peut être recalculée.
+- Le paquet dépasse 500 Mo : le projet Vercel doit avoir la variable `VERCEL_SUPPORT_LARGE_FUNCTIONS=1`, sinon la construction échoue.
+- `ffmpeg` est absent : les rares extraits iTunes, en secours de Deezer, n'y sont pas écoutés.
+- Après une mise à jour des librairies, reporter les versions testées dans `api/pyproject.toml`. Si librosa change, recopier aussi ses `__init__.pyi` dans `api/librosa_stubs/` : un test le signale.
+
 ## Développer
 
 ```bash

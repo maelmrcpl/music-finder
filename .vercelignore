@@ -1,0 +1,12 @@
+# Vercel n'applique pas le .gitignore : ce qui doit rester sur cette machine est listé ici.
+.env*
+.venv
+.impeccable
+.pytest_cache
+__pycache__
+data
+node_modules
+frontend/dist
+backend/models
+backend/tests
+OVERNIGHT_*.md

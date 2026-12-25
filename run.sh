@@ -36,22 +36,8 @@ if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed 
   touch .venv/.installed
 fi
 
-MODEL=backend/models/discogs-effnet-bsdynamic-1.onnx
-MODEL_SHA256=a280825b334797cf677939db8cd5762c0392aedd0ca6415dbc1cd083f045e43c
-matches() {
-  { shasum -a 256 "$1" 2>/dev/null || sha256sum "$1"; } | grep -q "^$MODEL_SHA256"
-}
-if [ ! -f "$MODEL" ]; then
-  echo "Téléchargement du modèle audio (18 Mo)..."
-  mkdir -p backend/models
-  curl -fL --progress-bar -o "$MODEL.part" \
-    "https://essentia.upf.edu/models/feature-extractors/discogs-effnet/discogs-effnet-bsdynamic-1.onnx" &&
-    matches "$MODEL.part" &&
-    mv "$MODEL.part" "$MODEL" || {
-    rm -f "$MODEL.part"
-    echo "Modèle indisponible ou altéré : la texture sonore reposera sur librosa seul." >&2
-  }
-fi
+backend/scripts/fetch_model.sh ||
+  echo "La texture sonore reposera sur librosa seul." >&2
 
 if [ ! -f frontend/dist/index.html ] ||
   [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html | head -1)" ]; then
