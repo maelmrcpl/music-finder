@@ -1,29 +1,41 @@
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { streamSimilar } from './api'
-import { DEFAULT_WEIGHTS, rank } from './scoring'
+import { DEFAULT_WEIGHTS, rank, type Popularity } from './scoring'
+import { load as read, save } from './storage'
 import type { Match, Stats, Track, Weights } from './types'
 
-const STORAGE = 'music-finder:reglages'
+export interface Settings {
+  weights: Weights
+  perArtist: number
+  hideSource: boolean
+  popularity: Popularity
+  nearTempo: boolean
+  nearKey: boolean
+}
 
-function saved(): { weights: Weights; perArtist: number; hideSource: boolean } {
-  const base = { weights: { ...DEFAULT_WEIGHTS }, perArtist: 2, hideSource: false }
-  try {
-    const data = JSON.parse(localStorage.getItem(STORAGE) ?? '{}')
-    for (const key of Object.keys(base.weights) as (keyof Weights)[]) {
-      const value = data.weights?.[key]
-      if (typeof value === 'number' && value >= 0 && value <= 100) base.weights[key] = value
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
+function savedSettings(): Settings {
+  const data = read('reglages', isObject, {})
+  const weights = { ...DEFAULT_WEIGHTS }
+  if (isObject(data.weights)) {
+    for (const key of Object.keys(weights) as (keyof Weights)[]) {
+      const value = data.weights[key]
+      if (typeof value === 'number' && value >= 0 && value <= 100) weights[key] = value
     }
-    if ([0, 1, 2, 3].includes(data.perArtist)) base.perArtist = data.perArtist
-    base.hideSource = data.hideSource === true
-  } catch {
-    // Réglages illisibles : on garde les valeurs par défaut.
   }
-  return base
+  return {
+    weights,
+    perArtist: [0, 1, 2, 3].includes(data.perArtist as number) ? (data.perArtist as number) : 2,
+    hideSource: data.hideSource === true,
+    popularity: (['all', 'no-hits', 'gems'] as const).find((p) => p === data.popularity) ?? 'all',
+    nearTempo: data.nearTempo === true,
+    nearKey: data.nearKey === true,
+  }
 }
 
 export function useFinder() {
-  const settings = reactive(saved())
-  const trackId = ref<number | null>(null)
+  const settings = reactive(savedSettings())
   const source = ref<Track | null>(null)
   const matches = shallowRef(new Map<number, Match>())
   const status = ref<'idle' | 'loading' | 'refining' | 'done' | 'failed'>('idle')
@@ -33,19 +45,26 @@ export function useFinder() {
   const stats = ref<Stats | null>(null)
   let stop: (() => void) | null = null
 
-  watch(settings, () => localStorage.setItem(STORAGE, JSON.stringify(settings)), { deep: true })
+  watch(settings, () => save('reglages', settings), { deep: true })
 
   const ranked = computed(() =>
     rank(matches.value.values(), settings.weights, {
       perArtist: settings.perArtist,
       excludeArtist: settings.hideSource ? (source.value?.artist ?? null) : null,
+      popularity: settings.popularity,
+      nearTempo: settings.nearTempo ? (source.value?.bpm ?? null) : null,
+      nearKey: settings.nearKey,
     }),
   )
+  const filtering = computed(
+    () => settings.hideSource || settings.popularity !== 'all' || settings.nearTempo || settings.nearKey,
+  )
+  const clearFilters = () =>
+    Object.assign(settings, { hideSource: false, popularity: 'all', nearTempo: false, nearKey: false })
 
   function reset() {
     stop?.()
     stop = null
-    trackId.value = null
     source.value = null
     matches.value = new Map()
     status.value = 'idle'
@@ -56,7 +75,6 @@ export function useFinder() {
 
   function load(id: number, refresh = false) {
     reset()
-    trackId.value = id
     status.value = 'loading'
     progress.value = { message: 'Analyse du titre de départ', done: 0, total: 0 }
     stop = streamSimilar(id, refresh, (event) => {
@@ -89,5 +107,6 @@ export function useFinder() {
     })
   }
 
-  return { settings, trackId, source, ranked, status, progress, failure, warnings, stats, load, reset }
+  onScopeDispose(() => stop?.())
+  return { settings, source, ranked, filtering, clearFilters, status, progress, failure, warnings, stats, load, reset }
 }

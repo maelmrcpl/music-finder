@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Track } from '../types'
+import type { Playable } from '../types'
 import { usePlayer } from '../usePlayer'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ track: Pick<Track, 'id' | 'title' | 'artist' | 'cover' | 'has_preview'>; size: number }>()
+const props = defineProps<{ track: Playable; size: number }>()
 const { state, toggle } = usePlayer()
 const current = computed(() => state.track?.id === props.track.id)
 const active = computed(() => current.value && (state.playing || state.loading))

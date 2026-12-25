@@ -9,6 +9,19 @@ export async function suggest(query: string, signal: AbortSignal): Promise<Sugge
   return body.tracks
 }
 
+export interface Health {
+  ok: boolean
+  model: boolean
+  lastfm: boolean
+  sources: Record<string, { ok: boolean; error: string | null; at: number }>
+}
+
+export async function fetchHealth(): Promise<Health> {
+  const response = await fetch('/api/health')
+  if (!response.ok) throw new Error('Le serveur ne répond pas.')
+  return response.json()
+}
+
 export const previewUrl = (id: number) => `/api/preview/${id}`
 
 /** Ouvre le flux de résultats. Renvoie une fonction pour l'interrompre. */
@@ -25,7 +38,7 @@ export function streamSimilar(
   }
   source.onerror = () => {
     source.close()
-    onEvent({ type: 'failure', message: 'La connexion au serveur a été perdue. Vérifie qu’il tourne, puis réessaie.' })
+    onEvent({ type: 'failure', message: 'La connexion au serveur a été perdue. Vérifie qu’il tourne toujours, puis réessaie.' })
   }
   return () => source.close()
 }

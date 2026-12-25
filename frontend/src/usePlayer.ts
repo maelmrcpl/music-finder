@@ -1,8 +1,15 @@
-import { reactive, readonly } from 'vue'
+import { reactive, readonly, watch } from 'vue'
 import { previewUrl } from './api'
-import type { Track } from './types'
+import { load, save } from './storage'
+import type { Playable } from './types'
 
-type Playable = Pick<Track, 'id' | 'title' | 'artist' | 'cover'>
+const REFERENCE_DB = -16 // niveau auquel sont ramenés les extraits plus forts
+
+const isPreferences = (v: unknown): v is { volume: number; chain: boolean } => {
+  const p = v as { volume: number; chain: boolean } | null
+  return !!p && typeof p.volume === 'number' && p.volume >= 0 && p.volume <= 1 && typeof p.chain === 'boolean'
+}
+const preferences = load('lecteur', isPreferences, { volume: 0.9, chain: false })
 
 const state = reactive({
   track: null as Playable | null,
@@ -11,10 +18,28 @@ const state = reactive({
   time: 0,
   duration: 30,
   error: '',
+  ...preferences,
 })
 
+let queue: () => Playable[] = () => []
+let lastQueued: number | null = null // dernier extrait joué qui fait partie de la liste
 const audio = new Audio()
 audio.preload = 'none'
+
+/** Un extrait masterisé fort est baissé, pour que la comparaison porte sur le son et pas sur le volume. */
+export const levelFor = (loudness: number | null | undefined) =>
+  loudness == null ? 0.7 : Math.min(1, 10 ** ((REFERENCE_DB - loudness) / 20))
+
+watch(
+  () => [state.volume, state.track?.id, state.track?.loudness],
+  () => (audio.volume = Math.min(1, state.volume * levelFor(state.track?.loudness))),
+  { immediate: true },
+)
+watch(
+  () => ({ volume: state.volume, chain: state.chain }),
+  (value) => save('lecteur', value),
+)
+
 audio.addEventListener('timeupdate', () => (state.time = audio.currentTime))
 audio.addEventListener('durationchange', () => {
   if (Number.isFinite(audio.duration)) state.duration = audio.duration
@@ -22,27 +47,40 @@ audio.addEventListener('durationchange', () => {
 audio.addEventListener('playing', () => Object.assign(state, { playing: true, loading: false, error: '' }))
 audio.addEventListener('waiting', () => (state.loading = true))
 audio.addEventListener('pause', () => (state.playing = false))
-audio.addEventListener('ended', () => Object.assign(state, { playing: false, time: 0 }))
+audio.addEventListener('ended', () => {
+  Object.assign(state, { playing: false, time: 0 })
+  if (state.chain) step(1)
+})
 audio.addEventListener('error', () => {
-  if (state.track) Object.assign(state, { playing: false, loading: false, error: 'Extrait indisponible' })
+  if (!state.track || !audio.getAttribute('src')) return
+  Object.assign(state, { playing: false, loading: false, error: 'Extrait indisponible' })
+  if (state.chain) step(1)
 })
 
 function play(track: Playable, at = 0) {
-  if (state.track?.id !== track.id || state.error) {
+  const changed = state.track?.id !== track.id
+  if (changed || state.error) {
     Object.assign(state, { track, time: at, duration: 30, error: '', loading: true })
+    if (queue().some((t) => t.id === track.id)) lastQueued = track.id
     audio.src = previewUrl(track.id)
     if (at > 0) audio.addEventListener('loadedmetadata', () => (audio.currentTime = at), { once: true })
+    announce(track)
+  } else if (at > 0) {
+    seek(at)
   }
   audio.play().catch((reason: DOMException) => {
-    // AbortError : un autre extrait a été lancé entre-temps.
-    if (reason.name !== 'AbortError') Object.assign(state, { playing: false, loading: false })
+    // AbortError : un autre extrait a été lancé entre-temps. NotSupportedError passe par « error ».
+    if (reason.name === 'NotAllowedError') Object.assign(state, { playing: false, loading: false })
   })
 }
 
 function toggle(track: Playable) {
-  if (state.track?.id === track.id && (state.playing || state.loading)) audio.pause()
-  else play(track)
-  if (audio.paused) state.loading = false
+  if (state.track?.id === track.id && (state.playing || state.loading)) {
+    audio.pause()
+    state.loading = false
+  } else {
+    play(track)
+  }
 }
 
 function seek(time: number) {
@@ -50,10 +88,46 @@ function seek(time: number) {
   state.time = time
 }
 
+/** Extrait suivant ou précédent dans la liste affichée. Renvoie faux en bout de liste. */
+function step(direction: 1 | -1): boolean {
+  const tracks = queue().filter((t) => t.has_preview)
+  // Pendant l'écoute du titre de départ, on reprend là où l'on en était dans la liste.
+  const position = (id: number | null | undefined) => tracks.findIndex((t) => t.id === id)
+  const index = position(state.track?.id) >= 0 ? position(state.track?.id) : position(lastQueued)
+  const next = tracks[index < 0 ? (direction > 0 ? 0 : -1) : index + direction]
+  if (next) play(next)
+  return !!next
+}
+
 function close() {
   audio.pause()
   audio.removeAttribute('src')
+  audio.load()
   Object.assign(state, { track: null, playing: false, loading: false, time: 0, error: '' })
 }
 
-export const usePlayer = () => ({ state: readonly(state), play, toggle, seek, close })
+function announce(track: Playable) {
+  if (!('mediaSession' in navigator)) return
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: track.title,
+    artist: track.artist,
+    artwork: track.cover ? [{ src: track.cover, sizes: '250x250', type: 'image/jpeg' }] : [],
+  })
+  navigator.mediaSession.setActionHandler('previoustrack', () => step(-1))
+  navigator.mediaSession.setActionHandler('nexttrack', () => step(1))
+}
+
+export const usePlayer = () => ({
+  state: readonly(state),
+  play,
+  toggle,
+  seek,
+  step,
+  close,
+  setVolume: (value: number) => (state.volume = value),
+  setChain: (value: boolean) => (state.chain = value),
+  setQueue: (tracks: () => Playable[]) => {
+    queue = tracks
+    lastQueued = null
+  },
+})

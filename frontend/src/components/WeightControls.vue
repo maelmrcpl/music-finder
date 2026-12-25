@@ -2,8 +2,9 @@
 import { computed } from 'vue'
 import { PRESETS } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
+import type { Settings } from '../useFinder'
 
-const settings = defineModel<{ weights: Weights; perArtist: number; hideSource: boolean }>({ required: true })
+const settings = defineModel<Settings>({ required: true })
 defineProps<{ sourceArtist: string }>()
 
 const sum = computed(() => CRITERIA.reduce((total, c) => total + settings.value.weights[c], 0))
@@ -46,7 +47,16 @@ const apply = (weights: Weights) => Object.assign(settings.value.weights, weight
     </div>
     <p v-if="!sum" class="notice" role="status">Tous les critères sont à zéro : monte au moins un curseur.</p>
 
-    <div class="options">
+    <fieldset class="options">
+      <legend>Filtrer</legend>
+      <label class="field">
+        Popularité
+        <select v-model="settings.popularity">
+          <option value="all">Tous les titres</option>
+          <option value="no-hits">Sans les tubes</option>
+          <option value="gems">Peu connus</option>
+        </select>
+      </label>
       <label class="field">
         Titres par artiste
         <select v-model.number="settings.perArtist">
@@ -56,10 +66,9 @@ const apply = (weights: Weights) => Object.assign(settings.value.weights, weight
           <option :value="0">Sans limite</option>
         </select>
       </label>
-      <label class="check">
-        <input v-model="settings.hideSource" type="checkbox" />
-        Masquer {{ sourceArtist }}
-      </label>
-    </div>
+      <label class="check"><input v-model="settings.nearTempo" type="checkbox" />Tempo calable à ±6 %</label>
+      <label class="check"><input v-model="settings.nearKey" type="checkbox" />Tonalité compatible</label>
+      <label class="check"><input v-model="settings.hideSource" type="checkbox" />Masquer {{ sourceArtist }}</label>
+    </fieldset>
   </div>
 </template>

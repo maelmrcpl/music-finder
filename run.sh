@@ -3,6 +3,19 @@
 set -e
 cd "$(dirname "$0")"
 PORT="${PORT:-8000}"
+URL="http://localhost:$PORT"
+
+case "$PORT" in
+  '' | *[!0-9]*) echo "PORT doit être un nombre (reçu : $PORT)." >&2; exit 1 ;;
+esac
+if curl -s -m 2 "$URL/api/health" 2>/dev/null | grep -q '"model"'; then
+  echo "Music Finder tourne déjà : $URL"
+  exit 0
+fi
+if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null || curl -s -m 2 -o /dev/null "$URL" 2>/dev/null; then
+  echo "Le port $PORT est déjà pris par une autre application. Essaie : PORT=$((PORT + 1)) ./run.sh" >&2
+  exit 1
+fi
 
 if [ ! -x .venv/bin/python ]; then
   PYTHON=""
@@ -37,8 +50,22 @@ if [ ! -f frontend/dist/index.html ] ||
   [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html | head -1)" ]; then
   command -v npm >/dev/null 2>&1 || { echo "Node.js est nécessaire pour construire l'interface." >&2; exit 1; }
   echo "Construction de l'interface..."
-  (cd frontend && { [ -d node_modules ] || npm ci --silent; } && npm run build --silent)
+  (cd frontend && { [ -d node_modules ] || npm ci --silent --no-audit --no-fund; } && npm run build --silent)
 fi
 
-echo "Music Finder : http://localhost:$PORT"
-exec .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port "$PORT"
+# Ouvre le navigateur dès que le serveur répond (désactivable avec OPEN=0).
+if [ "${OPEN:-1}" = "1" ] && [ -t 1 ]; then
+  (
+    for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      if curl -s -m 1 -o /dev/null "$URL/api/health"; then
+        if command -v open >/dev/null 2>&1; then open "$URL"
+        elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL"; fi
+        break
+      fi
+      sleep 0.5
+    done
+  ) &
+fi
+
+echo "Music Finder : $URL (Ctrl+C pour arrêter)"
+exec .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port "$PORT" --timeout-graceful-shutdown 3

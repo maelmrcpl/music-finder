@@ -68,21 +68,11 @@ function move(step: number) {
   void nextTick(() => document.getElementById(`suggestion-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
 }
 
-function shortcut(event: KeyboardEvent) {
-  const typing = (event.target as HTMLElement).closest('input, textarea, select')
-  if (event.key === '/' && !typing) {
-    event.preventDefault()
-    input.value?.focus()
-  }
-}
-
-document.addEventListener('keydown', shortcut)
 onBeforeUnmount(() => {
-  document.removeEventListener('keydown', shortcut)
   clearTimeout(timer)
   request?.abort()
 })
-defineExpose({ fill: (text: string) => { query.value = text; input.value?.focus() } })
+defineExpose({ focus: () => input.value?.focus() })
 </script>
 
 <template>
@@ -92,6 +82,10 @@ defineExpose({ fill: (text: string) => { query.value = text; input.value?.focus(
       ref="input"
       v-model="query"
       type="text"
+      inputmode="search"
+      enterkeyhint="search"
+      maxlength="300"
+      class="search-input"
       role="combobox"
       autocomplete="off"
       spellcheck="false"

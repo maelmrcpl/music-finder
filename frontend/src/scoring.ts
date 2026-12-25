@@ -41,9 +41,33 @@ export function total(criteria: Criteria, weights: Weights): number {
   return ORDER.reduce((sum, c) => sum + parts[c], 0)
 }
 
+export type Popularity = 'all' | 'no-hits' | 'gems'
+
 export interface RankOptions {
   perArtist: number // 0 : sans limite
   excludeArtist: string | null
+  popularity: Popularity
+  nearTempo: number | null // BPM de référence, ou null pour ne pas filtrer
+  nearKey: boolean
+}
+
+const HIT = 0.8
+const GEM = 0.5
+const PITCH_RANGE = Math.log2(1.06) // ±6 % : la course habituelle d'un pitch de platine
+
+/** Deux tempos calables ensemble en variant le pitch de 6 % au plus, half-time et double-time compris. */
+export function mixableTempo(a: number, b: number): boolean {
+  const gap = Math.log2(b / a)
+  return Math.min(Math.abs(gap), Math.abs(gap - 1), Math.abs(gap + 1)) <= PITCH_RANGE
+}
+
+function accepts(track: Match, options: RankOptions): boolean {
+  if (options.excludeArtist && track.artist === options.excludeArtist) return false
+  if (options.popularity === 'no-hits' && track.popularity >= HIT) return false
+  if (options.popularity === 'gems' && track.popularity >= GEM) return false
+  if (options.nearTempo && !(track.bpm && mixableTempo(options.nearTempo, track.bpm))) return false
+  if (options.nearKey && !(track.criteria.harmony.confidence > 0 && track.criteria.harmony.score >= 0.85)) return false
+  return true
 }
 
 export interface Ranked {
@@ -55,7 +79,7 @@ export interface Ranked {
 export function rank(tracks: Iterable<Match>, weights: Weights, options: RankOptions): Ranked[] {
   const all: Ranked[] = []
   for (const track of tracks) {
-    if (options.excludeArtist && track.artist === options.excludeArtist) continue
+    if (!accepts(track, options)) continue
     all.push({ track, score: total(track.criteria, weights), parts: contributions(track.criteria, weights) })
   }
   all.sort((a, b) => b.score - a.score || a.track.id - b.track.id)

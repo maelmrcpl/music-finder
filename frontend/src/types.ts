@@ -36,12 +36,19 @@ export interface Track {
   mood_estimated: boolean
   tags: string[]
   analysed: boolean
+  isrc: string | null
+  popularity: number // 0 à 1, d'après Deezer
+  waveform: number[] | null
+  loudness: number | null
 }
 
 export interface Match extends Track {
   criteria: Record<Criterion, CriterionResult>
   score: number
 }
+
+/** Ce qu'il faut pour jouer un extrait. */
+export type Playable = Pick<Track, 'id' | 'title' | 'artist' | 'cover' | 'has_preview' | 'waveform' | 'loudness'>
 
 export interface Suggestion {
   id: number

@@ -2,16 +2,26 @@
 const PATHS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm5 12 4.5 4.5',
   play: 'M8 5.2v13.6L19 12 8 5.2Z',
-  pause: 'M8 5.5v13M16 5.5v13',
+  pause: 'M8.5 5.5v13M15.5 5.5v13',
   chevron: 'm6 9.5 6 6 6-6',
   close: 'm6 6 12 12M18 6 6 18',
   external: 'M14 5h5v5M19 5l-8.5 8.5M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4',
   swap: 'M4 8.5h14m-3.5-3.5L18 8.5 14.5 12M20 15.5H6M9.5 12 6 15.5 9.5 19',
   refresh: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4.5V9H15',
   sliders: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 4.7v4.6M9 14.7v4.6',
+  bookmark: 'M7 4.5h10a.8.8 0 0 1 .8.8V20L12 15.8 6.200 20V5.300a.8.8 0 0 1 .8-.8Z',
+  next: 'M6 6v12l8.500-6L6 6ZM18 6v12',
+  previous: 'M18 6v12l-8.500-6L18 6ZM6 6v12',
+  chain: 'M4 7h11M4 12h7M4 17h7M15 12v7l5.500-3.500L15 12Z',
+  volume: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4ZM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.700 7.700 0 0 1 0 11',
+  muted: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500H4ZM16 9.500l5 5m0-5-5 5',
+  copy: 'M9 9h9.500v10.500H9V9ZM15 9V4.500H5.500V15H9',
+  download: 'M12 4.500v10m-4-4 4 4 4-4M5 19h14',
+  trash: 'M5 7h14M10 7V4.500h4V7m-7.500 0 1 12.500h9l1-12.500M10.500 11v5m3-5v5',
 } as const
+const FILLED = ['play', 'next', 'previous']
 
-defineProps<{ name: keyof typeof PATHS; size?: number }>()
+defineProps<{ name: keyof typeof PATHS; size?: number; filled?: boolean }>()
 </script>
 
 <template>
@@ -26,6 +36,6 @@ defineProps<{ name: keyof typeof PATHS; size?: number }>()
     stroke-linejoin="round"
     aria-hidden="true"
   >
-    <path :d="PATHS[name]" :fill="name === 'play' ? 'currentColor' : 'none'" />
+    <path :d="PATHS[name]" :fill="filled || FILLED.includes(name) ? 'currentColor' : 'none'" />
   </svg>
 </template>

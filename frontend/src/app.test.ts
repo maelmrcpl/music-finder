@@ -1,0 +1,187 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import App from './App.vue'
+import { asCsv, asText } from './exports'
+import example from './example.json'
+import { navigate } from './route'
+import { FakeAudio, FakeEventSource } from './testing'
+import type { Match, Track } from './types'
+import { useLibrary } from './useLibrary'
+import { usePlayer } from './usePlayer'
+
+const source = example.source as Track
+const match = (id: number, over: Partial<Match> = {}) =>
+  ({ ...(example.match as unknown as Match), id, title: `Titre ${id}`, artist: `Artiste ${id}`, ...over }) as Match
+const suggestion = { id: 7, title: 'Teardrop', artist: 'Massive Attack', album: 'Mezzanine', cover: '', duration: 330 }
+
+const respond = (status: number, body: object) => ({ ok: status < 400, status, json: async () => body })
+let wrapper: ReturnType<typeof mount>
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  navigate({ name: 'home' })
+  wrapper = mount(App, { attachTo: document.body, global: { stubs: { transitionGroup: false } } })
+})
+afterEach(() => {
+  usePlayer().setChain(false)
+  usePlayer().close()
+  useLibrary().selection.value = []
+  useLibrary().recents.value = []
+  wrapper.unmount()
+  vi.useRealTimers()
+  vi.stubGlobal("fetch", undefined)
+})
+
+async function type(text: string, reply: object) {
+  const fetcher = vi.fn().mockResolvedValue(reply)
+  vi.stubGlobal('fetch', fetcher)
+  await wrapper.find('.search-input').trigger('focus')
+  ;(wrapper.find('.search-input').element as HTMLInputElement).focus()
+  await wrapper.find('.search-input').setValue(text)
+  vi.advanceTimersByTime(250)
+  await flushPromises()
+  return fetcher
+}
+
+async function openResults(tracks = [match(1), match(2), match(3)]) {
+  navigate({ name: 'results', id: source.id })
+  await flushPromises()
+  const stream = FakeEventSource.last
+  stream.send({ type: 'source', track: source })
+  stream.send({ type: 'results', tracks })
+  stream.send({ type: 'done', cached: false, stats: { candidates: 300, compared: tracks.length }, warnings: [] })
+  await flushPromises()
+  return stream
+}
+const press = (key: string) =>
+  (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+const titles = () => wrapper.findAll('.row .summary strong').map((e) => e.text())
+
+test('chercher, choisir au clavier, lancer la comparaison', async () => {
+  const fetcher = await type('teardrop', respond(200, { tracks: [suggestion, { ...suggestion, id: 8 }] }))
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  expect(wrapper.findAll('[role=option]')).toHaveLength(2)
+  await wrapper.find('.search-input').trigger('keydown', { key: 'ArrowDown' })
+  await wrapper.find('.search-input').trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(location.search).toBe('?titre=8')
+  expect(FakeEventSource.last.url).toContain('track_id=8')
+})
+
+test('aucune suggestion et serveur en erreur sont expliqués', async () => {
+  await type('zzzz', respond(200, { tracks: [] }))
+  expect(wrapper.find('.menu').text()).toContain('Aucun titre trouvé')
+  await type('panne', respond(502, { detail: 'Deezer ne répond pas pour le moment.' }))
+  expect(wrapper.find('.menu').text()).toContain('Deezer ne répond pas')
+})
+
+test('résultats progressifs, triés, avec mise à jour', async () => {
+  const stream = await openResults()
+  expect(titles()).toHaveLength(3)
+  expect(document.title).toContain('Teardrop')
+  expect(wrapper.find('.detail').exists()).toBe(true)
+  const better = match(3)
+  better.criteria = { ...better.criteria, texture: { score: 1, confidence: 1, text: 'Texture sonore quasi identique' } }
+  stream.send({ type: 'update', tracks: [better] })
+  await flushPromises()
+  expect(titles()[0]).toBe('Titre 3')
+})
+
+test('une panne propose de réessayer', async () => {
+  navigate({ name: 'results', id: 5 })
+  await flushPromises()
+  FakeEventSource.last.send({ type: 'failure', message: 'Deezer ne répond pas.' })
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').text()).toContain('Deezer ne répond pas.')
+  await wrapper.find('.message .button').trigger('click')
+  expect(FakeEventSource.all).toHaveLength(2)
+})
+
+test('la connexion perdue est signalée et le flux précédent fermé', async () => {
+  navigate({ name: 'results', id: 5 })
+  await flushPromises()
+  const first = FakeEventSource.last
+  navigate({ name: 'results', id: 6 })
+  await flushPromises()
+  expect(first.closed).toBe(true)
+  FakeEventSource.last.onerror?.()
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').text()).toContain('connexion au serveur')
+})
+
+test('un filtre sans résultat se retire en un clic', async () => {
+  await openResults([match(1, { popularity: 0.95 })])
+  await wrapper.find('.options select').setValue('gems')
+  expect(wrapper.find('.results .message').text()).toContain('Aucun résultat ne passe tes filtres')
+  await wrapper.find('.results .message .button').trigger('click')
+  expect(titles()).toHaveLength(1)
+})
+
+test('sélection : ajout au clavier, mémoire, annulation, export', async () => {
+  await openResults()
+  press('j')
+  press('s')
+  await flushPromises()
+  const { selection } = useLibrary()
+  const first = titles()[0]
+  expect(selection.value.map((t) => t.title)).toEqual([first])
+  expect(JSON.parse(localStorage.getItem('music-finder:selection')!)).toHaveLength(1)
+  press('s')
+  await flushPromises()
+  expect(selection.value).toHaveLength(0)
+  await wrapper.find('.toast button').trigger('click')
+  expect(selection.value).toHaveLength(1)
+  navigate({ name: 'selection' })
+  await flushPromises()
+  expect(wrapper.find('.row.saved').text()).toContain(first)
+})
+
+test('exports : guillemets, virgules et formules neutralisées', () => {
+  const track = { ...match(1), title: 'Un, "deux"', artist: '=HYPERLINK("x")', album: '+', bpm: 120.4 }
+  expect(asText([track])).toBe('=HYPERLINK("x") - Un, "deux"')
+  const [, row] = asCsv([track]).split('\r\n')
+  expect(row).toContain(`"'=HYPERLINK(""x"")","Un, ""deux""",+,`)
+  expect(row).toContain(',120,')
+})
+
+test('lecteur : comparaison au même instant, enchaînement et niveau égalisé', async () => {
+  await openResults([match(1, { loudness: -6 }), match(2, { loudness: -20 })])
+  const { state, setChain } = usePlayer()
+  const audio = FakeAudio.last
+  const order = titles().map((t) => Number(t.split(' ')[1]))
+  press('p')
+  await flushPromises()
+  expect(state.track?.id).toBe(order[0])
+  const loud = audio.volume
+  audio.currentTime = 12
+  audio.dispatchEvent(new Event('timeupdate'))
+  press('c')
+  await flushPromises()
+  expect(state.track?.id).toBe(source.id)
+  audio.dispatchEvent(new Event('loadedmetadata'))
+  expect(audio.currentTime).toBe(12)
+  setChain(true)
+  audio.dispatchEvent(new Event('ended'))
+  await flushPromises()
+  expect(state.track?.id).toBe(order[1])
+  expect(audio.volume).not.toBeCloseTo(loud)
+  audio.dispatchEvent(new Event('ended'))
+  await flushPromises()
+  expect(state.playing).toBe(false)
+})
+
+test('recherches récentes à l’accueil, effaçables', async () => {
+  await openResults()
+  navigate({ name: 'home' })
+  await flushPromises()
+  expect(wrapper.find('.recents').text()).toContain('Teardrop')
+  await wrapper.find('.recents .text-button').trigger('click')
+  expect(wrapper.find('.recents').exists()).toBe(false)
+})
+
+test('données locales abîmées : l’application démarre quand même', async () => {
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":"x","mood":999},"perArtist":77}')
+  await openResults()
+  expect(titles()).toHaveLength(3)
+  expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('25')
+})
