@@ -13,7 +13,7 @@ const title = computed(() =>
 </script>
 
 <template>
-  <span class="score-bar" :title="`Points par critère : ${title}`" aria-hidden="true">
+  <span class="score-bar" :title="`Points par critère : ${title}`" aria-hidden="true">
     <span v-for="s in segments" :key="s.id" :data-criterion="s.id" :style="{ flexBasis: `${s.share}%` }" />
   </span>
 </template>

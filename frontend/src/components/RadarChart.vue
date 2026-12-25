@@ -7,10 +7,10 @@ const props = defineProps<{ source: Mood; match: Mood; sourceName: string; match
 const LABELS: Record<(typeof MOODS)[number], string> = {
   energy: 'Énergie',
   danceability: 'Danse',
-  valence: 'Positivité',
+  valence: 'Joie',
   acousticness: 'Acoustique',
   instrumentalness: 'Instrumental',
-  speechiness: 'Parole',
+  speechiness: 'Parlé',
 }
 const RADIUS = 86
 const CENTRE = { x: 170, y: 128 }
@@ -40,7 +40,7 @@ const axes = computed(() =>
     }
   }),
 )
-const summary = computed(() => axes.value.map((a) => `${a.name} : ${a.match} contre ${a.source}`).join(' ; '))
+const summary = computed(() => axes.value.map((a) => `${a.name} : ${a.match} contre ${a.source}`).join(' ; '))
 </script>
 
 <template>
@@ -64,8 +64,8 @@ const summary = computed(() => axes.value.map((a) => `${a.name} : ${a.match} con
       </g>
     </svg>
     <figcaption>
-      <span class="key match">{{ matchName }}</span>
-      <span class="key source">{{ sourceName }}</span>
+      <span class="key match"><span>{{ matchName }}</span></span>
+      <span class="key source"><span>{{ sourceName }}</span></span>
     </figcaption>
   </figure>
 </template>

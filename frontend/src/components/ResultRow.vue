@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { mainReasons, type Ranked } from '../scoring'
+import { mainReasons, verdict, type Ranked } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Track } from '../types'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
@@ -21,7 +21,7 @@ const saved = computed(() => selectedIds.value.has(track.value.id))
 const percent = (value: number) => Math.round(value * 100)
 const fame = computed(() => {
   const p = track.value.popularity
-  return p >= 0.8 ? 'Très écouté sur Deezer' : p >= 0.5 ? 'Bien connu sur Deezer' : 'Peu connu sur Deezer'
+  return p >= 0.8 ? 'Parmi les plus écoutés sur Deezer' : p >= 0.4 ? 'Bien écouté sur Deezer' : 'Moins écouté sur Deezer'
 })
 </script>
 
@@ -29,7 +29,8 @@ const fame = computed(() => {
   <li class="row" :class="{ open, current: state.track?.id === track.id }" :data-track="track.id">
     <div class="line">
       <PlayButton :track="track" :size="56" />
-      <button
+      <h3>
+        <button
         type="button"
         class="summary"
         :aria-expanded="open"
@@ -37,23 +38,29 @@ const fame = computed(() => {
         @click="$emit('toggle')"
       >
         <span class="names">
-          <strong>{{ track.title }}</strong>
-          <span>{{ track.artist }}</span>
+          <strong :title="track.title">{{ track.title }}</strong>
+          <span :title="track.artist">{{ track.artist }}<span class="visually-hidden">. </span></span>
           <span class="reason">
-            <span v-for="reason in reasons" :key="reason">{{ reason }}</span>
+            <span v-for="reason in reasons" :key="reason">{{ reason }}<span class="visually-hidden">. </span></span>
             <span v-if="!reasons.length">Peu de points communs avec ces réglages</span>
           </span>
         </span>
         <span class="facts">
-          <span v-if="track.bpm">{{ Math.round(track.bpm) }} <abbr title="battements par minute">BPM</abbr></span>
+          <span v-if="track.bpm">{{ Math.floor(track.bpm + 0.5) }} <abbr title="battements par minute">BPM</abbr></span>
           <span v-if="track.camelot" :title="track.key ?? undefined">{{ track.camelot }}</span>
         </span>
         <span class="score">
-          <span class="number">{{ percent(entry.score) }}<span class="visually-hidden"> sur 100</span></span>
-          <ScoreBar :entry="entry" />
+          <span class="number" :class="{ provisional: refining }" :title="refining ? 'Score provisoire, avant l’écoute de l’extrait' : undefined">
+            {{ percent(entry.score) }}<span class="visually-hidden"> sur 100{{ refining ? ', provisoire' : '' }}. </span>
+          </span>
+          <span class="gauge">
+            <ScoreBar :entry="entry" />
+            <span class="verdict">{{ refining ? 'Provisoire' : verdict(entry.score) }}</span>
+          </span>
         </span>
         <Icon name="chevron" class="chevron" />
       </button>
+      </h3>
       <button
         type="button"
         class="icon save"
@@ -68,9 +75,9 @@ const fame = computed(() => {
 
     <div v-if="open" :id="`detail-${track.id}`" class="detail">
       <div v-if="track.waveform && source.waveform" class="duel">
-        <p class="key source">{{ source.title }}</p>
+        <p class="key source"><span>{{ source.title }}</span></p>
         <WaveCompare :source="source" :match="track" />
-        <p class="key match">{{ track.title }}</p>
+        <p class="key match"><span>{{ track.title }}</span></p>
       </div>
       <dl class="criteria">
         <div v-for="c in CRITERIA" :key="c" :data-criterion="c">
@@ -92,7 +99,7 @@ const fame = computed(() => {
         :source-name="source.title"
         :match-name="track.title"
       />
-      <p v-else class="hint">Ambiance non mesurée pour ce titre : la comparaison n’est pas disponible.</p>
+      <p v-else class="hint">Ambiance non mesurée pour ce titre : la comparaison n’est pas disponible.</p>
       <div class="actions">
         <button type="button" class="button" @click="$emit('explore', track.id)">
           <Icon name="search" :size="18" />Partir de ce titre

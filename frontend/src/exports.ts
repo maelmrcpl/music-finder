@@ -14,7 +14,7 @@ function cell(value: string | number | null): string {
 export function asCsv(tracks: Saved[]): string {
   const head = ['Artist', 'Title', 'Album', 'ISRC', 'BPM', 'Key', 'Camelot', 'Link']
   const rows = tracks.map((t) =>
-    [t.artist, t.title, t.album, t.isrc, t.bpm && Math.round(t.bpm), t.key, t.camelot, t.link].map(cell).join(','),
+    [t.artist, t.title, t.album, t.isrc, t.bpm && Math.floor(t.bpm + 0.5), t.key, t.camelot, t.link].map(cell).join(','),
   )
   return [head.join(','), ...rows].join('\r\n')
 }

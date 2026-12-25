@@ -10,8 +10,9 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .audio.pool import AudioPool
@@ -147,7 +148,7 @@ async def preview(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_I
     except TrackNotFound as exc:
         raise HTTPException(404, str(exc)) from None
     if not url:
-        raise HTTPException(404, "Pas d'extrait disponible pour ce titre.")
+        raise HTTPException(404, "Pas d’extrait disponible pour ce titre.")
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
 
 
@@ -165,5 +166,17 @@ async def unknown(path: str) -> None:
     raise HTTPException(404, "Adresse inconnue.")
 
 
+class Frontend(StaticFiles):
+    """Fichiers de l'interface. Une adresse inconnue affiche la page « introuvable » de l'application."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or path.startswith("assets/"):
+                raise
+            return FileResponse(FRONTEND_DIST / "index.html", status_code=404)
+
+
 if FRONTEND_DIST.exists():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+    app.mount("/", Frontend(directory=FRONTEND_DIST, html=True), name="frontend")

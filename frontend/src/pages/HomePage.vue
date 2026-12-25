@@ -3,7 +3,7 @@ import SearchBox from '../components/SearchBox.vue'
 import PlayButton from '../components/PlayButton.vue'
 import WaveCompare from '../components/WaveCompare.vue'
 import example from '../example.json'
-import { DEFAULT_WEIGHTS, total } from '../scoring'
+import { DEFAULT_WEIGHTS, total, verdict } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Match, type Track } from '../types'
 import { useLibrary } from '../useLibrary'
 
@@ -11,17 +11,17 @@ defineEmits<{ select: [id: number] }>()
 const { recents, clearRecents } = useLibrary()
 const source = example.source as Track
 const match = example.match as unknown as Match
-const score = Math.round(total(match.criteria, DEFAULT_WEIGHTS) * 100)
+const score = total(match.criteria, DEFAULT_WEIGHTS)
 const percent = (value: number) => Math.round(value * 100)
 </script>
 
 <template>
   <div class="home">
     <section class="pitch">
-      <h1 tabindex="-1">Trouve des morceaux qui sonnent vraiment pareil</h1>
+      <h1 tabindex="-1">Trouve les morceaux les plus proches de celui que tu aimes</h1>
       <p>
-        Donne un titre que tu aimes. Music Finder écoute les extraits, compare tempo, tonalité, ambiance, texture et
-        affinités, puis t’explique chaque rapprochement.
+        Donne un titre. Music Finder écoute les extraits, compare tempo, tonalité, ambiance, texture et affinités, puis
+        t’explique chaque rapprochement.
       </p>
       <SearchBox large @select="$emit('select', $event.id)" />
       <div v-if="recents.length" class="recents">
@@ -47,23 +47,23 @@ const percent = (value: number) => Math.round(value * 100)
     <section class="example" aria-labelledby="example-title">
       <div class="bar">
         <h2 id="example-title">Un exemple réel</h2>
-        <button type="button" class="button" @click="$emit('select', source.id)">Voir toute la comparaison</button>
+        <button type="button" class="button" @click="$emit('select', source.id)">Voir les morceaux proches de {{ source.title }}</button>
       </div>
       <div class="pair">
         <PlayButton :track="source" :size="72" />
         <div class="names">
           <strong>{{ source.title }}</strong>
           <span>{{ source.artist }}</span>
-          <span>{{ Math.round(source.bpm ?? 0) }} BPM, {{ source.camelot }}</span>
+          <span>{{ Math.floor((source.bpm ?? 0) + 0.5) }} BPM</span>
         </div>
         <WaveCompare :source="source" :match="match" />
         <PlayButton :track="match" :size="72" />
         <div class="names">
           <strong>{{ match.title }}</strong>
           <span>{{ match.artist }}</span>
-          <span>{{ Math.round(match.bpm ?? 0) }} BPM, {{ match.camelot }}</span>
+          <span>{{ Math.floor((match.bpm ?? 0) + 0.5) }} BPM</span>
         </div>
-        <p class="total"><strong>{{ score }}</strong> sur 100</p>
+        <p class="total"><strong>{{ percent(score) }}</strong>{{ verdict(score) }}</p>
       </div>
       <ul class="why">
         <li v-for="c in CRITERIA" :key="c" :data-criterion="c">

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'vitest'
-import { contributions, DEFAULT_WEIGHTS, mainReasons, mixableTempo, rank, total, type RankOptions } from './scoring'
+import { contributions, DEFAULT_WEIGHTS, mainReasons, mixableTempo, PRESETS, rank, shares, total, verdict, type RankOptions } from './scoring'
 import type { Match } from './types'
 
 const cases = JSON.parse(
@@ -56,4 +56,13 @@ test('tempo calable, half-time et double-time compris', () => {
 })
 test('tonalité compatible', () => {
   assert.deepEqual(ids({ nearKey: true }), [2])
+})
+test('parts affichées : entières et de somme 100', () => {
+  for (const { weights } of PRESETS) {
+    assert.equal(Object.values(shares(weights)).reduce((a, b) => a + b, 0), 100)
+  }
+  assert.equal(shares({ tempo: 0, harmony: 0, mood: 0, texture: 0, culture: 0 }).tempo, 0)
+})
+test('le score en un mot', () => {
+  assert.deepEqual([0.8, 0.65, 0.5, 0.1].map(verdict), ['Très proche', 'Proche', 'Assez proche', 'Éloigné'])
 })

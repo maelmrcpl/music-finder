@@ -48,7 +48,7 @@ async function copy() {
             <span>{{ track.artist }}</span>
           </span>
           <span class="facts">
-            <span v-if="track.bpm">{{ Math.round(track.bpm) }} BPM</span>
+            <span v-if="track.bpm">{{ Math.floor(track.bpm + 0.5) }} BPM</span>
             <span v-if="track.camelot" :title="track.key ?? undefined">{{ track.camelot }}</span>
           </span>
           <button
@@ -84,7 +84,7 @@ async function copy() {
     </template>
     <div v-else class="message">
       <p>
-        Garde ici les titres qui te plaisent : le marque-page <Icon name="bookmark" :size="18" /> est au bout de chaque
+        Garde ici les titres qui te plaisent : le marque-page <Icon name="bookmark" :size="18" /> est au bout de chaque
         résultat. Tu pourras ensuite copier la liste ou l’exporter pour en faire une playlist.
       </p>
       <button type="button" class="button" @click="$emit('home')">

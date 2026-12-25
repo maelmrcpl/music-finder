@@ -32,16 +32,16 @@ from .sources.reccobeats import ReccoBeats
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 5
+RESULTS_VERSION = 6
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
 PLAYLISTS = 19
 RELATED_ARTISTS = 10
-NICHE_RANK = 500_000  # sur 1 000 000 : environ un tiers des candidats sont en dessous
+NICHE_RANK = 400_000  # sur 1 000 000 : environ un candidat sur cinq est en dessous
 SOURCE_NAMES = {
     "deezer": "Deezer", "reccobeats": "ReccoBeats", "listenbrainz": "ListenBrainz",
     "musicbrainz": "MusicBrainz", "lastfm": "Last.fm", "itunes": "iTunes", "youtube": "YouTube",
-    "audio": "Le serveur d'extraits",
+    "audio": "Le serveur d’extraits",
 }
 
 Event = dict[str, Any]
@@ -124,7 +124,7 @@ class Finder:
         yield _progress("source", "Analyse du titre de départ")
         track = await self.deezer.track(track_id, fresh_preview=True, direct=True)
         if track is None:
-            raise TrackNotFound("Ce titre n'existe pas sur Deezer.")
+            raise TrackNotFound("Ce titre n’existe pas sur Deezer.")
         source = Candidate(track["artist"], track["title"], isrc=track["isrc"], deezer=track)
 
         recco, audio, mbids = await asyncio.gather(
@@ -189,7 +189,7 @@ class Finder:
                 task.cancel()
 
         if analysed < len(shortlist) / 2:
-            warnings.append("Peu d'extraits audio disponibles : la texture sonore est moins fiable.")
+            warnings.append("Peu d’extraits audio disponibles : la texture sonore est moins fiable.")
         stats = {
             "candidates": len(candidates), "compared": len(shortlist), "analysed": analysed,
             "seconds": round(time.monotonic() - started, 1),
@@ -503,7 +503,7 @@ class Finder:
             return await work
         except SourceError as exc:
             log.warning("%s", exc)
-            warnings.append(f"{SOURCE_NAMES.get(exc.source, exc.source)} n'a pas répondu ({exc.message}).")
+            warnings.append(f"{SOURCE_NAMES.get(exc.source, exc.source)} n’a pas répondu ({exc.message}).")
             return default if exc.partial is None else exc.partial
 
     def _present(self, c: Candidate) -> dict[str, Any]:

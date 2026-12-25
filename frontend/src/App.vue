@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, w
 import Icon from './components/Icon.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import SearchBox from './components/SearchBox.vue'
+import example from './example.json'
 import AboutPage from './pages/AboutPage.vue'
 import HomePage from './pages/HomePage.vue'
 import ResultsPage from './pages/ResultsPage.vue'
@@ -15,7 +16,7 @@ import { useToast } from './useToast'
 
 const { selection } = useLibrary()
 const { toast, dismiss } = useToast()
-const { close: closePlayer, setQueue } = usePlayer()
+const { state: playing, setQueue } = usePlayer()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
@@ -30,17 +31,17 @@ const go = (event: MouseEvent, to: Route) => {
   navigate(to)
 }
 const key = computed(() => (route.value.name === 'results' ? `results-${route.value.id}` : route.value.name))
-const TITLES = { home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder' }
+const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder' }
 
 watch(
   key,
   async (_, before) => {
     crashed.value = false
-    source.value = null
+    // À l'accueil, la comparaison porte sur l'exemple affiché.
+    source.value = route.value.name === 'home' ? (example.source as Track) : null
     document.title = TITLES[route.value.name]
     setQueue(() => (route.value.name === 'selection' ? (selection.value as Playable[]) : (results.value?.queue() ?? [])))
     if (before === undefined) return
-    closePlayer()
     await nextTick()
     // Annonce la nouvelle page aux lecteurs d'écran.
     main.value?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
@@ -71,6 +72,8 @@ function shortcuts(event: KeyboardEvent) {
   event.preventDefault()
   action()
 }
+// Le lecteur recouvre le bas de la page : la colonne de réglages en tient compte.
+watch(() => !!playing.track, (open) => document.documentElement.classList.toggle('listening', open), { immediate: true })
 const setOffline = () => (offline.value = !navigator.onLine)
 
 onErrorCaptured((error) => {
@@ -114,12 +117,12 @@ const reload = () => location.reload()
         :aria-current="route.name === 'about' ? 'page' : undefined"
         @click="go($event, { name: 'about' })"
       >
-        <span class="mark">?</span><span class="label">Comment ça marche</span>
+        <span class="label">Comment ça marche</span><span class="mark" aria-hidden="true">?</span>
       </a>
     </nav>
   </header>
   <p v-if="offline" class="notice wide" role="status">
-    Tu es hors ligne : seules les recherches déjà faites restent disponibles, sans les extraits.
+    Tu es hors ligne : seules les recherches déjà faites restent disponibles, sans les extraits.
   </p>
 
   <main id="contenu" ref="main" tabindex="-1">
@@ -132,6 +135,13 @@ const reload = () => location.reload()
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
     <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" />
     <AboutPage v-else-if="route.name === 'about'" />
+    <section v-else-if="route.name === 'missing'" class="page">
+      <h1 tabindex="-1">Page introuvable</h1>
+      <p class="intro">Cette adresse ne mène à aucun titre ni à aucune page. Le lien est peut-être incomplet.</p>
+      <button type="button" class="button" @click="navigate({ name: 'home' })">
+        <Icon name="search" :size="18" />Chercher un titre
+      </button>
+    </section>
     <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" @home="navigate({ name: 'home' })" />
   </main>
 

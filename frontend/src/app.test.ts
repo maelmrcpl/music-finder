@@ -43,13 +43,17 @@ async function type(text: string, reply: object) {
   return fetcher
 }
 
-async function openResults(tracks = [match(1), match(2), match(3)]) {
+async function openResults(tracks = [match(1), match(2), match(3)], finished = true) {
+  navigate({ name: 'home' })
+  await flushPromises()
   navigate({ name: 'results', id: source.id })
   await flushPromises()
   const stream = FakeEventSource.last
   stream.send({ type: 'source', track: source })
   stream.send({ type: 'results', tracks })
-  stream.send({ type: 'done', cached: false, stats: { candidates: 300, compared: tracks.length }, warnings: [] })
+  if (finished) {
+    stream.send({ type: 'done', cached: false, stats: { candidates: 300, compared: tracks.length }, warnings: [] })
+  }
   await flushPromises()
   return stream
 }
@@ -75,16 +79,20 @@ test('aucune suggestion et serveur en erreur sont expliqués', async () => {
   expect(wrapper.find('.menu').text()).toContain('Deezer ne répond pas')
 })
 
-test('résultats progressifs, triés, avec mise à jour', async () => {
-  const stream = await openResults()
+test('résultats provisoires pendant l’écoute, puis un seul reclassement', async () => {
+  const stream = await openResults([match(1), match(2), match(3)], false)
   expect(titles()).toHaveLength(3)
-  expect(document.title).toContain('Teardrop')
-  expect(wrapper.find('.detail').exists()).toBe(true)
+  expect(document.title).toContain(source.title)
   const better = match(3)
   better.criteria = { ...better.criteria, texture: { score: 1, confidence: 1, text: 'Texture sonore quasi identique' } }
   stream.send({ type: 'update', tracks: [better] })
   await flushPromises()
+  expect(titles()[0]).toBe('Titre 1') // classement stable pendant l'écoute
+  expect(wrapper.find('.verdict').text()).toBe('Provisoire')
+  stream.send({ type: 'done', cached: false, stats: { candidates: 300, compared: 3 }, warnings: [] })
+  await flushPromises()
   expect(titles()[0]).toBe('Titre 3')
+  expect(wrapper.find('.verdict').text()).not.toBe('Provisoire')
 })
 
 test('une panne propose de réessayer', async () => {
@@ -93,12 +101,12 @@ test('une panne propose de réessayer', async () => {
   FakeEventSource.last.send({ type: 'failure', retry: true, message: 'Deezer ne répond pas.' })
   await flushPromises()
   expect(wrapper.find('[role=alert]').text()).toContain('Deezer ne répond pas.')
-  await wrapper.find('.message .button').trigger('click')
+  await wrapper.find('.actions .button').trigger('click')
   expect(FakeEventSource.all).toHaveLength(2)
   FakeEventSource.last.send({ type: 'failure', retry: false, message: 'Ce titre n’existe pas.' })
   await flushPromises()
-  expect(wrapper.findAll('.message .button').map((b) => b.text())).toEqual(['Chercher un autre titre'])
-  await wrapper.find('.message .button').trigger('click')
+  expect(wrapper.findAll('.actions .button').map((b) => b.text())).toEqual(['Chercher un autre titre'])
+  await wrapper.find('.actions .button').trigger('click')
   await flushPromises()
   expect(wrapper.find('.home').exists()).toBe(true)
 })
@@ -180,9 +188,43 @@ test('recherches récentes à l’accueil, effaçables', async () => {
   await openResults()
   navigate({ name: 'home' })
   await flushPromises()
-  expect(wrapper.find('.recents').text()).toContain('Teardrop')
+  expect(wrapper.find('.recents').text()).toContain(source.title)
   await wrapper.find('.recents .text-button').trigger('click')
   expect(wrapper.find('.recents').exists()).toBe(false)
+})
+
+test('le premier résultat s’ouvre seul, sauf si l’on a commencé à écouter', async () => {
+  await openResults()
+  expect(wrapper.findAll('.detail')).toHaveLength(1)
+  const stream = await openResults([match(1), match(2)], false)
+  await wrapper.find('.row .cover-play').trigger('click')
+  stream.send({ type: 'done', cached: false, stats: { candidates: 9, compared: 2 }, warnings: [] })
+  await flushPromises()
+  expect(wrapper.find('.detail').exists()).toBe(false)
+})
+
+test('filtres actifs signalés et retirables même avec des résultats', async () => {
+  await openResults([match(1, { popularity: 0.1 }), match(2, { popularity: 0.9 })])
+  await wrapper.find('.options select').setValue('gems')
+  expect(wrapper.find('.filtered').text()).toContain('1 titre passe tes filtres')
+  expect(wrapper.find('.tuning .count').text()).toBe('1 filtre')
+  await wrapper.find('.filtered button').trigger('click')
+  expect(titles()).toHaveLength(2)
+})
+
+test('tous les critères à zéro : un message remplace la liste', async () => {
+  await openResults()
+  for (const c of ['tempo', 'harmony', 'mood', 'texture', 'culture']) await wrapper.find(`#weight-${c}`).setValue('0')
+  expect(wrapper.find('.results .message').text()).toContain('Tous les critères sont à zéro')
+  await wrapper.find('.results .message .button').trigger('click')
+  expect(titles()).toHaveLength(3)
+})
+
+test('adresse inconnue : page dédiée', async () => {
+  history.pushState({}, '', '/?titre=abc')
+  window.dispatchEvent(new PopStateEvent('popstate'))
+  await flushPromises()
+  expect(wrapper.find('h1').text()).toBe('Page introuvable')
 })
 
 test('données locales abîmées : l’application démarre quand même', async () => {

@@ -5,7 +5,7 @@ import { usePlayer } from '../usePlayer'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ source: Playable | null }>()
-const { state, play, toggle, seek, step, close, setVolume, setChain } = usePlayer()
+const { state, play, resume, seek, step, close, setVolume, setChain } = usePlayer()
 
 const rival = ref<Playable | null>(null)
 const onSource = computed(() => !!props.source && state.track?.id === props.source.id)
@@ -44,7 +44,7 @@ function mute() {
         type="button"
         class="round"
         :aria-label="state.playing ? 'Mettre en pause' : 'Reprendre la lecture'"
-        @click="toggle(state.track as Playable)"
+        @click="resume"
       >
         <span v-if="state.loading" class="spinner" />
         <Icon v-else :name="state.playing ? 'pause' : 'play'" :size="22" />
@@ -89,7 +89,8 @@ function mute() {
     <div class="tools">
       <button v-if="other" type="button" class="button compare" :title="`Écouter ${other.title} au même endroit`" @click="compare">
         <Icon name="swap" :size="18" />
-        <span>{{ onSource ? 'Revenir au résultat' : 'Comparer à la source' }}</span>
+        <span class="long">{{ onSource ? `Revenir à ${other.title}` : 'Comparer au titre de départ' }}</span>
+        <span class="short">{{ onSource ? 'Revenir' : 'Comparer' }}</span>
       </button>
       <button
         type="button"

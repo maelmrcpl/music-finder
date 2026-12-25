@@ -31,10 +31,19 @@ MOOD_SCALE = {
 MOOD_LABELS = {
     "energy": ("plus énergique", "plus calme"),
     "danceability": ("plus dansant", "moins dansant"),
-    "valence": ("plus joyeux", "plus sombre"),
+    "valence": ("plus joyeux", "plus mélancolique"),
     "acousticness": ("plus acoustique", "moins acoustique"),
     "instrumentalness": ("plus instrumental", "plus chanté"),
     "speechiness": ("plus parlé", "moins parlé"),
+}
+
+
+HARMONY_LABELS = {
+    "relative": "Tonalité compatible",
+    "voisine": "Tonalité compatible",
+    "parallèle": "Tonalité assez proche",
+    "proche": "Tonalité assez proche",
+    "éloignée": "Tonalité éloignée",
 }
 
 
@@ -81,6 +90,11 @@ def build_profile(recco: dict[str, Any] | None, audio: dict[str, Any] | None) ->
     return profile
 
 
+def shown_bpm(tempo: float) -> int:
+    """BPM entier, arrondi partout de la même façon."""
+    return math.floor(tempo + 0.5)
+
+
 def tempo_similarity(a: float, b: float) -> tuple[float, str]:
     """Gaussienne sur l'écart en octaves, en reconnaissant le half-time et le double-time."""
     gap = math.log2(b / a)
@@ -100,12 +114,12 @@ def _tempo(source: Profile, other: Profile) -> dict[str, Any]:
     if source.tempo is None or other.tempo is None:
         return _missing("Tempo inconnu")
     score, kind = tempo_similarity(source.tempo, other.tempo)
-    bpm = f"{source.tempo:.0f} et {other.tempo:.0f} BPM"
+    bpm = f"{shown_bpm(source.tempo):.0f} et {shown_bpm(other.tempo):.0f} BPM"
     if score < 0.35:
         ratio = other.tempo / source.tempo
         text = f"Tempo {'plus rapide' if ratio > 1 else 'plus lent'} ({bpm})"
     elif kind != "direct":
-        text = f"Tempo équivalent en {'double-time' if kind == 'double' else 'half-time'} ({bpm})"
+        text = f"Tempo deux fois plus {'rapide' if kind == 'double' else 'lent'}, donc compatible ({bpm})"
     else:
         text = f"{'Même tempo' if score > 0.93 else 'Tempo proche'} ({bpm})"
     return _result(score, min(source.tempo_confidence, other.tempo_confidence), text)
@@ -119,7 +133,7 @@ def _harmony(source: Profile, other: Profile) -> dict[str, Any]:
     if relation == "identique":
         text = f"Même tonalité ({camelot.name(*other.key)}, {code_b})"
     else:
-        text = f"Tonalité {relation} ({code_a} et {code_b})"
+        text = f"{HARMONY_LABELS[relation]} ({code_a} et {code_b})"
     return _result(score, source.key_confidence * other.key_confidence, text)
 
 
@@ -132,10 +146,9 @@ def _mood(source: Profile, other: Profile) -> dict[str, Any]:
     differences = " et ".join(MOOD_LABELS[f][0 if gaps[f] > 0 else 1] for f in marked)
     if score > 0.8:
         text = "Énergie et humeur presque identiques"
-    elif score > 0.5:
-        text = f"Ambiance proche, {differences}" if differences else "Ambiance proche"
     else:
-        text = f"Ambiance différente : {differences}" if differences else "Ambiance différente"
+        label = "Ambiance proche" if score > 0.6 else "Ambiance un peu différente" if score > 0.35 else "Ambiance différente"
+        text = f"{label}\u00a0: {differences}" if differences else label
     return _result(score, min(source.mood_confidence, other.mood_confidence), text)
 
 
@@ -158,6 +171,9 @@ def _culture(source: Profile, other: Profile, tags: TagSpace) -> dict[str, Any]:
     if source.tags and other.tags:
         cosine, shared = tags.similarity(source.tags, other.tags)
         tag_score = min(1.0, cosine / 0.85) ** 0.8
+        # On ne cite que des tags mis en avant pour le titre de départ : les autres étonnent.
+        main = sorted(source.tags, key=lambda t: -source.tags[t])[:8]
+        shared = [t for t in shared if t in main]
         score, confidence = 1 - (1 - 0.75 * tag_score) * (1 - 0.6 * together), 1.0
     elif together > 0:
         shared, score, confidence = [], together, 0.6
@@ -165,12 +181,12 @@ def _culture(source: Profile, other: Profile, tags: TagSpace) -> dict[str, Any]:
         return _missing("Pas de données communautaires")
     parts = []
     if shared:
-        parts.append("Tags communs : " + ", ".join(shared[:3]))
+        parts.append("Tags communs\u00a0: " + ", ".join(shared[:3]))
     if other.listening >= 0.5:
         parts.append("souvent écoutés ensemble")
     elif other.playlists >= 0.4:
         parts.append("réunis dans les mêmes playlists")
-    text = " ; ".join(parts) or "Peu de liens dans les écoutes"
+    text = "\u00a0; ".join(parts) or "Peu de liens dans les écoutes"
     return _result(score, confidence, text[0].upper() + text[1:]) | {"tags": shared[:6]}
 
 

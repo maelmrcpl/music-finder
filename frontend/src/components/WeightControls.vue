@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PRESETS } from '../scoring'
+import { PRESETS, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
 
 const settings = defineModel<Settings>({ required: true })
 defineProps<{ sourceArtist: string }>()
 
-const sum = computed(() => CRITERIA.reduce((total, c) => total + settings.value.weights[c], 0))
-const share = (c: keyof Weights) => (sum.value ? Math.round((settings.value.weights[c] / sum.value) * 100) : 0)
+const share = computed(() => shares(settings.value.weights))
 const preset = computed(
   () => PRESETS.find((p) => CRITERIA.every((c) => p.weights[c] === settings.value.weights[c]))?.id,
 )
@@ -29,9 +28,10 @@ const apply = (weights: Weights) => Object.assign(settings.value.weights, weight
       </button>
     </div>
 
+    <p class="hint caption">Part de chaque critère dans le score</p>
     <div v-for="c in CRITERIA" :key="c" class="weight" :data-criterion="c">
       <label :for="`weight-${c}`"><span class="swatch" />{{ CRITERION_INFO[c].label }}</label>
-      <output :for="`weight-${c}`">{{ share(c) }} %</output>
+      <output :for="`weight-${c}`">{{ share[c] }} %</output>
       <input
         :id="`weight-${c}`"
         v-model.number="settings.weights[c]"
@@ -40,21 +40,20 @@ const apply = (weights: Weights) => Object.assign(settings.value.weights, weight
         max="100"
         step="5"
         :aria-describedby="`hint-${c}`"
-        :aria-valuetext="`${share(c)} % du score`"
+        :aria-valuetext="`${share[c]} % du score`"
         :style="{ '--fill': `${settings.weights[c]}%` }"
       />
       <p :id="`hint-${c}`" class="hint">{{ CRITERION_INFO[c].hint }}</p>
     </div>
-    <p v-if="!sum" class="notice" role="status">Tous les critères sont à zéro : monte au moins un curseur.</p>
 
     <fieldset class="options">
-      <legend>Filtrer</legend>
+      <legend><h3>Filtrer</h3></legend>
       <label class="field">
         Popularité
         <select v-model="settings.popularity">
           <option value="all">Tous les titres</option>
           <option value="no-hits">Sans les tubes</option>
-          <option value="gems">Peu connus</option>
+          <option value="gems">Les moins écoutés</option>
         </select>
       </label>
       <label class="field">
@@ -66,7 +65,7 @@ const apply = (weights: Weights) => Object.assign(settings.value.weights, weight
           <option :value="0">Sans limite</option>
         </select>
       </label>
-      <label class="check"><input v-model="settings.nearTempo" type="checkbox" />Tempo calable à ±6 %</label>
+      <label class="check"><input v-model="settings.nearTempo" type="checkbox" />Tempo assez proche pour mixer</label>
       <label class="check"><input v-model="settings.nearKey" type="checkbox" />Tonalité compatible</label>
       <label class="check"><input v-model="settings.hideSource" type="checkbox" />Masquer {{ sourceArtist }}</label>
     </fieldset>

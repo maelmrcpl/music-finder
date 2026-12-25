@@ -75,9 +75,9 @@ export interface Stats {
 }
 
 export const CRITERION_INFO: Record<Criterion, { label: string; hint: string }> = {
-  tempo: { label: 'Tempo', hint: 'BPM, half-time et double-time compris' },
-  harmony: { label: 'Tonalité', hint: 'Compatibilité sur la roue de Camelot' },
-  mood: { label: 'Ambiance', hint: 'Énergie, humeur, danse, voix' },
-  texture: { label: 'Texture sonore', hint: 'Timbre et production, à l’écoute' },
-  culture: { label: 'Affinités', hint: 'Tags, écoutes et playlists communes' },
+  tempo: { label: 'Tempo', hint: 'La vitesse du morceau' },
+  harmony: { label: 'Tonalité', hint: 'Des notes qui vont bien ensemble' },
+  mood: { label: 'Ambiance', hint: 'Énergie, humeur, envie de danser' },
+  texture: { label: 'Texture', hint: 'Le grain du son : instruments, voix, production'.replace(' :', '\u00a0:') },
+  culture: { label: 'Affinités', hint: 'Écoutes, playlists et tags en commun' },
 }

@@ -4,7 +4,8 @@ import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
 import ResultRow from '../components/ResultRow.vue'
 import WeightControls from '../components/WeightControls.vue'
-import type { Track } from '../types'
+import { CRITERIA, type Track } from '../types'
+import { DEFAULT_WEIGHTS } from '../scoring'
 import { useFinder } from '../useFinder'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
@@ -13,7 +14,7 @@ const PAGE = 20
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: [] }>()
 
-const { settings, source, ranked, filtering, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const openRow = ref<number | null>(null)
@@ -21,20 +22,44 @@ const touched = ref(false)
 const shown = ref(PAGE)
 const controlsOpen = ref(window.matchMedia('(min-width: 960px)').matches)
 const list = ref<HTMLElement>()
+const settling = ref(false) // reclassement final : direct, car une ligne dépliée passerait devant les autres
 
 const visible = computed(() => ranked.value.slice(0, shown.value))
 const busy = computed(() => status.value === 'loading' || status.value === 'refining')
 const progressRatio = computed(() => (progress.value.total ? progress.value.done / progress.value.total : 0))
 const savedSource = computed(() => !!source.value && selectedIds.value.has(source.value.id))
+const silent = computed(() => CRITERIA.every((c) => settings.weights[c] === 0))
+const passing = computed(() => {
+  const n = ranked.value.length
+  return n > 1 ? `${n} titres passent tes filtres` : `${n} titre passe tes filtres`
+})
 
 watch(source, (track, before) => {
   if (!track) return
   emit('source', track)
   if (track.id !== before?.id) remember(track)
 })
-// Le premier résultat s'ouvre seul une fois la recherche finie : il montre ce que contient le détail.
-watch(status, (value) => {
-  if (value === 'done' && !touched.value) openRow.value = ranked.value[0]?.track.id ?? null
+
+const row = (id: number | null) => (id ? list.value?.querySelector<HTMLElement>(`[data-track="${id}"]`) : null)
+const focusedId = () => Number(document.activeElement?.closest<HTMLElement>('[data-track]')?.dataset.track) || null
+const focused = () => ranked.value.find((r) => r.track.id === focusedId())?.track
+
+/* À la fin de l'écoute, la liste se reclasse une fois. La ligne que l'on suit reste sous les yeux ;
+   si l'on n'a encore touché à rien, le premier résultat s'ouvre pour montrer ce que contient le détail. */
+watch(status, async (value) => {
+  if (value !== 'done') return
+  const playing = ranked.value.find((r) => r.track.id === player.state.track?.id)?.track
+  if (playing) player.complete(playing)
+  settling.value = true
+  const followed = focusedId() ?? player.state.track?.id ?? openRow.value
+  const before = row(followed)?.offsetTop
+  const pristine = !touched.value && !followed && window.scrollY < 40
+  if (pristine) openRow.value = ranked.value[0]?.track.id ?? null
+  await nextTick()
+  const after = row(followed)?.offsetTop
+  if (before !== undefined && after !== undefined && window.scrollY > 0) window.scrollBy(0, after - before)
+  await nextTick()
+  settling.value = false
 })
 load(props.id)
 
@@ -46,26 +71,23 @@ function toggleRow(id: number) {
 const leaveNow = (_: Element, done: () => void) => done()
 
 /* Commandes au clavier, appelées par App */
-const buttons = () => [...(list.value?.querySelectorAll<HTMLButtonElement>('.summary') ?? [])]
-const focusedId = () => Number(document.activeElement?.closest<HTMLElement>('[data-track]')?.dataset.track) || null
-const focused = () => ranked.value.find((r) => r.track.id === focusedId())?.track
-
 async function move(step: 1 | -1) {
+  touched.value = true
   const id = focusedId()
   const index = visible.value.findIndex((r) => r.track.id === id)
-  const target = index < 0 ? 0 : index + step
+  const target = Math.max(0, index < 0 ? 0 : index + step)
   if (target >= shown.value && ranked.value.length > shown.value) {
     shown.value += PAGE
     await nextTick()
   }
-  const button = buttons()[Math.max(0, target)]
+  const button = row(ranked.value[target]?.track.id ?? null)?.querySelector<HTMLElement>('.summary')
   button?.focus()
   button?.scrollIntoView({ block: 'nearest' })
 }
 function listen() {
   const track = focused() ?? (player.state.track ? null : ranked.value[0]?.track)
   if (track) player.toggle(track)
-  else if (player.state.track) player.toggle({ ...player.state.track } as Track)
+  else player.resume()
 }
 function save() {
   const track = focused()
@@ -76,7 +98,22 @@ defineExpose({ move, listen, save, queue })
 </script>
 
 <template>
-  <div class="layout">
+  <section v-if="failure" class="page">
+    <h1 tabindex="-1">Recherche interrompue</h1>
+    <div role="alert">
+      <p class="intro">{{ failure.message }}</p>
+    </div>
+    <div class="actions">
+      <button v-if="failure.retry" type="button" class="button" @click="load(id)">
+        <Icon name="refresh" :size="18" />Réessayer
+      </button>
+      <button type="button" class="button" @click="emit('home')">
+        <Icon name="search" :size="18" />Chercher un autre titre
+      </button>
+    </div>
+  </section>
+
+  <div v-else class="layout">
     <aside>
       <section class="origin" aria-label="Titre de départ">
         <template v-if="source">
@@ -85,7 +122,7 @@ defineExpose({ move, listen, save, queue })
             <h1 tabindex="-1">{{ source.title }}</h1>
             <p>{{ source.artist }}</p>
             <p class="facts">
-              <span v-if="source.bpm">{{ Math.round(source.bpm) }} BPM</span>
+              <span v-if="source.bpm">{{ Math.floor(source.bpm + 0.5) }} BPM</span>
               <span v-if="source.key">{{ source.key }} ({{ source.camelot }})</span>
             </p>
           </div>
@@ -99,7 +136,7 @@ defineExpose({ move, listen, save, queue })
             </a>
           </div>
         </template>
-        <template v-else-if="status !== 'failed'">
+        <template v-else>
           <span class="skeleton" style="width: 88px; height: 88px" />
           <div>
             <h1 tabindex="-1" class="visually-hidden">Recherche en cours</h1>
@@ -107,17 +144,17 @@ defineExpose({ move, listen, save, queue })
             <span class="skeleton" style="width: 55%; height: 16px" />
           </div>
         </template>
-        <h1 v-else tabindex="-1" class="visually-hidden">Recherche interrompue</h1>
       </section>
 
       <details
-        v-if="status !== 'failed'"
         class="tuning"
         :open="controlsOpen"
         @toggle="controlsOpen = ($event.target as HTMLDetailsElement).open"
       >
         <summary>
-          <Icon name="sliders" :size="18" />Ce qui compte pour toi
+          <Icon name="sliders" :size="18" />
+          <h2>Ce qui compte pour toi</h2>
+          <span v-if="filters" class="count">{{ filters }} filtre{{ filters > 1 ? 's' : '' }}</span>
           <Icon name="chevron" class="chevron" :size="18" />
         </summary>
         <WeightControls :model-value="settings" :source-artist="source?.artist ?? 'l’artiste de départ'" />
@@ -130,30 +167,24 @@ defineExpose({ move, listen, save, queue })
         <p v-if="busy" class="progress" role="status">
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
-        <p v-else-if="stats?.compared" class="progress">
-          <template v-if="filtering">{{ ranked.length }} affichables sur {{ stats.compared }}</template>
-          <template v-else>{{ stats.compared }} titres comparés en détail sur {{ stats.candidates }} candidats</template>
-          <button type="button" class="icon" aria-label="Relancer la recherche" title="Relancer la recherche" @click="load(id, true)">
-            <Icon name="refresh" :size="18" />
-          </button>
+        <p v-else-if="stats?.compared && !filters" class="progress">
+          {{ stats.compared }} titres écoutés parmi {{ stats.candidates }} candidats
         </p>
         <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />
         </span>
       </div>
+      <p v-if="filters && ranked.length" class="filtered">
+        {{ passing }}, sur {{ stats?.compared ?? 'ceux trouvés' }}.
+        <button type="button" class="text-button" @click="clearFilters">Retirer les filtres</button>
+      </p>
 
-      <div v-if="failure" class="message" role="alert">
-        <p>{{ failure.message }}</p>
-        <div class="actions">
-          <button v-if="failure.retry" type="button" class="button" @click="load(id)">
-            <Icon name="refresh" :size="18" />Réessayer
-          </button>
-          <button type="button" class="button" @click="emit('home')">
-            <Icon name="search" :size="18" />Chercher un autre titre
-          </button>
-        </div>
+      <div v-if="warnings.length" class="notice">
+        <p v-for="warning in warnings" :key="warning">{{ warning }}</p>
+        <button type="button" class="text-button" @click="load(id, true)">
+          <Icon name="refresh" :size="16" />Relancer la recherche
+        </button>
       </div>
-      <p v-for="warning in warnings" :key="warning" class="notice">{{ warning }}</p>
 
       <ol v-if="status === 'loading'" class="rows" aria-hidden="true">
         <li v-for="n in 8" :key="n" class="row ghost">
@@ -164,8 +195,14 @@ defineExpose({ move, listen, save, queue })
           </span>
         </li>
       </ol>
+      <div v-else-if="silent" class="message" role="status">
+        <p>Tous les critères sont à zéro : rien ne permet de classer les titres.</p>
+        <button type="button" class="button" @click="Object.assign(settings.weights, DEFAULT_WEIGHTS)">
+          Revenir au réglage équilibré
+        </button>
+      </div>
       <div v-else-if="source && visible.length" ref="list">
-        <TransitionGroup tag="ol" name="rank" class="rows" @leave="leaveNow">
+        <TransitionGroup tag="ol" :name="settling ? 'still' : 'rank'" class="rows" @leave="leaveNow">
           <ResultRow
             v-for="entry in visible"
             :key="entry.track.id"
@@ -178,20 +215,25 @@ defineExpose({ move, listen, save, queue })
           />
         </TransitionGroup>
       </div>
-      <div v-else-if="status === 'done' || (status === 'refining' && filtering)" class="message">
-        <template v-if="filtering && (stats?.compared || busy)">
+      <div v-else class="message">
+        <template v-if="filters && (stats?.compared || busy)">
           <p>Aucun résultat ne passe tes filtres.</p>
           <button type="button" class="button" @click="clearFilters">Retirer les filtres</button>
         </template>
-        <p v-else>
-          Aucun morceau proche trouvé : ce titre est trop peu écouté pour être relié à d’autres. Essaie un titre plus
+        <p v-else-if="status === 'done'">
+          Aucun morceau proche trouvé : ce titre est trop peu écouté pour être relié à d’autres. Essaie un titre plus
           connu du même artiste.
         </p>
+        <p v-else>Recherche des titres sur Deezer…</p>
       </div>
 
-      <button v-if="ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
+      <button v-if="!silent && ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
         Afficher {{ Math.min(PAGE, ranked.length - shown) }} titres de plus
       </button>
+      <p v-else-if="filters && ranked.length > 5" class="filtered">
+        Fin des titres filtrés.
+        <button type="button" class="text-button" @click="clearFilters">Retirer les filtres</button>
+      </p>
     </section>
   </div>
 </template>

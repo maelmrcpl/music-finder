@@ -16,7 +16,7 @@ _NOISE = re.compile(
     r"english|american|british|uk|usa|male|female|male vocalists?|female vocalists?|offizielle charts|"
     r"british|britannique|american|americain|french|francais|german|canadian|swedish|australian|irish|scottish|european|"
     r"france|germany|sweden|canada|australia|japan|italy|england|united kingdom|united states|"
-    r"discogs.*|.*\bvinyls?\b.*|sacd|multichannel|dr\d+|.*\bisrc\b.*|barcode|do not .*|needs .*|laut ?de|nigerian|brazilian|spanish|italian|belgian|icelandic|norwegian|dsd|flac|cd|lp|compilation|instrument|jazz instrument|"
+    r"discogs.*|.*\bvinyls?\b.*|sacd|multichannel|dr\d+|.*\bisrc\b.*|barcode|.*cover art.*|do not .*|needs .*|laut ?de|nigerian|brazilian|spanish|italian|belgian|icelandic|norwegian|dsd|flac|cd|lp|compilation|instrument|jazz instrument|"
     r"death by .*|billboard.*|grammy.*|certified.*|.*\blyrics\b|explicit)$"
 )
 _ALIASES = {

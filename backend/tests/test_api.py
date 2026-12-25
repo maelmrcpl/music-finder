@@ -124,3 +124,18 @@ def test_cache_borne(tmp_path):
     assert cache.trim(20_000) > 0
     left = cache.get_many("t", map(str, range(50)))
     assert "49" in left and "0" not in left
+
+
+def test_page_introuvable_servie_par_l_interface(tmp_path):
+    (tmp_path / "index.html").write_text("<title>Music Finder</title>")
+    from unittest.mock import patch
+
+    from starlette.applications import Starlette
+    from starlette.routing import Mount
+
+    with patch.object(main, "FRONTEND_DIST", tmp_path):
+        site = TestClient(Starlette(routes=[Mount("/", main.Frontend(directory=tmp_path, html=True))]))
+        assert site.get("/").status_code == 200
+        missing = site.get("/inconnu")
+        assert missing.status_code == 404 and "Music Finder" in missing.text
+        assert "Music Finder" not in site.get("/assets/x.js").text

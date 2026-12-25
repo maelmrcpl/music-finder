@@ -44,6 +44,7 @@ export function useFinder() {
   const warnings = ref<string[]>([])
   const stats = ref<Stats | null>(null)
   let stop: (() => void) | null = null
+  let pending = new Map<number, Match>()
 
   watch(settings, () => save('reglages', settings), { deep: true })
 
@@ -56,8 +57,8 @@ export function useFinder() {
       nearKey: settings.nearKey,
     }),
   )
-  const filtering = computed(
-    () => settings.hideSource || settings.popularity !== 'all' || settings.nearTempo || settings.nearKey,
+  const filters = computed(
+    () => [settings.hideSource, settings.popularity !== 'all', settings.nearTempo, settings.nearKey].filter(Boolean).length,
   )
   const clearFilters = () =>
     Object.assign(settings, { hideSource: false, popularity: 'all', nearTempo: false, nearKey: false })
@@ -67,6 +68,7 @@ export function useFinder() {
     stop = null
     source.value = null
     matches.value = new Map()
+    pending = new Map()
     status.value = 'idle'
     failure.value = null
     warnings.value = []
@@ -87,20 +89,21 @@ export function useFinder() {
           break
         case 'results':
           matches.value = new Map(event.tracks.map((t) => [t.id, t]))
+          pending = new Map(matches.value)
           status.value = 'refining'
           break
-        case 'update': {
-          const next = new Map(matches.value)
-          for (const track of event.tracks) next.set(track.id, track)
-          matches.value = next
+        case 'update':
+          // Gardées de côté : la liste se reclasse une seule fois, quand tout est écouté.
+          for (const track of event.tracks) pending.set(track.id, track)
           break
-        }
         case 'done':
+          matches.value = pending
           stats.value = event.stats
           warnings.value = event.warnings
           status.value = 'done'
           break
         case 'failure':
+          matches.value = pending
           failure.value = event
           status.value = 'failed'
       }
@@ -108,5 +111,5 @@ export function useFinder() {
   }
 
   onScopeDispose(() => stop?.())
-  return { settings, source, ranked, filtering, clearFilters, status, progress, failure, warnings, stats, load, reset }
+  return { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load, reset }
 }

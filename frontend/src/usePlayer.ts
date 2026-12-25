@@ -83,6 +83,16 @@ function toggle(track: Playable) {
   }
 }
 
+/** Complète l'extrait chargé quand son analyse arrive après le début de l'écoute. */
+function complete(track: Playable) {
+  if (state.track?.id === track.id) state.track = track
+}
+
+/** Reprend ou met en pause l'extrait chargé. */
+function resume() {
+  if (state.track) toggle(state.track)
+}
+
 function seek(time: number) {
   audio.currentTime = time
   state.time = time
@@ -121,6 +131,8 @@ export const usePlayer = () => ({
   state: readonly(state),
   play,
   toggle,
+  resume,
+  complete,
   seek,
   step,
   close,

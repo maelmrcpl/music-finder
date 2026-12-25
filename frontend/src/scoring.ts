@@ -7,7 +7,7 @@ export const DEFAULT_WEIGHTS: Weights = { tempo: 20, harmony: 15, mood: 25, text
 
 export const PRESETS: { id: string; label: string; weights: Weights }[] = [
   { id: 'balanced', label: 'Équilibré', weights: DEFAULT_WEIGHTS },
-  { id: 'tempo', label: 'BPM', weights: { tempo: 70, harmony: 10, mood: 10, texture: 10, culture: 5 } },
+  { id: 'tempo', label: 'Tempo', weights: { tempo: 70, harmony: 10, mood: 10, texture: 10, culture: 5 } },
   { id: 'mix', label: 'Mix DJ', weights: { tempo: 45, harmony: 45, mood: 10, texture: 10, culture: 0 } },
   { id: 'mood', label: 'Ambiance', weights: { tempo: 10, harmony: 5, mood: 70, texture: 15, culture: 10 } },
   { id: 'texture', label: 'Texture', weights: { tempo: 5, harmony: 5, mood: 15, texture: 80, culture: 5 } },
@@ -52,7 +52,7 @@ export interface RankOptions {
 }
 
 const HIT = 0.8
-const GEM = 0.5
+const GEM = 0.4
 const PITCH_RANGE = Math.log2(1.06) // ±6 % : la course habituelle d'un pitch de platine
 
 /** Deux tempos calables ensemble en variant le pitch de 6 % au plus, half-time et double-time compris. */
@@ -92,10 +92,33 @@ export function rank(tracks: Iterable<Match>, weights: Weights, options: RankOpt
   })
 }
 
+const WORTH_SAYING: Record<Criterion, number> = { tempo: 0.6, harmony: 0.6, mood: 0.6, texture: 0.65, culture: 0.45 }
+
 /** Les raisons qui comptent le plus avec les poids choisis, sans les chiffres déjà affichés à côté. */
 export function mainReasons(entry: Ranked, count = 2): string[] {
-  return ORDER.filter((c) => entry.track.criteria[c].confidence > 0 && entry.track.criteria[c].score >= 0.5)
+  return ORDER.filter((c) => entry.track.criteria[c].confidence > 0 && entry.track.criteria[c].score >= WORTH_SAYING[c])
     .sort((a, b) => entry.parts[b] - entry.parts[a])
     .slice(0, count)
-    .map((c) => entry.track.criteria[c].text.replace(/ \([^)]*\)/, '').replace(/ ; .*/, ''))
+    .map((c) => entry.track.criteria[c].text.replace(/ \([^)]*\)/, '').replace(/\u00a0; .*/, ''))
+}
+
+/** Le score en un mot : 70 est déjà une forte proximité, ce qu'un chiffre seul ne dit pas. */
+export function verdict(score: number): string {
+  if (score >= 0.75) return 'Très proche'
+  if (score >= 0.6) return 'Proche'
+  if (score >= 0.45) return 'Assez proche'
+  return 'Éloigné'
+}
+
+/** Part de chaque critère dans le score, en pourcentages entiers dont la somme fait 100. */
+export function shares(weights: Weights): Record<Criterion, number> {
+  const sum = ORDER.reduce((total, c) => total + weights[c], 0)
+  const exact = ORDER.map((c) => ({ c, value: sum ? (weights[c] / sum) * 100 : 0 }))
+  const result = Object.fromEntries(exact.map(({ c, value }) => [c, Math.floor(value)])) as Record<Criterion, number>
+  let missing = sum ? 100 - ORDER.reduce((total, c) => total + result[c], 0) : 0
+  for (const { c } of [...exact].sort((a, b) => (b.value % 1) - (a.value % 1))) {
+    if (missing-- <= 0) break
+    result[c]++
+  }
+  return result
 }
