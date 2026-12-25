@@ -11,7 +11,7 @@ import { usePlayer } from '../usePlayer'
 
 const PAGE = 20
 const props = defineProps<{ id: number }>()
-const emit = defineEmits<{ source: [track: Track]; explore: [id: number] }>()
+const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: [] }>()
 
 const { settings, source, ranked, filtering, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
@@ -143,8 +143,15 @@ defineExpose({ move, listen, save, queue })
       </div>
 
       <div v-if="failure" class="message" role="alert">
-        <p>{{ failure }}</p>
-        <button type="button" class="button" @click="load(id)"><Icon name="refresh" :size="18" />Réessayer</button>
+        <p>{{ failure.message }}</p>
+        <div class="actions">
+          <button v-if="failure.retry" type="button" class="button" @click="load(id)">
+            <Icon name="refresh" :size="18" />Réessayer
+          </button>
+          <button type="button" class="button" @click="emit('home')">
+            <Icon name="search" :size="18" />Chercher un autre titre
+          </button>
+        </div>
       </div>
       <p v-for="warning in warnings" :key="warning" class="notice">{{ warning }}</p>
 

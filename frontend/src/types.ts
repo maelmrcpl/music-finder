@@ -65,7 +65,7 @@ export type StreamEvent =
   | { type: 'results'; tracks: Match[] }
   | { type: 'update'; tracks: Match[] }
   | { type: 'done'; cached: boolean; stats: Stats; warnings: string[] }
-  | { type: 'failure'; message: string }
+  | { type: 'failure'; message: string; retry: boolean }
 
 export interface Stats {
   candidates: number

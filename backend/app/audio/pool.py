@@ -43,10 +43,15 @@ def _ping(delay: float) -> int:
     return os.getpid()
 
 
+IDLE_SECONDS = 300  # au repos, les processus rendent leur mémoire (environ 300 Mo chacun)
+
+
 class AudioPool:
     def __init__(self, workers: int = AUDIO_WORKERS):
         self.workers = workers
         self._pool: ProcessPoolExecutor | None = None
+        self._active = 0
+        self._idle_timer: asyncio.TimerHandle | None = None
 
     def _get(self) -> ProcessPoolExecutor:
         if self._pool is None:
@@ -56,18 +61,42 @@ class AudioPool:
         return self._pool
 
     def start(self) -> None:
-        for _ in range(self.workers):
-            self._get().submit(_ping, 0.2)
+        """Prépare les processus à l'avance. Appelé dès qu'une recherche commence."""
+        if self._pool is None:
+            for _ in range(self.workers):
+                self._get().submit(_ping, 0.2)
+        self._schedule_release()
 
     async def analyze(self, data: bytes) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
+        self._active += 1
         try:
-            return await loop.run_in_executor(self._get(), _analyze, data)
-        except BrokenProcessPool:
-            self._pool = None  # un processus est mort : on repart avec un groupe neuf
-            return await loop.run_in_executor(self._get(), _analyze, data)
+            pool = self._get()
+            try:
+                return await loop.run_in_executor(pool, _analyze, data)
+            except BrokenProcessPool:
+                if self._pool is pool:
+                    self._pool = None  # un processus est mort : on repart avec un groupe neuf
+                return await loop.run_in_executor(self._get(), _analyze, data)
+        finally:
+            self._active -= 1
+            self._schedule_release()
+
+    def _schedule_release(self) -> None:
+        if self._idle_timer:
+            self._idle_timer.cancel()
+        self._idle_timer = asyncio.get_running_loop().call_later(IDLE_SECONDS, self._release)
+
+    def _release(self) -> None:
+        if self._active:
+            self._schedule_release()
+        else:
+            self.close()
 
     def close(self) -> None:
+        if self._idle_timer:
+            self._idle_timer.cancel()
+            self._idle_timer = None
         if self._pool is not None:
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None

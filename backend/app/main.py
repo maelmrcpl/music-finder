@@ -103,7 +103,7 @@ async def similar_stream(
             async for event in _finder(request).similar(track_id, refresh=refresh):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except TrackNotFound as exc:
-            yield _failure(str(exc))
+            yield _failure(str(exc), retry=False)
         except SourceError as exc:
             yield _failure(_unavailable(exc))
         except Exception:
@@ -116,8 +116,9 @@ async def similar_stream(
     )
 
 
-def _failure(message: str) -> str:
-    return f"data: {json.dumps({'type': 'failure', 'message': message}, ensure_ascii=False)}\n\n"
+def _failure(message: str, *, retry: bool = True) -> str:
+    event = {"type": "failure", "message": message, "retry": retry}
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
 @app.get("/api/similar")

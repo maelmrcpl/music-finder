@@ -132,7 +132,7 @@ const reload = () => location.reload()
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
     <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" />
     <AboutPage v-else-if="route.name === 'about'" />
-    <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" />
+    <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" @home="navigate({ name: 'home' })" />
   </main>
 
   <div class="dock">

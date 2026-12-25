@@ -63,3 +63,18 @@ def test_texture_et_ambiance_estimee():
     mood = calibration.estimate_mood(a)
     assert set(mood) == set(MOOD_FIELDS) and all(0 <= v <= 1 for v in mood.values())
     assert len(decode(wav(song()))) == pytest.approx(16 * SR, rel=0.01)
+
+
+async def test_processus_liberes_au_repos(monkeypatch):
+    import asyncio
+
+    from backend.app.audio import pool as pool_module
+
+    monkeypatch.setattr(pool_module, "IDLE_SECONDS", 0.05)
+    pool = pool_module.AudioPool(workers=1)
+    assert "tempo" in await pool.analyze(wav(song(seconds=8)))
+    assert pool._pool is not None
+    await asyncio.sleep(0.15)
+    assert pool._pool is None
+    assert await pool.analyze(b"pas du son") == {"error": "format non lu, et ffmpeg est absent"} or pool._pool
+    pool.close()

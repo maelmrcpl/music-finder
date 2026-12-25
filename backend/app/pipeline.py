@@ -33,7 +33,10 @@ from .sources.reccobeats import ReccoBeats
 log = logging.getLogger("music-finder")
 
 RESULTS_VERSION = 5
-PLAYLISTS = 22  # le quota Deezer (50 appels par 5 s) est la principale limite de vitesse
+# La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
+# fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
+PLAYLISTS = 19
+RELATED_ARTISTS = 10
 NICHE_RANK = 500_000  # sur 1 000 000 : environ un tiers des candidats sont en dessous
 SOURCE_NAMES = {
     "deezer": "Deezer", "reccobeats": "ReccoBeats", "listenbrainz": "ListenBrainz",
@@ -116,6 +119,7 @@ class Finder:
             yield {"type": "done", "cached": True, "stats": saved["stats"], "warnings": []}
             return
 
+        self.pool.start()
         warnings: list[str] = []
         yield _progress("source", "Analyse du titre de départ")
         track = await self.deezer.track(track_id, fresh_preview=True, direct=True)
@@ -303,7 +307,7 @@ class Finder:
         artist_id = (source.deezer or {}).get("artist_id")
         if not artist_id:
             return []
-        related = await self.deezer.related_artists(artist_id)
+        related = await self.deezer.related_artists(artist_id, RELATED_ARTISTS)
         groups = await asyncio.gather(
             self.deezer.artist_radio(artist_id),
             self.deezer.artist_top(artist_id, 10),

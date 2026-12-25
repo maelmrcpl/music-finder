@@ -40,7 +40,7 @@ export function useFinder() {
   const matches = shallowRef(new Map<number, Match>())
   const status = ref<'idle' | 'loading' | 'refining' | 'done' | 'failed'>('idle')
   const progress = ref({ message: '', done: 0, total: 0 })
-  const failure = ref('')
+  const failure = ref<{ message: string; retry: boolean } | null>(null)
   const warnings = ref<string[]>([])
   const stats = ref<Stats | null>(null)
   let stop: (() => void) | null = null
@@ -68,7 +68,7 @@ export function useFinder() {
     source.value = null
     matches.value = new Map()
     status.value = 'idle'
-    failure.value = ''
+    failure.value = null
     warnings.value = []
     stats.value = null
   }
@@ -101,7 +101,7 @@ export function useFinder() {
           status.value = 'done'
           break
         case 'failure':
-          failure.value = event.message
+          failure.value = event
           status.value = 'failed'
       }
     })

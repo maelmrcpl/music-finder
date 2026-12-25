@@ -12,11 +12,20 @@ Puis ouvrir <http://localhost:8000>. Le premier lancement installe les dépendan
 
 Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env.example` en `.env` et y mettre une [clé gratuite](https://www.last.fm/api/account/create).
 
+## Ce que l'outil propose
+
+- Résultats progressifs, triés en direct par cinq curseurs et des préréglages (BPM, Mix DJ, ambiance, texture).
+- Détail de chaque rapprochement : raisons, radar et formes d'onde des deux extraits.
+- Lecteur avec comparaison au même instant, volume égalisé et enchaînement des extraits.
+- Filtres : popularité, tempo calable à ±6 %, tonalité compatible, titres par artiste.
+- Sélection conservée dans le navigateur, exportable en texte ou en CSV pour créer une playlist.
+- Tout au clavier : la touche `?` affiche les raccourcis.
+
 ## Comment ça marche
 
 1. **Résolution** : un texte ou un lien Deezer, Spotify ou YouTube devient un titre Deezer avec son ISRC.
 2. **Candidats** (200 à 400) : co-écoutes ListenBrainz, playlists Deezer qui contiennent le titre, artistes proches, Last.fm si la clé est présente. Reprises, karaokés et autres versions du même titre sont écartés.
-3. **Présélection** de 60 titres : les meilleurs au global, puis les meilleurs de chaque critère.
+3. **Présélection** de 60 titres : les meilleurs au global, puis les meilleurs de chaque critère et des titres peu connus.
 4. **Écoute** des extraits de 30 s : descripteurs librosa et embedding Discogs-EffNet. Les MP3 ne sont pas conservés.
 5. **Score**, recalculé dans le navigateur à chaque mouvement de curseur.
 

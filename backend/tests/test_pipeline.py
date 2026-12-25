@@ -99,6 +99,9 @@ class FakePool:
     def __init__(self):
         self.count = 0
 
+    def start(self):
+        pass
+
     async def analyze(self, data):
         self.count += 1
         if data == b"/5.mp3":

@@ -90,11 +90,17 @@ test('résultats progressifs, triés, avec mise à jour', async () => {
 test('une panne propose de réessayer', async () => {
   navigate({ name: 'results', id: 5 })
   await flushPromises()
-  FakeEventSource.last.send({ type: 'failure', message: 'Deezer ne répond pas.' })
+  FakeEventSource.last.send({ type: 'failure', retry: true, message: 'Deezer ne répond pas.' })
   await flushPromises()
   expect(wrapper.find('[role=alert]').text()).toContain('Deezer ne répond pas.')
   await wrapper.find('.message .button').trigger('click')
   expect(FakeEventSource.all).toHaveLength(2)
+  FakeEventSource.last.send({ type: 'failure', retry: false, message: 'Ce titre n’existe pas.' })
+  await flushPromises()
+  expect(wrapper.findAll('.message .button').map((b) => b.text())).toEqual(['Chercher un autre titre'])
+  await wrapper.find('.message .button').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.home').exists()).toBe(true)
 })
 
 test('la connexion perdue est signalée et le flux précédent fermé', async () => {
