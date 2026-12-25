@@ -18,7 +18,7 @@ const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: 
 const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
-let position = positionToRestore() // rétablie une seule fois
+const position = positionToRestore()
 const view = position ? views.get(props.id) : undefined
 const openRow = ref<number | null>(view?.open ?? null)
 const touched = ref(!!view)
@@ -33,9 +33,9 @@ const progressRatio = computed(() => (progress.value.total ? progress.value.done
 const savedSource = computed(() => !!source.value && selectedIds.value.has(source.value.id))
 const silent = computed(() => CRITERIA.every((c) => settings.weights[c] === 0))
 const tally = computed(() => {
-  const heard = stats.value?.analysed ?? stats.value?.compared ?? 0
-  const base = `${heard} titres écoutés parmi ${stats.value?.candidates} candidats`
-  if (!settings.perArtist || ranked.value.length >= (stats.value?.compared ?? 0)) return base
+  const compared = stats.value?.compared ?? 0
+  const base = `${compared} titres comparés parmi ${stats.value?.candidates} candidats`
+  if (!settings.perArtist || ranked.value.length >= compared) return base
   return `${base}, ${ranked.value.length} affichés (${settings.perArtist} par artiste au plus)`
 })
 const passing = computed(() => {
@@ -60,18 +60,31 @@ watch(status, async (value) => {
   const playing = ranked.value.find((r) => r.track.id === player.state.track?.id)?.track
   if (playing) player.complete(playing)
   settling.value = true
-  const followed = focusedId() ?? player.state.track?.id ?? openRow.value
+  const hadFocus = focusedId()
+  const followed = hadFocus ?? player.state.track?.id ?? openRow.value
   const before = row(followed)?.getBoundingClientRect().top
   const pristine = !touched.value && !followed && window.scrollY < 40
   if (pristine) openRow.value = ranked.value[0]?.track.id ?? null
   await nextTick()
   const after = row(followed)?.getBoundingClientRect().top
   if (before !== undefined && after !== undefined && window.scrollY > 0) window.scrollBy(0, after - before)
+  // Déplacer une ligne dans la page peut lui faire perdre le focus : on le lui rend.
+  if (hadFocus && focusedId() !== hadFocus) row(hadFocus)?.querySelector<HTMLElement>('.summary')?.focus({ preventScroll: true })
   await nextTick()
   settling.value = false
-  if (view && position) window.scrollTo({ top: position })
-  position = 0
 })
+// Au retour en arrière, la position est rétablie une seule fois, dès que les lignes sont là.
+if (view) {
+  const unwatch = watch(
+    () => visible.value.length,
+    async (count) => {
+      if (!count) return
+      unwatch()
+      await nextTick()
+      window.scrollTo({ top: position })
+    },
+  )
+}
 load(props.id)
 onBeforeUnmount(() => views.set(props.id, { shown: shown.value, open: openRow.value }))
 

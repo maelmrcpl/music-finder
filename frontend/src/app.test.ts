@@ -288,11 +288,17 @@ test('retour en arrière : la liste retrouve son étendue', async () => {
   history.pushState({}, '', `/?titre=${source.id}`)
   window.dispatchEvent(new PopStateEvent('popstate'))
   await flushPromises()
+  const scrolls: number[] = []
+  window.scrollTo = ((options: ScrollToOptions) => scrolls.push(options.top!)) as typeof window.scrollTo
   const stream = FakeEventSource.last
   stream.send({ type: 'source', track: source })
   stream.send({ type: 'results', tracks: many })
   await flushPromises()
   expect(titles()).toHaveLength(30)
+  expect(scrolls).toEqual([900]) // dès l'affichage des lignes...
+  stream.send({ type: 'done', cached: false, stats: { candidates: 99, compared: 30 }, warnings: [] })
+  await flushPromises()
+  expect(scrolls).toEqual([900]) // ... et plus jamais ensuite
   Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
 })
 
