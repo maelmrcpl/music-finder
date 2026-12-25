@@ -119,9 +119,12 @@ class Finder:
         async for event in shared.listen():
             yield event
 
+    def stop_searches(self) -> list[asyncio.Task]:
+        return [broadcast.stop() for broadcast in list(self._running.values())]
+
     async def close(self) -> None:
         """Arrête les recherches en cours, puis les calculs qu'elles partageaient."""
-        await asyncio.gather(*(b.stop() for b in list(self._running.values())), return_exceptions=True)
+        await asyncio.gather(*self.stop_searches(), return_exceptions=True)
         await self.cache.cancel_pending()
 
     async def _search(self, track_id: int, refresh: bool) -> AsyncIterator[Event]:

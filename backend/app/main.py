@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("Cache allégé de %d entrées", removed)
     pool.start()
     app.state.finder = Finder(http, cache, pool)
+    app.state.loop = asyncio.get_running_loop()
     yield
     await app.state.finder.close()
     pool.close()

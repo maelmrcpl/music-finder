@@ -14,17 +14,17 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 
 ## Ce que l'outil propose
 
-- Résultats progressifs, triés en direct par cinq curseurs et des préréglages (BPM, Mix DJ, ambiance, texture).
+- Résultats progressifs, triés en direct par cinq curseurs et des préréglages (tempo, mix DJ, ambiance, texture).
 - Détail de chaque rapprochement : raisons, radar et formes d'onde des deux extraits.
 - Lecteur avec comparaison au même instant, volume égalisé et enchaînement des extraits.
-- Filtres : popularité, tempo calable à ±6 %, tonalité compatible, titres par artiste.
+- Filtres : popularité, tempo assez proche pour mixer (±6 %), tonalité compatible, titres par artiste.
 - Sélection conservée dans le navigateur, exportable en texte ou en CSV pour créer une playlist.
 - Tout au clavier : la touche `?` affiche les raccourcis.
 
 ## Comment ça marche
 
 1. **Résolution** : un texte ou un lien Deezer, Spotify ou YouTube devient un titre Deezer avec son ISRC.
-2. **Candidats** (200 à 400) : co-écoutes ListenBrainz, playlists Deezer qui contiennent le titre, artistes proches, Last.fm si la clé est présente. Reprises, karaokés et autres versions du même titre sont écartés.
+2. **Candidats** (200 à 400) : co-écoutes ListenBrainz, playlists Deezer qui contiennent le titre, artistes proches, Last.fm si la clé est présente. Reprises, karaokés, versions traduites et autres versions du même titre sont écartés, d'après leur nom puis à l'oreille.
 3. **Présélection** de 60 titres : les meilleurs au global, puis les meilleurs de chaque critère et des titres peu connus.
 4. **Écoute** des extraits de 30 s : descripteurs librosa et embedding Discogs-EffNet. Les MP3 ne sont pas conservés.
 5. **Score**, recalculé dans le navigateur à chaque mouvement de curseur.
@@ -37,7 +37,7 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 | Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 25 % |
 | Affinités | Tags TF-IDF, co-écoutes et playlists | 15 % |
 
-`score = Σ(poids × confiance × score) / Σ(poids × confiance)`, avec jusqu'à 15 % de pénalité quand des critères manquent.
+`score = Σ(poids × confiance × score) / Σ(poids × confiance)`, réduit jusqu'à 40 % quand des critères manquent : un titre jugé sur un seul critère ne peut pas finir premier par hasard.
 
 ## Sources
 
@@ -47,9 +47,10 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 | ReccoBeats | BPM, tonalité, ambiance | non |
 | ListenBrainz Labs | Co-écoutes, tags, identifiants | non |
 | MusicBrainz, iTunes | Secours (identification, extraits) | non |
+| YouTube, Spotify | Nom du titre d'un lien collé | non |
 | Last.fm | Tags et candidats en plus | optionnelle |
 
-Une source en panne réduit la précision et affiche un avertissement ; elle n'arrête pas la recherche. Si ReccoBeats ne connaît pas un titre, tempo, tonalité et ambiance sont estimés depuis l'extrait et pèsent moins.
+Une source en panne réduit la précision et affiche un avertissement, avec un bouton pour relancer ; elle n'arrête pas la recherche. Si ReccoBeats ne connaît pas un titre, tempo, tonalité et ambiance sont estimés depuis l'extrait et pèsent moins.
 
 ## Développer
 

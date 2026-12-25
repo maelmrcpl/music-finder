@@ -75,4 +75,4 @@ if [ "${OPEN:-1}" = "1" ] && [ -t 1 ]; then
 fi
 
 echo "Music Finder : $URL (Ctrl+C pour arrêter)"
-exec .venv/bin/python -m uvicorn backend.app.main:app --host 127.0.0.1 --port "$PORT" --timeout-graceful-shutdown 3
+exec .venv/bin/python -m backend.app --port "$PORT"

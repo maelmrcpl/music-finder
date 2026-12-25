@@ -64,5 +64,5 @@ test('parts affichées : entières et de somme 100', () => {
   assert.equal(shares({ tempo: 0, harmony: 0, mood: 0, texture: 0, culture: 0 }).tempo, 0)
 })
 test('le score en un mot', () => {
-  assert.deepEqual([0.8, 0.65, 0.5, 0.1].map(verdict), ['Très proche', 'Proche', 'Assez proche', 'Éloigné'])
+  assert.deepEqual([0.8, 0.596, 0.5, 0.1].map(verdict), ['Très proche', 'Proche', 'Assez proche', 'Éloigné'])
 })

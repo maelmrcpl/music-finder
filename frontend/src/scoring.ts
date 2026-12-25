@@ -104,9 +104,10 @@ export function mainReasons(entry: Ranked, count = 2): string[] {
 
 /** Le score en un mot : 70 est déjà une forte proximité, ce qu'un chiffre seul ne dit pas. */
 export function verdict(score: number): string {
-  if (score >= 0.75) return 'Très proche'
-  if (score >= 0.6) return 'Proche'
-  if (score >= 0.45) return 'Assez proche'
+  const shown = Math.round(score * 100) // le mot suit le chiffre affiché
+  if (shown >= 75) return 'Très proche'
+  if (shown >= 60) return 'Proche'
+  if (shown >= 45) return 'Assez proche'
   return 'Éloigné'
 }
 
