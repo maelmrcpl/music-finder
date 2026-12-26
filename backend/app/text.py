@@ -22,7 +22,7 @@ _SPLIT_ARTISTS = re.compile(r"\s*(?:,|;|/|&|\+|\bfeat\b\.?|\bft\b\.?|\bfeaturing
 _VERSIONS = {
     "live": r"\blive\b(?! (?:forever|your|my|in|and|to|like|it|for|a|is|the)\b)|\ben concert\b|\bunplugged\b|\d{4}[‐-]\d{2}[‐-]\d{2}",
     "remix": r"\bremix(?:ed)?\b|\bflip\b|\bbootleg\b|\bmashup\b|\brework\b|\bvip mix\b",
-    "cover": r"\btv[ -]size\b|\bcover(?:ed)?\b|\btribute\b|\bmade famous\b|\bin the style of\b|\boriginally performed\b|\bhommage\b|\breprise de\b",
+    "cover": r"\btv[ -]size\b|\bcover(?:ed)?\b|\btribute\b|\bmade famous\b|\bin the style of\b|\boriginally performed\b|\bhommage\b|\breprise de\b|オルゴール",
     "karaoke": r"\bkaraok[eé]\b|カラオケ|\bbacking track\b|\bminus one\b|\bplayback\b",
     "speed": r"\bsped[ -]?up\b|\bslowed\b|\bnightcore\b|\b8d\b|\breverb\b",
     "instrumental": r"\binstrumental\b|\bacapella\b|\ba cappella\b",
@@ -32,7 +32,7 @@ _VERSIONS_RE = {name: re.compile(rx, re.I) for name, rx in _VERSIONS.items()}
 _OTHER_TAKE = re.compile(r"\b(?:acoustic|acoustique|demo|re-?recorded|extended|session|orchestral|piano version|english version)\b", re.I)
 _FAKE_ARTIST = re.compile(
     r"\bkaraok[eé]\b|\btribute\b|\bcover(?:s| band| version)\b|\bhits? (?:factory|crew|masters)\b|"
-    r"\blullab(?:y|ies)\b|\brockabye baby\b|\b8[- ]?bit\b|\bpiano dreamers\b|\bvitamin string\b|\bringtone",
+    r"\blullab(?:y|ies)\b|\brockabye baby\b|\b8[- ]?bit\b|\bpiano dreamers\b|\bvitamin string\b|\bringtone|\bmusic box\b|\borgel\b|オルゴール|カラオケ|歌っちゃ王",
     re.I,
 )
 
@@ -119,6 +119,15 @@ def is_fake_artist(artist: str) -> bool:
 
 def is_imitation(artist: str, title: str) -> bool:
     return is_fake_artist(artist) or bool(versions(title) & {"cover", "karaoke", "speed"})
+
+
+_ORIGINAL = re.compile(r"(?:originally performed by|made famous by|in the style of|原曲歌手[:：])\s*([^\])）]+)", re.I)
+
+
+def original_artist(title: str) -> str:
+    """Artiste original cité par un karaoké ou une reprise : « Lemon [Originally Performed By X] »."""
+    found = _ORIGINAL.search(_tidy(title))
+    return found.group(1).strip() if found else ""
 
 
 def is_duplicate_of(source_artist: str, source_title: str, artist: str, title: str) -> bool:

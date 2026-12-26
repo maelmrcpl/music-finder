@@ -71,6 +71,14 @@ class FullTracks:
         (youtube, complete), spotify = await asyncio.gather(self._youtube(track, who), self._spotify(track))
         return {"youtube": youtube, "spotify": spotify, "deezer": track_id, "complete": complete}
 
+    async def known_videos(self, track_id: int) -> list[str]:
+        """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
+        try:
+            track = await self.deezer.track(track_id, direct=True)
+            return (await self._youtube(track, None))[0] if track else []
+        except SourceError:
+            return []
+
     def prepare(self, artist_ids: list[int]) -> None:
         """Demande d'avance les vidéos des artistes affichés : l'écoute partira sans attendre."""
 
@@ -97,22 +105,23 @@ class FullTracks:
 
     # ------------------------------------------------------------------ YouTube
 
-    async def _youtube(self, track: dict[str, Any], who: str) -> tuple[list[str], bool]:
+    async def _youtube(self, track: dict[str, Any], who: str | None) -> tuple[list[str], bool]:
         """Vidéos du titre, et faux si la recherche n'est pas finie : elle continue, et servira la prochaine fois."""
         # La clé change ce que l'on peut trouver : l'activer relance les recherches sans résultat.
         key = f"{int(bool(self.youtube_key))}|{track['id']}"
         saved = self.cache.get("full_youtube", key)
         if saved is not MISSING:
             return saved["videos"], saved["complete"]
-        task = self._searching.get(key)  # une seule recherche par titre, même demandée plusieurs fois
+        slot = key if who is not None else f"{key}|libre"
+        task = self._searching.get(slot)  # une seule recherche par titre, même demandée plusieurs fois
         if task is None:
-            task = self._searching[key] = self._spawn(self._search(track, key, who))
-            task.add_done_callback(lambda _: self._searching.pop(key, None))
+            task = self._searching[slot] = self._spawn(self._search(track, key, who))
+            task.add_done_callback(lambda _: self._searching.pop(slot, None))
         if not (await asyncio.wait({task}, timeout=PATIENCE))[0]:
             return [], False
         return task.result()
 
-    async def _search(self, track: dict[str, Any], key: str, who: str) -> tuple[list[str], bool]:
+    async def _search(self, track: dict[str, Any], key: str, who: str | None) -> tuple[list[str], bool]:
         kept = await self._recall(key)
         if kept is not None:
             videos, seconds = kept
@@ -159,9 +168,11 @@ class FullTracks:
         parsed = (parse_link(link) for link in links)
         return [p[1] for p in parsed if p and p[0] == "youtube"]
 
-    async def _from_youtube(self, track: dict[str, Any], who: str) -> list[str]:
+    async def _from_youtube(self, track: dict[str, Any], who: str | None) -> list[str]:
         if not self.youtube_key:
             return []
+        if who is None:
+            raise Postponed("youtube", "recherche payante non demandée")
         today = int(time.time() // DAY)
         if time.time() < self._paused_until:
             raise SourceError("youtube", "quota atteint")

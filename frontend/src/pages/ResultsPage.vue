@@ -19,7 +19,7 @@ const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
 const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { sources, unmeasured, added, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
@@ -120,8 +120,8 @@ if (view) {
     },
   )
 }
-load(props.ids)
-onBeforeUnmount(() => views.set(viewKey, { shown: shown.value, open: openRow.value }))
+load(props.ids, false, view?.depth)
+onBeforeUnmount(() => views.set(viewKey, { shown: shown.value, open: openRow.value, depth: depth.value }))
 
 async function toggleRow(id: number) {
   touched.value = true
@@ -172,7 +172,7 @@ const queue = () => ranked.value.map((r) => r.track)
 /** Raccourci E : le résultat ciblé en entier, sinon pause ou reprise, sinon toute la liste. */
 function whole() {
   const track = focused()
-  if (track) listenFull(track)
+  if (track && track.id !== full.state.track?.id) listenFull(track)
   else if (full.state.track) full.toggle()
   else listenFull()
 }
@@ -215,6 +215,9 @@ defineExpose({ move, listen, save, queue, whole })
             </button>
             <button type="button" class="text-button" @click="full.listen(source, [source, ...ranked.map((r) => r.track)])">
               <Icon name="full" :size="16" />Écouter en entier
+            </button>
+            <button v-if="sources.length > 1" type="button" class="text-button" @click="removeSource(source.id)">
+              <Icon name="close" :size="16" />Retirer du départ
             </button>
             <button type="button" class="text-button" @click="emit('artist', source.id)">
               <Icon name="book" :size="16" />Lire sur l’artiste
@@ -364,6 +367,7 @@ defineExpose({ move, listen, save, queue, whole })
         <p v-if="deepening" class="hint" role="status">
           {{ progress.total ? `${progress.done} titres écoutés sur ${progress.total}` : 'Recherche d’autres candidats' }}
         </p>
+        <p v-else-if="trouble" class="hint" role="alert">{{ trouble }}</p>
         <p v-else-if="!found" class="hint">Écoute d’autres candidats et les ajoute à cette liste.</p>
       </div>
       <p v-if="filters && ranked.length > 5 && ranked.length <= shown" class="filtered">

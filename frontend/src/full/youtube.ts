@@ -42,12 +42,16 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
   const { Player } = await load()
   let player: YouTubePlayer | null = null
   let ready = false
+  let settled = false // la vidéo donnée au lecteur a répondu
+  let stray = false // vidéo remplacée avant d'avoir répondu : son erreur peut encore arriver
   let loaded = '' // vidéo donnée au lecteur
   let held = false // pause demandée avant que le lecteur soit prêt
   let wanted = { id: '', at: 0 }
   let ticking: ReturnType<typeof setInterval> | undefined
   const tick = () => player && ready && listener.progress(player.getCurrentTime(), player.getDuration())
   const start = () => {
+    stray = !settled && loaded !== wanted.id
+    settled = false
     loaded = wanted.id
     player?.loadVideoById({ videoId: wanted.id, startSeconds: wanted.at })
   }
@@ -69,6 +73,7 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
         },
         onStateChange: ({ data }: { data: number }) => {
           clearInterval(ticking)
+          settled = true
           listener.alive()
           if (data === PLAYING) {
             ticking = setInterval(tick, 500)
@@ -77,7 +82,16 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
           if (data === PAUSED) listener.playing(false)
           if (data === ENDED) listener.ended()
         },
-        onError: ({ data }: { data: number }) => listener.failed(REFUSED.includes(data)),
+        onError: ({ data }: { data: number }) => {
+          // Impossible de savoir de quelle vidéo vient l'erreur : on redemande la bonne, qui répondra pour elle-même.
+          if (stray || loaded !== wanted.id) {
+            settled = true
+            if (ready) start()
+            return
+          }
+          settled = true
+          listener.failed(REFUSED.includes(data))
+        },
         onAutoplayBlocked: () => listener.alive(),
       },
     })

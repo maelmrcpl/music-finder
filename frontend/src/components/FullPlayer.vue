@@ -4,12 +4,24 @@ import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
 import Icon from './Icon.vue'
 
-const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry, listenExcerpts } = useFull()
+const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry, listenExcerpts } = useFull()
 
 const stage = ref<HTMLElement>()
+// Hauteur réelle du lecteur : la page réserve la même place, pour que rien ne reste caché dessous.
+const card = ref<HTMLElement>()
+const reserve = (height: number) => document.documentElement.style.setProperty('--player', `${Math.ceil(height)}px`)
+const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([entry]) => reserve((entry.target as HTMLElement).offsetHeight))
+watch(card, (element) => {
+  sizes?.disconnect()
+  if (element) sizes?.observe(element)
+  else reserve(0)
+}, { flush: 'post' })
 // La scène n'existe que pendant une écoute.
 watch(stage, (element) => attach(element ?? null), { flush: 'post' })
-onBeforeUnmount(() => attach(null))
+onBeforeUnmount(() => {
+  sizes?.disconnect()
+  attach(null)
+})
 
 const service = computed(() => (state.service ? SERVICES[state.service] : null))
 // Spotify et Deezer n'offrent que 30 s à qui n'est pas connecté chez eux : on le dit dès qu'on le voit.
@@ -48,7 +60,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
 </script>
 
 <template>
-  <section v-if="state.track" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
+  <section v-if="state.track" ref="card" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
     <header>
       <button v-if="state.folded" type="button" class="round small" :aria-label="`Reprendre ${state.track.title} en entier`" @click="unfold">
         <Icon name="play" :size="18" />
@@ -70,7 +82,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
       <div v-show="state.phase === 'playing'" ref="stage" class="stage" />
       <div v-if="state.phase === 'searching'" class="cover-stage" role="status">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
-        <p><span class="spinner" />Recherche du titre entier</p>
+        <p><span class="spinner" />{{ state.message || 'Recherche du titre entier' }}</p>
       </div>
       <div v-else-if="state.phase === 'asking' && service" class="cover-stage ask">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
@@ -112,7 +124,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
           <Icon name="next" :size="18" />
         </button>
         <p class="upcoming">
-          <template v-if="next">Ensuite : {{ next.title }}</template>
+          <template v-if="upcoming">Ensuite : {{ upcoming.title }}</template>
           <template v-else>Dernier titre de la liste</template>
         </p>
         <button type="button" class="text-button more-options" :aria-expanded="options" @click="options = !options">Options</button>
@@ -134,6 +146,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
           <input v-model="link" type="text" inputmode="url" maxlength="300" required autocomplete="off" placeholder="https://youtu.be/…" />
         </label>
         <button type="submit" class="button" :disabled="checking">{{ checking ? 'Vérification' : 'Utiliser' }}</button>
+        <button v-if="ownVideos.has(state.track.id)" type="button" class="text-button" @click="pasting = false, forgetVideo()">Revenir à la vidéo d’origine</button>
         <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       </form>
     </footer>

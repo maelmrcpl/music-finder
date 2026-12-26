@@ -190,3 +190,17 @@ async def test_arret_avant_le_premier_pas():
     broadcast.stop()
     with pytest.raises(Interrupted):
         await asyncio.wait_for(anext(broadcast.listen()), 1)
+
+
+def test_karaokes_seuls_menent_a_l_original(client, monkeypatch):
+    asked = []
+
+    async def search(query, limit, direct=False):
+        asked.append(query)
+        original = {"id": 1, "title": "Lemon", "artist": "Kenshi Yonezu", "album": "", "cover": "", "duration": 255}
+        copy = original | {"id": 2, "title": "Lemon -3KEY(karaoke) [Originally Performed By Kenshi Yonezu]", "artist": "Karaoke Manekineko"}
+        return [original] if "Kenshi" in query else [copy]
+
+    monkeypatch.setattr(main.app.state.finder.deezer, "search", search)
+    tracks = client.get("/api/search", params={"q": "米津玄師 Lemon"}).json()["tracks"]
+    assert [t["id"] for t in tracks] == [1, 2] and asked[1] == "Kenshi Yonezu Lemon"

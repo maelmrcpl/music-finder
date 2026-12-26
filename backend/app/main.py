@@ -26,7 +26,7 @@ from .http import Http, SourceError
 from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
-from .text import is_imitation
+from .text import clean_title, is_imitation, original_artist
 from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
@@ -61,6 +61,7 @@ app.include_router(user_router)
 
 MAX_ID = 10**15
 TrackIds = Annotated[list[Annotated[int, Field(gt=0, lt=MAX_ID)]], Query(alias="track_id", min_length=1, max_length=MAX_SOURCES)]
+LookAhead = Annotated[list[Annotated[int, Field(gt=0, lt=MAX_ID)]], Query(alias="track_id", min_length=1, max_length=12)]
 Depth = Annotated[int, Query(ge=1, le=MAX_DEPTH)]
 
 
@@ -130,6 +131,14 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
             raise HTTPException(404, "Aucun titre trouvé pour ce lien. Essaie avec l’artiste et le titre.")
     else:
         found = await finder.deezer.search(query, 12, direct=True) if query else []
+        if found and all(is_imitation(t["artist"], t["title"]) for t in found):
+            # Rien que des karaokés : ils nomment souvent l'original, en lettres latines que Deezer reconnaît mieux.
+            names = [(original_artist(t["title"]), t["title"]) for t in found]
+            names = sorted((n for n in names if n[0]), key=lambda n: not n[0].isascii())
+            if names:
+                title = clean_title(names[0][1]).split(" -")[0].split(" Key")[0]
+                found = await finder.deezer.search(f"{names[0][0]} {title}", 12, direct=True) + found
+                found = list({t["id"]: t for t in found}.values())
         # Karaokés et reprises passent après les titres originaux.
         tracks = sorted(found, key=lambda t: is_imitation(t["artist"], t["title"]))[:8]
     fields = ("id", "title", "artist", "album", "cover", "duration")
@@ -219,6 +228,14 @@ async def full_track(
     shared = 86_400 if found["youtube"] else 3600
     response.headers["Cache-Control"] = f"public, max-age=300, s-maxage={shared}" if found["complete"] else "no-store"
     return found
+
+
+@app.get("/api/videos")
+async def videos(request: Request, track_ids: LookAhead) -> dict[str, list[str]]:
+    """Vidéos déjà connues de plusieurs titres d'un coup, pour l'écoute continue. Ne consomme pas le quota de YouTube."""
+    _limit(LOOKUPS, request)
+    found = await asyncio.gather(*(_finder(request).full.known_videos(i) for i in dict.fromkeys(track_ids)))
+    return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
 
 
 @app.get("/api/video")

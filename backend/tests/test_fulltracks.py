@@ -297,3 +297,10 @@ def test_visiteur_reconnu_par_son_reseau(address, expected):
     from backend.app.security import visitor
 
     assert visitor(Request({"type": "http", "headers": [], "client": (address, 1)})) == expected
+
+
+async def test_videos_connues_sans_recherche_payante(build):
+    full, web = build(key="cle", search=[(FOUND, VIDEOS[FOUND])])
+    assert await full.known_videos(7) == [] and "www.googleapis.com" not in web.calls
+    assert (await full.find(7))["youtube"] == [FOUND], "l'absence n'a pas été retenue"
+    assert await full.known_videos(7) == [FOUND] and await full.known_videos(999) == []

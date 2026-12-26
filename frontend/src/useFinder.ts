@@ -38,7 +38,7 @@ function savedSettings(): Settings {
 }
 
 /** Lignes affichées et détail ouvert de chaque recherche, retrouvés en revenant en arrière. */
-export const views = new Map<string, { shown: number; open: number | null }>()
+export const views = new Map<string, { shown: number; open: number | null; depth: number }>()
 
 export function useFinder() {
   const settings = reactive(savedSettings())
@@ -53,6 +53,7 @@ export function useFinder() {
   const unmeasured = ref(false) // premiers titres, sans mesure : leur score ne voudrait rien dire
   const deepening = ref(false)
   const depth = ref(1)
+  const trouble = ref('') // échec de la dernière recherche approfondie
   const added = shallowRef<Set<number> | null>(null) // titres trouvés par la dernière recherche approfondie
   let stop: (() => void) | null = null
   let pending = new Map<number, Match>()
@@ -83,6 +84,7 @@ export function useFinder() {
     status.value = 'idle'
     unmeasured.value = deepening.value = false
     added.value = null
+    trouble.value = ''
     failure.value = null
     warnings.value = []
     stats.value = null
@@ -132,6 +134,7 @@ export function useFinder() {
   function deepen(ids: number[]) {
     if (deepening.value || status.value !== 'done') return
     deepening.value = true
+    trouble.value = ''
     progress.value = { message: 'Écoute de titres plus éloignés', done: 0, total: 0 }
     let list = new Map<number, Match>()
     stop = streamSimilar(ids, { depth: depth.value + 1 }, (event) => {
@@ -146,11 +149,11 @@ export function useFinder() {
         warnings.value = event.warnings
         depth.value++
       }
-      if (event.type === 'failure') warnings.value = [event.message]
+      if (event.type === 'failure') trouble.value = `${event.message} Ta liste n’a pas changé.`
       if (event.type === 'done' || event.type === 'failure') deepening.value = false
     })
   }
 
   onScopeDispose(() => stop?.())
-  return { sources, unmeasured, added, deepening, deepen, depth, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
+  return { sources, unmeasured, added, trouble, deepening, deepen, depth, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
 }

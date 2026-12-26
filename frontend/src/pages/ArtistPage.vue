@@ -8,7 +8,7 @@ const props = defineProps<{ id: number }>()
 const emit = defineEmits<{ explore: [id: number]; home: []; title: [name: string] }>()
 
 const article = ref<Article | null>(null)
-const problem = ref<{ message: string; retry: boolean } | null>(null)
+const problem = ref<{ message: string; retry: boolean; unknown: boolean } | null>(null)
 const position = positionToRestore()
 const read = ref(0) // part de l'article déjà parcourue, de 0 à 1
 const body = ref<HTMLElement>()
@@ -32,7 +32,8 @@ async function load() {
     })
   } catch (error) {
     const known = error instanceof ApiError
-    problem.value = { message: known ? error.message : 'Le serveur ne répond pas.', retry: !known || error.status !== 404 }
+    const message = known ? error.message : 'Le serveur ne répond pas.'
+    problem.value = { message, retry: !known || error.status !== 404, unknown: message === 'Titre introuvable.' }
   }
 }
 function measure() {
@@ -58,7 +59,8 @@ onBeforeUnmount(() => window.removeEventListener('scroll', measure))
     <p class="intro" role="alert">{{ problem.message }}</p>
     <div class="actions">
       <button v-if="problem.retry" type="button" class="button" @click="load"><Icon name="refresh" :size="18" />Réessayer</button>
-      <button type="button" class="button" @click="emit('explore', id)"><Icon name="search" :size="18" />Voir les titres proches</button>
+      <button v-if="problem.unknown" type="button" class="button" @click="emit('home')"><Icon name="search" :size="18" />Chercher un titre</button>
+      <button v-else type="button" class="button" @click="emit('explore', id)"><Icon name="search" :size="18" />Voir les titres proches</button>
     </div>
   </section>
   <div v-else class="page reading">

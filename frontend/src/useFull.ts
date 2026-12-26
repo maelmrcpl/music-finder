@@ -1,5 +1,5 @@
 import { computed, nextTick, reactive, readonly, ref, watch } from 'vue'
-import { ApiError, fetchFull, type FullSources } from './api'
+import { ApiError, fetchFull, fetchVideos, type FullSources } from './api'
 import { deezer } from './full/deezer'
 import { within, type Driver, type Listener } from './full/driver'
 import { spotify } from './full/spotify'
@@ -74,8 +74,17 @@ const state = reactive({
   duration: 0,
 })
 
+/** Titres dont on sait qu'ils n'ont pas de vidéo entière. */
+const withoutVideo = reactive(new Set<number>())
+
 const index = computed(() => state.queue.findIndex((t) => t.id === state.track?.id))
 const next = computed(() => (index.value >= 0 ? (state.queue[index.value + 1] ?? null) : null))
+/** Titre annoncé : ceux que l'on sait sans vidéo seront passés. */
+const upcoming = computed(() =>
+  onlyWhole.value
+    ? (state.queue.slice(index.value + 1).find((t) => !withoutVideo.has(t.id) || ownVideos.value.has(t.id)) ?? null)
+    : next.value,
+)
 const previous = computed(() => state.queue[index.value - 1] ?? null)
 
 let host: HTMLElement | null = null // fourni par le composant FullPlayer
@@ -100,8 +109,6 @@ let resumeAt = 0
 let chained: 1 | -1 | 0 = 0 // titre arrivé par enchaînement, et non choisi
 const tried = ref(new Set<string>()) // vidéos qui ont échoué pour ce titre
 const found = new Map<number, Promise<FullSources>>()
-/** Titres dont on sait qu'ils n'ont pas de vidéo entière. */
-const withoutVideo = reactive(new Set<number>())
 
 const excerpts = usePlayer()
 // Un seul son à la fois : un extrait lancé met le titre entier en pause.
@@ -157,15 +164,15 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     const sources = await lookup(track.id)
     if (mine !== run) return
     state.sources = sources
-    // Pendant un enchaînement, on passe ce qui couperait l'écoute : un aperçu, ou une demande d'accord.
-    if (following && onlyWhole.value && isDown('youtube')) return fail('YouTube ne répond pas pour le moment.')
-    const service = pick()
-    const asks = accepted.value.length > 0 && !accepted.value.includes(service!)
-    if (following && ((onlyWhole.value && !video()) || asks)) {
+    if (following && onlyWhole.value) {
+      if (isDown('youtube')) return fail('YouTube ne répond pas pour le moment.')
+      // La vidéo entière d'abord, même si un autre service a été choisi auparavant.
+      return video() ? start('youtube') : void seek(following)
+    }
+    // Pendant un enchaînement, on passe un titre qui demanderait un nouvel accord : l'écoute s'arrêterait.
+    if (following && accepted.value.length && !accepted.value.includes(pick()!)) {
       if (following > 0 ? next.value : previous.value) return step(following)
-      fail('Plus aucun titre de la liste n’a de vidéo entière.')
-      state.exhausted = true
-      return
+      return fail('Plus aucun titre de la liste ne peut se lire sans un nouvel accord.')
     }
   } catch (error) {
     if (mine !== run) return
@@ -175,7 +182,27 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   start()
 }
 
+/** Prochain titre de la liste qui a une vidéo entière, cherché par groupes. */
+async function seek(direction: 1 | -1) {
+  const mine = run
+  const rest = direction > 0 ? state.queue.slice(index.value + 1) : state.queue.slice(0, Math.max(0, index.value)).reverse()
+  state.message = 'Recherche du prochain titre avec une vidéo entière'
+  const usable = (id: string) => !refused.value.has(id)
+  for (let at = 0; at < rest.length; at += 12) {
+    const group = rest.slice(at, at + 12)
+    const known = await fetchVideos(group.map((t) => t.id)).catch(() => null)
+    if (mine !== run) return
+    if (!known) return fail('Le serveur ne répond pas.')
+    const target = group.find((t) => ownVideos.value.has(t.id) || known[t.id]?.some(usable))
+    if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
+  }
+  fail('Plus aucun titre de la liste n’a de vidéo entière connue.')
+  state.exhausted = true
+}
+
 /** Le service que l'utilisateur préfère, sinon le premier qui a le titre. Un service muet passe en dernier. */
+const isPreview = () => state.service !== 'deezer' && state.duration > 0 && state.duration < PREVIEW
+
 function pick(wanted = preferred.value): Service | undefined {
   const possible = ORDER.filter((s) => !!idFor(s))
   const alive = possible.filter((s) => !isDown(s))
@@ -259,6 +286,8 @@ const listener = (box: HTMLElement): Listener => {
     ended() {
       if (!heard() || awaiting || opened !== run) return
       state.playing = false
+      // Fin d'un aperçu de 30 secondes : on reste sur le titre, avec l'explication à l'écran.
+      if (onlyWhole.value && isPreview()) return
       state.time = 0
       remember()
       step(1)
@@ -356,6 +385,16 @@ function retry() {
   void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
 }
 
+/** Oublie la vidéo indiquée par l'utilisateur et revient à celle d'origine. */
+function forgetVideo() {
+  if (!state.track) return
+  const videos = new Map(ownVideos.value)
+  videos.delete(state.track.id)
+  ownVideos.value = videos
+  resumeAt = 0
+  start()
+}
+
 function step(direction: 1 | -1) {
   const target = direction > 0 ? next.value : previous.value
   if (target) void listen(target, state.queue, 0, direction)
@@ -404,8 +443,9 @@ function remember() {
   if (!state.track || state.phase !== 'playing' || opened !== run) return
   const { id } = state.track
   const known = history.value.some((e) => e.track.id === id)
+  if (isPreview() || (known && state.service === 'deezer')) return // n'écrase pas une vraie position
   // Deezer ne dit pas où il en est : on le croit. Ailleurs, un aperçu ou quelques secondes ne comptent pas.
-  if (state.service !== 'deezer' && !known && (state.time < HEARD || state.duration < PREVIEW)) return
+  if (state.service !== 'deezer' && !known && state.time < HEARD) return
   if (known && !state.duration) return // pas encore démarré : la position retenue reste bonne
   const entry: Listened = {
     track: slim(state.track),
@@ -441,8 +481,8 @@ function withdraw() {
 
 export const useFull = () => ({
   state: readonly(state),
-  next, previous, available, history, accepted, onlyWhole,
-  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole,
+  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

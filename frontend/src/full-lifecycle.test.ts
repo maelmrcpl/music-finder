@@ -40,6 +40,7 @@ let sources: Record<number, object>
 let delays: Record<number, Promise<void>>
 let stage: HTMLElement
 let id = 0
+let groups: number[][] = []
 const add = (youtube: string[], spotify: string | null = null) => {
   sources[++id] = { youtube, spotify, deezer: id }
   return track(id)
@@ -59,7 +60,13 @@ beforeEach(() => {
   for (const key in fake.gates) delete fake.gates[key]
   sources = {}
   delays = {}
+  groups = []
   vi.stubGlobal('fetch', async (url: string) => {
+    if (url.startsWith('/api/videos')) {
+      const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
+      groups.push(ids)
+      return { ok: true, status: 200, json: async () => Object.fromEntries(ids.map((i) => [i, (sources[i] as { youtube: string[] })?.youtube ?? []])) }
+    }
     const wanted = Number(url.split('/').at(-1))
     await delays[wanted]
     const found = sources[wanted]
@@ -239,4 +246,56 @@ test('erreur passagère : la vidéo reste proposée la fois suivante', async () 
   await full.listen(a)
   await flushPromises()
   expect(fake.calls).toContain('youtube:open:aaaaaaaaaaa:0')
+})
+
+test('longue liste sans vidéos : cherchée par groupes, en une poignée de demandes', async () => {
+  const list = Array.from({ length: 30 }, (_, i) => add(i === 28 ? ['ccccccccccc'] : [], SPOTIFY))
+  full.onlyWhole.value = true
+  await full.listen(list[0], list, 0, 1)
+  await flushPromises()
+  await flushPromises()
+  expect(groups.map((g) => g.length)).toEqual([12, 12, 5])
+  expect(fake.calls).toContain('youtube:open:ccccccccccc:0')
+})
+
+test('vidéos entières seulement : YouTube même si Spotify a été choisi avant', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'], 't'.repeat(22))]
+  await full.listen(a, [a, b])
+  await flushPromises()
+  full.choose('spotify')
+  await flushPromises()
+  full.onlyWhole.value = true
+  full.step(1)
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:bbbbbbbbbbb:0')
+})
+
+test('essayer un aperçu n’efface pas la position et ne saute pas le titre', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'])]
+  full.onlyWhole.value = true
+  await full.listen(a, [a, b])
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(90, 200)
+  full.choose('spotify')
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(16, 29.7)
+  heard('spotify').ended()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(a.id)
+  full.close()
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('vidéo collée par erreur : retour à celle d’origine', async () => {
+  const a = add(['aaaaaaaaaaa'])
+  await full.listen(a)
+  await flushPromises()
+  full.useVideo('mauvaise__1')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:mauvaise__1:0')
+  full.forgetVideo()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
 })

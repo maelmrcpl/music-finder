@@ -51,6 +51,10 @@ beforeEach(async () => {
       const id = Number(url.split('/').at(-1))
       return sources[id] ? reply(200, sources[id]) : reply(502, { detail: 'Deezer ne répond pas.' })
     }
+    if (url.startsWith('/api/videos')) {
+      const ids = [...new URLSearchParams(url.split('?')[1]).values()]
+      return reply(200, Object.fromEntries(ids.map((i) => [i, (sources[Number(i)] as { youtube?: string[] })?.youtube ?? []])))
+    }
     if (url.startsWith('/api/video')) return reply(video.status, video.body)
     return reply(200, url === '/api/me' ? { available: false, user: null } : {})
   })

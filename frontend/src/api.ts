@@ -53,6 +53,10 @@ async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 export const fetchFull = (id: number) => get<FullSources>(`/api/full/${id}`)
 
+/** Vidéos déjà connues de plusieurs titres (12 au plus). Liste vide : on ne sait pas, ou il n'y en a pas. */
+export const fetchVideos = (ids: number[]) =>
+  get<Record<string, string[]>>(`/api/videos?${new URLSearchParams(ids.map((id) => ['track_id', String(id)]))}`)
+
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>
   get<{ id: string; title: string; channel: string }>(`/api/video?url=${encodeURIComponent(link)}`)

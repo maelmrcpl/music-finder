@@ -19,6 +19,11 @@ const SIZES = [10, 20, 30, 50]
 const DEFAULT_SIZE = 20 // chaque titre compte dans la limite quotidienne de YouTube
 
 const full = useFull()
+let folded = false // lecteur réduit par cette fenêtre : elle le rouvre en partant
+function closed() {
+  if (folded && full.state.folded) full.unfold()
+  folded = false
+}
 const dialog = ref<HTMLDialogElement>()
 const direct = ref<Record<string, { connected: boolean }>>({})
 const service = ref<Service>(SERVICES[0])
@@ -69,7 +74,8 @@ async function open(request: ExportRequest) {
     size.value = request.pick && request.tracks.length > DEFAULT_SIZE ? DEFAULT_SIZE : 0
   }
   // La fenêtre passerait devant la vidéo, ce que YouTube interdit.
-  if (full.state.track && !full.state.folded) full.fold()
+  folded = !!full.state.track && !full.state.folded
+  if (folded) full.fold()
   dialog.value?.showModal()
   if (!progress.value) await refresh()
 }
@@ -124,7 +130,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <dialog ref="dialog" class="export" aria-labelledby="export-title" @click.self="dialog?.close()">
+  <dialog ref="dialog" class="export" @close="closed" aria-labelledby="export-title" @click.self="dialog?.close()">
     <div class="sheet">
       <header>
         <h2 id="export-title">Créer une playlist</h2>
