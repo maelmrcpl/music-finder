@@ -209,6 +209,16 @@ defineExpose({ move, listen, save, queue, whole })
             <button type="button" class="text-button" @click="emit('artist', source.id)">
               <Icon name="book" :size="16" />Lire sur l’artiste
             </button>
+            <button
+              v-if="canAdd"
+              type="button"
+              class="text-button"
+              :aria-expanded="adding"
+              title="Chercher ce qui est proche de plusieurs titres à la fois"
+              @click="adding = !adding"
+            >
+              <Icon name="plus" :size="16" />Ajouter un titre
+            </button>
           </div>
           <ul v-if="sources.length > 1" class="others" aria-label="Autres titres de départ">
             <li v-for="other in sources.slice(1)" :key="other.id">
@@ -219,12 +229,7 @@ defineExpose({ move, listen, save, queue, whole })
               </button>
             </li>
           </ul>
-          <div v-if="canAdd" class="add-source">
-            <SearchBox v-if="adding" label="Autre titre de départ" autofocus @select="add($event.id)" />
-            <button v-else type="button" class="button" title="Chercher ce qui est proche de plusieurs titres à la fois" @click="adding = true">
-              <Icon name="plus" :size="18" />Ajouter un titre de départ
-            </button>
-          </div>
+          <SearchBox v-if="canAdd && adding" class="add-source" label="Autre titre de départ" focused @select="add($event.id)" />
         </template>
         <template v-else>
           <span class="skeleton" style="width: 88px; height: 88px" />
@@ -302,7 +307,7 @@ defineExpose({ move, listen, save, queue, whole })
         </button>
       </div>
       <div v-else-if="source && visible.length" ref="list">
-        <TransitionGroup tag="ol" :name="settling ? 'still' : 'rank'" class="rows" @leave="leaveNow">
+        <TransitionGroup tag="ol" :name="settling || busy ? 'still' : 'rank'" class="rows" @leave="leaveNow">
           <ResultRow
             v-for="entry in visible"
             :key="entry.track.id"

@@ -17,8 +17,8 @@ const active = computed(() => current.value && (state.playing || state.loading))
     :class="{ active }"
     :style="{ '--size': `${size}px` }"
     :disabled="!track.has_preview"
-    :aria-label="`${active ? 'Mettre en pause' : 'Écouter'} ${track.title}, ${track.artist}`"
-    :title="track.has_preview ? undefined : 'Pas d’extrait disponible'"
+    :aria-label="`${active ? 'Mettre en pause' : 'Écouter un extrait de'} ${track.title}, ${track.artist}`"
+    :title="track.has_preview ? 'Extrait de 30 secondes' : 'Pas d’extrait disponible'"
     @click.stop="toggle(track)"
   >
     <img v-if="track.cover" :src="track.cover" alt="" :width="size" :height="size" loading="lazy" />

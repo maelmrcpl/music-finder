@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from backend.app.scoring import camelot
-from backend.app.scoring.engine import Profile, build_profile, compare, mood_similarity, tempo_similarity, total
+from backend.app.scoring.engine import CRITERIA, Profile, blend, build_profile, compare, mood_similarity, tempo_similarity, total
 from backend.app.scoring.tags import TagSpace, clean
 
 CASES = json.loads((Path(__file__).parent / "scoring-cases.json").read_text())
@@ -88,3 +88,13 @@ def test_tags():
     far, _ = space.similarity(docs[0], docs[2])
     assert near == pytest.approx(1) and far < near and shared[0] == "cloud rap"
     assert space.similarity(docs[0], {}) == (0.0, [])
+
+
+def test_plusieurs_titres_de_depart_favorisent_ce_qui_les_relie():
+    def pair(a, b, confidence=1.0):
+        rows = [{c: {"score": s, "confidence": confidence, "text": "Même tempo"} for c in CRITERIA} for s in (a, b)]
+        return blend(rows, ["A", "B"])["tempo"]
+
+    assert pair(0.6, 0.6)["score"] > pair(1.0, 0.1)["score"], "la copie d'un seul des titres passe après"
+    assert pair(0.2, 0.9)["text"] == "Même tempo, avec «\u00a0B\u00a0»"
+    assert pair(0.5, 0.5, 0.0)["confidence"] == 0

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { suggest } from '../api'
 import type { Suggestion } from '../types'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ large?: boolean; label?: string }>()
+const props = defineProps<{ large?: boolean; label?: string; focused?: boolean }>()
 const emit = defineEmits<{ select: [track: Suggestion] }>()
 
 const list = useId() // deux recherches peuvent coexister sur la page
@@ -93,6 +93,7 @@ function move(step: number) {
   void nextTick(() => document.getElementById(`${list}-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
 }
 
+onMounted(() => props.focused && input.value?.focus())
 onBeforeUnmount(() => {
   clearTimeout(timer)
   request?.abort()

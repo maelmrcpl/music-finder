@@ -227,7 +227,7 @@ def blend(pairs: list[dict[str, dict[str, Any]]], names: list[str]) -> dict[str,
         best, near = max(known, key=lambda item: item[0]["score"])
         confidence = sum(c["confidence"] for c, _ in known) / len(pairs)
         score = 0.6 * sum(scores) / len(scores) + 0.4 * min(scores)
-        result[name] = best | _result(score, confidence, f"{best['text']}, avec « {near} »")
+        result[name] = best | _result(score, confidence, f"{best['text']}, avec «\u00a0{near}\u00a0»")
     return result
 
 

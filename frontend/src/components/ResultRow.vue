@@ -69,9 +69,10 @@ const fame = computed(() => {
         <Icon name="chevron" class="chevron" />
       </button>
       </h3>
+      <div class="quick">
       <button
         type="button"
-        class="icon whole"
+        class="icon"
         :aria-label="`Écouter ${track.title} en entier`"
         title="Écouter en entier"
         @click="$emit('listen', track)"
@@ -80,7 +81,7 @@ const fame = computed(() => {
       </button>
       <button
         type="button"
-        class="icon save"
+        class="icon"
         :aria-pressed="saved"
         :aria-label="`${saved ? 'Retirer' : 'Ajouter'} ${track.title} ${saved ? 'de' : 'à'} ma sélection`"
         :title="saved ? 'Retirer de ma sélection' : 'Ajouter à ma sélection'"
@@ -88,6 +89,7 @@ const fame = computed(() => {
       >
         <Icon name="bookmark" :filled="saved" />
       </button>
+      </div>
     </div>
 
     <div v-if="open" :id="`detail-${track.id}`" class="detail">

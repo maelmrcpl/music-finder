@@ -433,3 +433,44 @@ def test_cache_verrouille_jamais_ecarte(tmp_path, monkeypatch):
     Cache(path).set("t", "autre", 2, 60)  # fonctionne en mémoire
     monkeypatch.undo()
     assert Cache(path).get("t", "k") == 1 and not list(tmp_path.glob("*.abime-*"))
+
+
+async def test_plusieurs_titres_de_depart(make):
+    finder, _ = make()
+    events = [e async for e in finder.similar(1, 2)]
+    source = [e for e in events if e["type"] == "source"][-1]
+    assert [t["id"] for t in source["tracks"]] == [1, 2]
+    tracks = final(events)
+    assert 1 not in tracks and 2 not in tracks and tracks
+    assert any("avec «" in c["text"] for t in tracks.values() for c in t["criteria"].values())
+    again = [e async for e in finder.similar(1, 2)]
+    assert again[-1]["cached"] and final(again) == tracks
+
+
+async def test_un_des_titres_de_depart_inconnu(make):
+    finder, _ = make()
+    with pytest.raises(TrackNotFound, match="Un des titres"):
+        [e async for e in finder.similar(1, 999)]
+
+
+async def test_premiers_titres_sans_attendre_les_mesures(make):
+    finder, _ = make()
+    events = await run(finder)
+    first = next(e for e in events if e["type"] == "results")
+    assert first["unmeasured"] and first["tracks"]
+    assert not any(e.get("unmeasured") for e in events[events.index(first) + 1:])
+    assert events[1]["type"] == "source", "le titre de départ s'affiche avant ses mesures"
+
+
+async def test_recherche_approfondie(make, monkeypatch):
+    monkeypatch.setattr(pipeline, "SHORTLIST_SIZE", 3)
+    finder, _ = make()
+    short, deep = final(await run(finder)), final(await run(finder, depth=2))
+    assert len(short) == 3 < len(deep)
+    assert (await run(finder))[-1]["stats"]["more"]
+
+
+async def test_chaque_extrait_ecoute_une_seule_fois(make):
+    finder, _ = make()
+    await run(finder)
+    assert finder.pool.count == len(OTHERS) + 1  # avec le titre de départ, malgré l'écoute anticipée

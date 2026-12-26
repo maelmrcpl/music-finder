@@ -1692,9 +1692,13 @@ kbd {
     grid-column: 1;
     align-self: center;
   }
-  .line > :is(.cover-play, .save) {
+  .line > :is(.cover-play, .quick) {
     align-self: start;
     margin-top: 12px;
+  }
+  .quick {
+    flex-direction: column;
+    margin-right: -4px;
   }
 }
 @media (max-width: 959px) {
@@ -2113,16 +2117,13 @@ kbd {
   right: 2px;
   bottom: 2px;
 }
-.add-source .button {
-  width: 100%;
-}
-.line .whole {
+.quick {
+  display: flex;
   flex: none;
+}
+.quick .icon {
   width: 36px;
   height: 36px;
-}
-.line .whole:hover {
-  background: var(--track);
 }
 .make {
   display: flex;
@@ -2299,10 +2300,6 @@ kbd {
   text-decoration: underline;
 }
 @media (max-width: 640px) {
-  .line .whole {
-    width: 32px;
-    height: 32px;
-  }
   .make .button {
     padding: 0 12px;
   }
