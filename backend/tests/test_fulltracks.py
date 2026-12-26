@@ -124,7 +124,7 @@ async def test_recherche_youtube_seulement_avec_une_cle(build):
 async def test_quota_epuise_mis_en_pause(build):
     full, web = build(key="cle", quota=True)
     assert (await full.find(7))["youtube"] == []
-    full.cache.set("full_youtube", "1|7", None, -1)
+    full.cache.set("full_videos", "1|7", None, -1)
     await full.find(7)
     assert web.calls.count("www.googleapis.com") == 1
 
@@ -134,7 +134,7 @@ async def test_panne_gardee_moins_longtemps_qu_une_absence(build):
         full, _ = build(**options)
         kept = []
         original = full.cache.set
-        full.cache.set = lambda ns, k, v, ttl: (kept.append(ttl) if ns == "full_youtube" else None, original(ns, k, v, ttl))
+        full.cache.set = lambda ns, k, v, ttl: (kept.append(ttl) if ns == "full_videos" else None, original(ns, k, v, ttl))
         assert (await full.find(7))["youtube"] == []
         return kept[-1]
 

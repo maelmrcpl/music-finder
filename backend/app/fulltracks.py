@@ -109,7 +109,7 @@ class FullTracks:
         """Vidéos du titre, et faux si la recherche n'est pas finie : elle continue, et servira la prochaine fois."""
         # La clé change ce que l'on peut trouver : l'activer relance les recherches sans résultat.
         key = f"{int(bool(self.youtube_key))}|{track['id']}"
-        saved = self.cache.get("full_youtube", key)
+        saved = self.cache.get("full_videos", key)
         if saved is not MISSING:
             return saved["videos"], saved["complete"]
         slot = key if who is not None else f"{key}|libre"
@@ -125,7 +125,7 @@ class FullTracks:
         kept = await self._recall(key)
         if kept is not None:
             videos, seconds = kept
-            self.cache.set("full_youtube", key, {"videos": videos, "complete": True}, min(seconds, DAY))
+            self.cache.set("full_videos", key, {"videos": videos, "complete": True}, min(seconds, DAY))
             return videos, True
         complete = True  # faux si une source n'a pas répondu : on ne conclut pas à une absence
         postponed = False
@@ -143,7 +143,7 @@ class FullTracks:
         if postponed and not found:
             return found, False  # rien à retenir : un autre visiteur, ou un autre moment, fera mieux
         ttl = KEEP if found else RETRY if complete else OUTAGE
-        self.cache.set("full_youtube", key, {"videos": found, "complete": complete or bool(found)}, ttl)
+        self.cache.set("full_videos", key, {"videos": found, "complete": complete or bool(found)}, ttl)
         if found or (complete and self.youtube_key):  # une absence aussi a coûté une recherche
             self._spawn(self._keep(key, found, ttl))
         return found, complete or bool(found)

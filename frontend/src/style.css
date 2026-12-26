@@ -2111,7 +2111,7 @@ kbd {
     padding-bottom: env(safe-area-inset-bottom);
   }
   .full.youtube .stage {
-    max-height: 42dvh;
+    max-height: max(200px, 34dvh);
     width: 100%;
   }
   .more-options {

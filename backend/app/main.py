@@ -26,7 +26,7 @@ from .http import Http, SourceError
 from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
-from .text import clean_title, is_imitation, original_artist
+from .text import clean_title, is_imitation, original_artist, same_artist
 from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
@@ -131,14 +131,14 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
             raise HTTPException(404, "Aucun titre trouvé pour ce lien. Essaie avec l’artiste et le titre.")
     else:
         found = await finder.deezer.search(query, 12, direct=True) if query else []
-        if found and all(is_imitation(t["artist"], t["title"]) for t in found):
-            # Rien que des karaokés : ils nomment souvent l'original, en lettres latines que Deezer reconnaît mieux.
-            names = [(original_artist(t["title"]), t["title"]) for t in found]
-            names = sorted((n for n in names if n[0]), key=lambda n: not n[0].isascii())
-            if names:
-                title = clean_title(names[0][1]).split(" -")[0].split(" Key")[0]
-                found = await finder.deezer.search(f"{names[0][0]} {title}", 12, direct=True) + found
-                found = list({t["id"]: t for t in found}.values())
+        # Beaucoup de karaokés et pas l'original : ils le nomment souvent, en lettres latines que Deezer reconnaît mieux.
+        names = [(original_artist(t["title"]), t["title"]) for t in found]
+        names = sorted((n for n in names if n[0]), key=lambda n: not n[0].isascii())
+        copies = sum(is_imitation(t["artist"], t["title"]) for t in found)
+        if names and copies * 2 >= len(found) and not any(same_artist(n, t["artist"]) for n, _ in names for t in found):
+            title = clean_title(names[0][1]).split(" -")[0].split(" Key")[0]
+            found = await finder.deezer.search(f"{names[0][0]} {title}", 12, direct=True) + found
+            found = list({t["id"]: t for t in found}.values())
         # Karaokés et reprises passent après les titres originaux.
         tracks = sorted(found, key=lambda t: is_imitation(t["artist"], t["title"]))[:8]
     fields = ("id", "title", "artist", "album", "cover", "duration")
