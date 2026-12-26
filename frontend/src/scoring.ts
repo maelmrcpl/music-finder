@@ -95,7 +95,7 @@ export function rank(tracks: Iterable<Match>, weights: Weights, options: RankOpt
   })
 }
 
-const WORTH_SAYING: Record<Criterion, number> = { tempo: 0.6, harmony: 0.6, mood: 0.6, texture: 0.65, culture: 0.45 }
+const WORTH_SAYING: Record<Criterion, number> = { tempo: 0.6, harmony: 0.6, mood: 0.6, texture: 0.55, culture: 0.45 }
 
 /** Les raisons qui comptent le plus avec les poids choisis, sans les chiffres déjà affichés à côté. */
 export function mainReasons(entry: Ranked, count = 2): string[] {
@@ -105,12 +105,15 @@ export function mainReasons(entry: Ranked, count = 2): string[] {
     .map((c) => entry.track.criteria[c].text.replace(/ \([^)]*\)/, '').replace(/\u00a0; .*/, ''))
 }
 
-/** Le score en un mot : 70 est déjà une forte proximité, ce qu'un chiffre seul ne dit pas. */
+/**
+ * Le score en un mot. Seuils réglés sur 60 recherches : en général, 4 titres sur 60 sont « très proches »
+ * et une vingtaine au moins « proches ».
+ */
 export function verdict(score: number): string {
   const shown = Math.round(score * 100) // le mot suit le chiffre affiché
-  if (shown >= 75) return 'Très proche'
-  if (shown >= 60) return 'Proche'
-  if (shown >= 45) return 'Assez proche'
+  if (shown >= 65) return 'Très proche'
+  if (shown >= 52) return 'Proche'
+  if (shown >= 40) return 'Assez proche'
   return 'Éloigné'
 }
 

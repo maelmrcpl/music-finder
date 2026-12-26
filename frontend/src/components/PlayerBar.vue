@@ -89,7 +89,7 @@ function mute() {
     <div class="tools">
       <button v-if="other" type="button" class="button compare" :title="`Écouter ${other.title} au même endroit`" @click="compare">
         <Icon name="swap" :size="18" />
-        <span class="long">{{ onSource ? `Revenir à ${other.title}` : 'Comparer au titre de départ' }}</span>
+        <span class="long">{{ onSource ? `Revenir à ${other.title}` : 'Comparer au départ' }}</span>
         <span class="short">{{ onSource ? 'Revenir' : 'Comparer' }}</span>
       </button>
       <button

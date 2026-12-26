@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { mainReasons, verdict, type Ranked } from '../scoring'
-import { CRITERIA, CRITERION_INFO, type Track } from '../types'
+import { computed, ref } from 'vue'
+import { mainReasons, total, verdict, type Ranked } from '../scoring'
+import { CRITERIA, CRITERION_INFO, type Track, type Weights } from '../types'
 import { useFull } from '../useFull'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
@@ -11,18 +11,34 @@ import RadarChart from './RadarChart.vue'
 import ScoreBar from './ScoreBar.vue'
 import WaveCompare from './WaveCompare.vue'
 
-const props = defineProps<{ entry: Ranked; source: Track; open: boolean; refining: boolean; unmeasured?: boolean; canAdd?: boolean }>()
+const props = defineProps<{ entry: Ranked; sources: Track[]; weights: Weights; fresh?: boolean; open: boolean; refining: boolean; unmeasured?: boolean; canAdd?: boolean }>()
 defineEmits<{ toggle: []; explore: [id: number]; listen: [track: Track]; add: [id: number]; artist: [id: number] }>()
 
 const { selectedIds, toggleSaved } = useLibrary()
 const { state } = usePlayer()
 const { state: full } = useFull()
 const track = computed(() => props.entry.track)
-const reasons = computed(() => mainReasons(props.entry))
+/* Avec plusieurs titres de départ, on compare à un seul à la fois : la moyenne ne s'explique pas. */
+const against = ref(0)
+const source = computed(() => props.sources[against.value] ?? props.sources[0])
+const links = computed(() =>
+  (track.value.versus ?? []).map((criteria, index) => ({
+    title: props.sources[index]?.title ?? '',
+    score: total(criteria, props.weights),
+  })),
+)
+const criteria = computed(() => track.value.versus?.[against.value] ?? track.value.criteria)
+const reasons = computed(() =>
+  props.unmeasured
+    ? ['Souvent réuni avec le titre de départ']
+    : links.value.length
+      ? links.value.map((link) => `${link.title} : ${verdict(link.score).toLowerCase()}`)
+      : mainReasons(props.entry),
+)
 const saved = computed(() => selectedIds.value.has(track.value.id))
 // En cours d'écoute, ou mis de côté le temps d'écouter le titre de départ.
 const current = computed(
-  () => full.track?.id === track.value.id || state.track?.id === track.value.id || (state.track?.id === props.source.id && state.queued === track.value.id),
+  () => full.track?.id === track.value.id || state.track?.id === track.value.id || (props.sources.some((s) => s.id === state.track?.id) && state.queued === track.value.id),
 )
 const percent = (value: number) => Math.round(value * 100)
 const fame = computed(() => {
@@ -47,7 +63,7 @@ const fame = computed(() => {
       >
         <span class="names">
           <strong :title="track.title">{{ track.title }}</strong>
-          <span :title="track.artist">{{ track.artist }}</span>
+          <span :title="track.artist"><span v-if="fresh" class="new">Nouveau</span>{{ track.artist }}</span>
           <span :id="`reasons-${track.id}`" class="reason">
             <span v-for="reason in reasons" :key="reason">{{ reason }}<span class="visually-hidden">. </span></span>
             <span v-if="!reasons.length">Peu de points communs avec ces réglages</span>
@@ -63,7 +79,7 @@ const fame = computed(() => {
           </span>
           <span class="gauge">
             <ScoreBar :entry="entry" />
-            <span class="verdict">{{ unmeasured ? 'À mesurer' : refining ? 'Provisoire' : verdict(entry.score) }}</span>
+            <span class="verdict">{{ unmeasured ? 'À mesurer' : refining ? 'Provisoire' : links.length ? 'Lien commun' : verdict(entry.score) }}</span>
           </span>
         </span>
         <Icon name="chevron" class="chevron" />
@@ -72,12 +88,12 @@ const fame = computed(() => {
       <div class="quick">
       <button
         type="button"
-        class="icon"
+        class="icon whole"
         :aria-label="`Écouter ${track.title} en entier`"
         title="Écouter en entier"
         @click="$emit('listen', track)"
       >
-        <Icon name="full" />
+        <Icon name="full" /><span class="word" aria-hidden="true">Entier</span>
       </button>
       <button
         type="button"
@@ -93,6 +109,14 @@ const fame = computed(() => {
     </div>
 
     <div v-if="open" :id="`detail-${track.id}`" class="detail">
+      <div v-if="links.length" class="against">
+        <p class="hint">Le score commun retient surtout le lien le plus faible. Détail face à :</p>
+        <div class="presets" role="group" aria-label="Titre de départ à comparer">
+          <button v-for="(link, index) in links" :key="index" type="button" :aria-pressed="against === index" @click="against = index">
+            {{ link.title }}, {{ percent(link.score) }}
+          </button>
+        </div>
+      </div>
       <div v-if="track.waveform && source.waveform" class="duel">
         <p class="key source"><span>{{ source.title }}</span></p>
         <WaveCompare :source="source" :match="track" />
@@ -103,12 +127,12 @@ const fame = computed(() => {
           <dt><span class="swatch" />{{ CRITERION_INFO[c].label }}</dt>
           <dd class="text">
             <template v-if="c === 'texture' && !track.analysed && refining">Écoute de l’extrait en cours</template>
-            <template v-else>{{ track.criteria[c].text }}</template>
-            <span v-if="track.criteria[c].confidence > 0 && track.criteria[c].confidence < 0.75" class="hint">
+            <template v-else>{{ criteria[c].text }}</template>
+            <span v-if="criteria[c].confidence > 0 && criteria[c].confidence < 0.75" class="hint">
               Estimation, qui pèse moins dans le score
             </span>
           </dd>
-          <dd class="points">{{ track.criteria[c].confidence > 0 ? percent(track.criteria[c].score) : '–' }}</dd>
+          <dd class="points">{{ criteria[c].confidence > 0 ? percent(criteria[c].score) : '–' }}</dd>
         </div>
       </dl>
       <RadarChart
@@ -132,7 +156,7 @@ const fame = computed(() => {
         <button type="button" class="button" @click="$emit('artist', track.id)">
           <Icon name="book" :size="18" />Lire sur l’artiste
         </button>
-        <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }}</a>
+        <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }} (ouvre Deezer)</a>
       </div>
     </div>
   </li>

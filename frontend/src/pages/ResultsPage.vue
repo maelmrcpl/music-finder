@@ -19,7 +19,7 @@ const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
 const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { sources, unmeasured, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { sources, unmeasured, added, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
@@ -39,10 +39,19 @@ const savedSource = computed(() => !!source.value && selectedIds.value.has(sourc
 const silent = computed(() => CRITERIA.every((c) => settings.weights[c] === 0))
 const tally = computed(() => {
   const compared = stats.value?.compared ?? 0
-  const base = `${compared} titres comparés parmi ${stats.value?.candidates} candidats`
-  if (!settings.perArtist || ranked.value.length >= compared) return base
-  return `${base}, ${ranked.value.length} affichés (${settings.perArtist} par artiste au plus)`
+  if (!settings.perArtist || ranked.value.length >= compared) return `${compared} titres`
+  return `${ranked.value.length} titres, ${settings.perArtist} par artiste au plus`
 })
+/** Ce qu'a donné « Chercher plus loin », avec le rang du meilleur nouveau titre. */
+const found = computed(() => {
+  if (!added.value) return ''
+  const ranks = ranked.value.flatMap((r, i) => (added.value!.has(r.track.id) ? [i + 1] : []))
+  if (!ranks.length) return 'Aucun nouveau titre avec tes réglages.'
+  return `${ranks.length} titre${ranks.length > 1 ? 's' : ''} de plus dans la liste, le mieux placé au rang ${ranks[0]}.`
+})
+const together = computed(() => sources.value.length > 1)
+// Des titres de départ trop différents : autant le dire que d'afficher des scores faibles sans un mot.
+const farApart = computed(() => together.value && status.value === 'done' && (ranked.value[0]?.score ?? 1) < 0.45)
 const passing = computed(() => {
   const n = ranked.value.length
   return n > 1 ? `${n} titres passent tes filtres` : `${n} titre passe tes filtres`
@@ -259,8 +268,8 @@ defineExpose({ move, listen, save, queue, whole })
 
     <section class="results" aria-label="Résultats">
       <div class="heading">
-        <h2>{{ sources.length > 1 ? 'Proches de tous à la fois' : 'Morceaux proches' }}</h2>
-        <p v-if="busy || deepening" class="progress" role="status">
+        <h2>{{ together ? `Entre ${origin.replaceAll(' + ', ' et ')}` : 'Morceaux proches' }}</h2>
+        <p v-if="busy" class="progress" role="status">
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
         <p v-else-if="stats?.compared && !filters" class="progress">
@@ -272,7 +281,7 @@ defineExpose({ move, listen, save, queue, whole })
             <Icon name="playlist" :size="18" /><span class="long">Créer une playlist</span><span class="short">Playlist</span>
           </button>
         </div>
-        <span v-if="busy || deepening" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
+        <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />
         </span>
       </div>
@@ -291,6 +300,10 @@ defineExpose({ move, listen, save, queue, whole })
           <Icon name="refresh" :size="16" />Relancer la recherche
         </button>
       </div>
+
+      <p v-if="farApart" class="filtered">
+        Ces titres ont peu en commun : voici ce qui s’en approche le plus. Ouvre un résultat pour voir son lien avec chacun.
+      </p>
 
       <ol v-if="status === 'loading'" class="rows" aria-hidden="true">
         <li v-for="n in 8" :key="n" class="row ghost">
@@ -313,7 +326,9 @@ defineExpose({ move, listen, save, queue, whole })
             v-for="entry in visible"
             :key="entry.track.id"
             :entry="entry"
-            :source="source"
+            :sources="sources"
+            :weights="settings.weights"
+            :fresh="added?.has(entry.track.id)"
             :open="openRow === entry.track.id"
             :refining="status === 'refining'"
             :unmeasured="unmeasured"
@@ -341,11 +356,15 @@ defineExpose({ move, listen, save, queue, whole })
       <button v-if="!silent && ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
         Afficher {{ Math.min(PAGE, ranked.length - shown) }} titres de plus
       </button>
-      <div v-else-if="status === 'done' && !silent && stats?.more" class="deeper">
+      <p v-if="found && !deepening && ranked.length <= shown" class="filtered" role="status">{{ found }}</p>
+      <div v-if="ranked.length <= shown && status === 'done' && !silent && stats?.more" class="deeper">
         <button type="button" class="button" :disabled="deepening" @click="deepen(ids)">
-          <Icon name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}
+          <span v-if="deepening" class="spinner" /><Icon v-else name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}
         </button>
-        <p class="hint">Écoute d’autres candidats et les ajoute à cette liste.</p>
+        <p v-if="deepening" class="hint" role="status">
+          {{ progress.total ? `${progress.done} titres écoutés sur ${progress.total}` : 'Recherche d’autres candidats' }}
+        </p>
+        <p v-else-if="!found" class="hint">Écoute d’autres candidats et les ajoute à cette liste.</p>
       </div>
       <p v-if="filters && ranked.length > 5 && ranked.length <= shown" class="filtered">
         Fin des titres filtrés.

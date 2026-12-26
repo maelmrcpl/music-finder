@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// Adresse de contact, facultative : VITE_CONTACT au moment de la construction.
+const contact = import.meta.env.VITE_CONTACT as string | undefined
 import { SERVICES, useFull } from '../useFull'
 import { useToast } from '../useToast'
 
@@ -33,7 +35,7 @@ function forget() {
       <a href="https://policies.google.com/privacy?hl=fr" target="_blank" rel="noopener noreferrer">Google et YouTube</a>,
       <a href="https://www.spotify.com/fr/legal/privacy-policy/" target="_blank" rel="noopener noreferrer">Spotify</a>,
       <a href="https://www.deezer.com/legal/personal-datas" target="_blank" rel="noopener noreferrer">Deezer</a>.
-      L’usage du lecteur YouTube est aussi soumis aux
+      Music Finder utilise les services API de YouTube. En écoutant une vidéo ou en créant une playlist YouTube, tu acceptes les
       <a href="https://www.youtube.com/t/terms?hl=fr" target="_blank" rel="noopener noreferrer">conditions de YouTube</a>.
     </p>
     <template v-if="accepted.length">
@@ -43,13 +45,18 @@ function forget() {
     <p v-else>Tu n’as donné ton accord à aucun lecteur pour l’instant.</p>
 
     <h2>Extraits et pochettes</h2>
-    <p>Ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP. Ils ne servent qu’à les afficher et à les jouer.</p>
+    <p>Pour comparer les titres, le serveur écoute lui aussi les extraits, puis les efface. Dans ton navigateur, ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP.</p>
 
     <h2>Sur le serveur</h2>
     <p>
       Sans compte, le serveur ne garde rien sur toi : il mémorise les analyses de titres, pas qui les a demandées. Avec un
       compte, il garde ton nom, ton adresse e-mail, ta sélection et tes recherches récentes, transmis par Google ou par
       toi. Une session dure 60 jours. Supprimer ton compte, depuis « Mon compte », efface tout aussitôt.
+    </p>
+    <p>
+      Le site est hébergé par Vercel et les comptes sont enregistrés dans une base Neon. Ces deux sociétés traitent ces
+      données pour faire fonctionner le site. Vercel voit ton adresse IP, qui sert aussi à limiter les demandes trop
+      nombreuses, sans être enregistrée par Music Finder.
     </p>
     <p>
       Quand tu crées une playlist, l’autorisation donnée au service reste dans un cookie de ton navigateur une heure au
@@ -65,8 +72,9 @@ function forget() {
 
     <h2>Tes droits</h2>
     <p>
-      Tu peux consulter, corriger ou effacer tes données depuis le site, et saisir la
-      <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener noreferrer">CNIL</a> si une réponse ne te convient pas.
+      Tu peux consulter ou effacer tes données depuis le site<template v-if="contact">, ou écrire à <a :href="`mailto:${contact}`">{{ contact }}</a></template>. Tu
+      peux aussi saisir la
+      <a href="https://www.cnil.fr/fr/plaintes" target="_blank" rel="noopener noreferrer">CNIL</a> si tu penses que tes droits ne sont pas respectés.
     </p>
   </article>
 </template>

@@ -22,6 +22,7 @@ const active = computed(() => current.value && (state.playing || state.loading))
     @click.stop="toggle(track)"
   >
     <img v-if="track.cover" :src="track.cover" alt="" :width="size" :height="size" loading="lazy" />
+    <span v-if="track.has_preview && size >= 56" class="length" aria-hidden="true">30 s</span>
     <span v-if="track.has_preview" class="glyph">
       <span v-if="current && state.loading" class="spinner" />
       <Icon v-else :name="active ? 'pause' : 'play'" :size="Math.round(size / 2.6)" />

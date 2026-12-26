@@ -35,7 +35,7 @@ from .sources.wikipedia import Wikipedia
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 10
+RESULTS_VERSION = 11
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
 # Playlists et artistes proches par titre de départ, selon le nombre de titres : le total tient dans la fenêtre.
@@ -161,10 +161,10 @@ class Finder:
         refreshing.set(refresh)
         size = SHORTLIST_SIZE * depth
         # La clé Last.fm change les résultats : elle fait partie de l'identité du cache.
-        titles = "+".join(map(str, sorted(ids)))
+        titles = "+".join(map(str, ids))
         cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{int(self.lastfm.enabled)}|{titles}"
         if not refresh and (saved := self.cache.get("results", cache_key)) is not MISSING:
-            yield _origin(sorted(saved["sources"], key=lambda s: ids.index(s["id"])))
+            yield _origin(saved["sources"])
             yield {"type": "results", "tracks": saved["tracks"]}
             yield {"type": "done", "cached": True, "stats": saved["stats"], "warnings": saved["warnings"]}
             return
@@ -646,6 +646,8 @@ class Finder:
         }
         if c.criteria:
             result["criteria"] = c.criteria
+            if len(c.pairs) > 1:
+                result["versus"] = c.pairs  # face à chaque titre de départ, dans leur ordre
             result["score"] = round(total(c.criteria, DEFAULT_WEIGHTS), 4)
         return result
 

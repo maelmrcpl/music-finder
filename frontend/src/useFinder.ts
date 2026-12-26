@@ -53,6 +53,7 @@ export function useFinder() {
   const unmeasured = ref(false) // premiers titres, sans mesure : leur score ne voudrait rien dire
   const deepening = ref(false)
   const depth = ref(1)
+  const added = shallowRef<Set<number> | null>(null) // titres trouvés par la dernière recherche approfondie
   let stop: (() => void) | null = null
   let pending = new Map<number, Match>()
 
@@ -81,6 +82,7 @@ export function useFinder() {
     pending = new Map()
     status.value = 'idle'
     unmeasured.value = deepening.value = false
+    added.value = null
     failure.value = null
     warnings.value = []
     stats.value = null
@@ -138,6 +140,7 @@ export function useFinder() {
       if (event.type === 'update') for (const track of event.tracks) list.set(track.id, track)
       if (event.type === 'done') {
         // Les titres déjà vus restent, même si la nouvelle présélection les a remplacés.
+        added.value = new Set([...list.keys()].filter((id) => !matches.value.has(id)))
         matches.value = new Map([...matches.value, ...list])
         stats.value = { ...event.stats, compared: matches.value.size }
         warnings.value = event.warnings
@@ -149,5 +152,5 @@ export function useFinder() {
   }
 
   onScopeDispose(() => stop?.())
-  return { sources, unmeasured, deepening, deepen, depth, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
+  return { sources, unmeasured, added, deepening, deepen, depth, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
 }

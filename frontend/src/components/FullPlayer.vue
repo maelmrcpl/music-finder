@@ -43,6 +43,7 @@ async function submit() {
     checking.value = false
   }
 }
+const options = ref(false) // sur mobile, la place manque : les réglages se déplient
 const pick = (id: Service) => state.service !== id && choose(id)
 </script>
 
@@ -107,9 +108,10 @@ const pick = (id: Service) => state.service !== id && choose(id)
           <template v-if="next">Ensuite : {{ next.title }}</template>
           <template v-else>Dernier titre de la liste</template>
         </p>
+        <button type="button" class="text-button more-options" :aria-expanded="options" @click="options = !options">Options</button>
       </div>
-      <label v-if="state.queue.length > 1" class="check"><input v-model="onlyWhole" type="checkbox" />Vidéos entières seulement</label>
-      <div v-if="state.sources" class="services">
+      <label v-if="state.queue.length > 1" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Vidéos entières seulement</label>
+      <div v-if="state.sources" class="services" :class="{ tucked: !options }">
         <div class="presets" role="group" aria-label="Écouter avec">
           <button v-for="id in available" :key="id" type="button" :aria-pressed="state.service === id" @click="pick(id)">
             {{ SERVICES[id].name }}

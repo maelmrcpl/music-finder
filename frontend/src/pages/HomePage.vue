@@ -13,15 +13,10 @@ import { useLibrary } from '../useLibrary'
 
 defineEmits<{ select: [id: number] }>()
 const { recents, clearRecents } = useLibrary()
-const { history, listen, forgetHistory } = useFull()
+const { history, resume, forgetHistory } = useFull()
 const { show } = useToast()
 const heard = computed(() => history.value.slice(0, 4))
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
-// La suite de l'écoute : les autres titres de l'historique.
-const again = (index: number) => {
-  const entry = history.value[index]
-  void listen(entry.track, history.value.map((e) => e.track), entry.time)
-}
 const forget = () => show('Historique d’écoute effacé', forgetHistory())
 const source = example.source as Track
 const match = example.match as unknown as Match
@@ -64,8 +59,8 @@ const percent = (value: number) => Math.round(value * 100)
         <button type="button" class="text-button" @click="forget">Effacer</button>
       </div>
       <ul>
-        <li v-for="(entry, index) in heard" :key="entry.track.id">
-          <button type="button" @click="again(index)">
+        <li v-for="entry in heard" :key="entry.track.id">
+          <button type="button" @click="resume(entry)">
             <span class="thumb">
               <img v-if="entry.track.cover" :src="entry.track.cover" alt="" width="64" height="64" />
               <Icon name="play" :size="22" />

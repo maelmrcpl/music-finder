@@ -51,7 +51,7 @@ const services = computed(() => SOURCES.filter((s) => s.id !== 'lastfm' || healt
 
 function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
   const entry = health.value?.sources[id]
-  if (!entry) return { label: 'Pas encore sollicité depuis le lancement', state: 'idle' }
+  if (!entry) return { label: 'Pas encore utilisé', state: 'idle' }
   return entry.ok ? { label: 'Répond', state: 'ok' } : { label: 'En panne au dernier appel', state: 'down' }
 }
 </script>
@@ -65,12 +65,13 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
       critères sur 100. Tes curseurs décident du poids de chacun.
     </p>
     <p>
-      Au départ, la texture et les affinités pèsent le plus. Ce sont les deux critères qui, mesurés sur 565 titres,
-      reconnaissent le mieux ceux que les gens écoutent vraiment ensemble. Le tempo et la tonalité seuls n’y arrivent pas,
+      Au départ, la texture et les affinités pèsent le plus. Ce sont les deux critères qui
+      reconnaissent le mieux les titres que les gens écoutent vraiment ensemble. Le tempo et la tonalité seuls n’y arrivent pas,
       mais comptent beaucoup pour mixer : le préréglage « Mix DJ » les met en avant.
     </p>
     <p>
-      Tu peux partir de deux ou trois titres à la fois : l’outil cherche alors ce qui est proche de tous.
+      Tu peux partir de deux ou trois titres à la fois : l’outil cherche alors ce qui les relie. Un titre
+      proche d’un seul d’entre eux passe après un titre assez proche de chacun.
     </p>
 
     <h2>Extraits et titres entiers</h2>
@@ -86,8 +87,9 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
 
     <h2>Lire le score</h2>
     <p>
-      Le score est la moyenne des cinq critères. Une donnée incertaine compte moins, et une donnée absente ne compte pas.
-      À partir de 60, deux titres sont proches ; à partir de 75, très proches. 100 voudrait dire le même enregistrement.
+      Le score est la moyenne des cinq critères, selon leur poids. Une donnée incertaine y compte moins, et une donnée
+      absente le baisse un peu. À partir de 52, deux titres sont proches ; à partir de 65, très proches. 100 voudrait dire
+      le même enregistrement.
     </p>
 
     <h2>Les cinq critères</h2>

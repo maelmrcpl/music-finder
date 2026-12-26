@@ -23,6 +23,9 @@ export interface Listened {
   duration: number
 }
 const MAX_HISTORY = 12
+const MAX_QUEUE = 80
+const HEARD = 5 // secondes d'écoute avant qu'un titre entre dans l'historique
+const PREVIEW = 31 // durée maximale d'un aperçu
 const MAX_OWN_VIDEOS = 300
 
 const isService = (v: unknown): v is Service => ORDER.includes(v as Service)
@@ -37,6 +40,13 @@ const isVideos = (v: unknown): v is [number, string][] =>
 const accepted = ref<Service[]>(load('ecoute-accord', isServices, []))
 const preferred = ref<Service | null>(load('ecoute-service', (v): v is Service | null => v === null || isService(v), null))
 const history = ref<Listened[]>(load('ecoutes', isHistory, []))
+const isQueue = (v: unknown): v is Playable[] =>
+  Array.isArray(v) && v.every((t: Playable | null) => !!t && Number.isSafeInteger(t.id) && typeof t.title === 'string')
+/** Dernière liste écoutée, pour reprendre avec la suite. */
+const lastQueue = ref<Playable[]>(load('ecoute-file', isQueue, []))
+/** Vidéos que YouTube a refusé de jouer ici, avec la date : inutile de les proposer de nouveau avant une semaine. */
+const isRefused = (v: unknown): v is [string, number][] => Array.isArray(v) && v.every((e) => Array.isArray(e) && typeof e[0] === 'string' && typeof e[1] === 'number')
+const refused = ref(new Map(load('ecoute-refus', isRefused, []).filter(([, at]) => Date.now() - at < 7 * 86_400_000)))
 const ownVideos = ref(new Map(load('ecoute-videos', isVideos, [])))
 /** Écoute continue sans aperçus : les titres sans vidéo entière sont passés. */
 const onlyWhole = ref(load('ecoute-entiers', (v): v is boolean => typeof v === 'boolean', true))
@@ -44,6 +54,8 @@ watch(onlyWhole, (value) => save('ecoute-entiers', value))
 watch(accepted, (value) => save('ecoute-accord', value))
 watch(preferred, (value) => save('ecoute-service', value))
 watch(history, (value) => save('ecoutes', value))
+watch(lastQueue, (value) => save('ecoute-file', value))
+watch(refused, (value) => save('ecoute-refus', [...value].slice(-MAX_OWN_VIDEOS)), { deep: true })
 watch(ownVideos, (value) => save('ecoute-videos', [...value].slice(-MAX_OWN_VIDEOS)))
 
 const state = reactive({
@@ -106,7 +118,7 @@ function lookup(id: number): Promise<FullSources> {
 
 const video = () => {
   const own = state.track && ownVideos.value.get(state.track.id)
-  return [...(own ? [own] : []), ...(state.sources?.youtube ?? [])].find((id) => !tried.value.has(id)) ?? null
+  return [...(own ? [own] : []), ...(state.sources?.youtube ?? [])].find((id) => !tried.value.has(id) && (id === own || !refused.value.has(id))) ?? null
 }
 /** Identifiant du titre chez un service, ou null s'il n'y est pas. */
 const idFor = (service: Service): string | null => {
@@ -231,15 +243,19 @@ const listener = (box: HTMLElement): Listener => {
       step(1)
     },
     failed() {
-      if (heard() && opened === run) fallback(slot!.service)
+      if (!heard() || opened !== run) return
+      const id = slot!.service === 'youtube' && video()
+      if (id) refused.value.set(id, Date.now())
+      if (id) tried.value.add(id)
+      fallback(slot!.service, true)
     },
   }
 }
 
 /** Vidéo bloquée ou service muet : une autre vidéo, puis un autre service. */
-function fallback(service: Service) {
+function fallback(service: Service, noted = false) {
   if (service === 'youtube') {
-    const failed = video()
+    const failed = noted ? null : video()
     if (failed) tried.value.add(failed)
     if (video()) return void drive('youtube')
   }
@@ -328,35 +344,53 @@ function close() {
   })
 }
 
+const slim = ({ id, title, artist, cover, has_preview, loudness }: Playable): Playable => ({
+  id, title, artist, cover, has_preview, loudness, waveform: null,
+})
+
 /** Note où en est l'écoute, pour la reprendre plus tard. */
 function remember() {
-  if (!state.track || state.phase !== 'playing') return
-  const { id, title, artist, cover, has_preview, waveform, loudness } = state.track
+  if (!state.track || state.phase !== 'playing' || opened !== run) return
+  const { id } = state.track
+  const known = history.value.some((e) => e.track.id === id)
+  // Deezer ne dit pas où il en est : on le croit. Ailleurs, un aperçu ou quelques secondes ne comptent pas.
+  if (state.service !== 'deezer' && !known && (state.time < HEARD || state.duration < PREVIEW)) return
+  if (known && !state.duration) return // pas encore démarré : la position retenue reste bonne
   const entry: Listened = {
-    track: { id, title, artist, cover, has_preview, waveform, loudness },
+    track: slim(state.track),
     time: Math.floor(state.time),
     duration: Math.floor(state.duration),
   }
   history.value = [entry, ...history.value.filter((e) => e.track.id !== id)].slice(0, MAX_HISTORY)
+  if (lastQueue.value.map((t) => t.id).join() !== state.queue.slice(0, MAX_QUEUE).map((t) => t.id).join()) {
+    lastQueue.value = state.queue.slice(0, MAX_QUEUE).map((t) => slim(t as Playable))
+  }
+}
+/** Reprend un titre de l'historique, suivi de la liste où il a été écouté si elle est encore connue. */
+function resume({ track, time }: Listened) {
+  const list = lastQueue.value.some((t) => t.id === track.id) ? lastQueue.value : history.value.map((e) => e.track)
+  return listen(track, list, time)
 }
 window.addEventListener('pagehide', remember)
 
 function forgetHistory() {
-  const before = history.value
+  const before = [history.value, lastQueue.value] as const
   history.value = []
-  return () => (history.value = before)
+  lastQueue.value = []
+  return () => ([history.value, lastQueue.value] = before)
 }
 /** Retire l'accord donné aux services : ils ne seront plus chargés sans le redemander. */
 function withdraw() {
   close()
   accepted.value = []
+  refused.value = new Map()
   preferred.value = null
 }
 
 export const useFull = () => ({
   state: readonly(state),
   next, previous, available, history, accepted, onlyWhole,
-  listen, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

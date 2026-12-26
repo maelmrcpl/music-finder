@@ -19,9 +19,9 @@ const contact = import.meta.env.VITE_CONTACT as string | undefined
 
     <h2>Musique et images</h2>
     <p>
-      Music Finder n’héberge, ne copie et ne relaie aucun titre. Les titres entiers sont joués par les lecteurs officiels de
+      Music Finder n’héberge et ne relaie aucun titre. Les titres entiers sont joués par les lecteurs officiels de
       YouTube, Spotify et Deezer, qui rémunèrent les ayants droit. Les extraits de 30 secondes et les pochettes viennent
-      de Deezer, ou d’Apple en secours. Titres, pochettes et marques appartiennent à leurs propriétaires.
+      de Deezer, ou d’Apple en secours ; le serveur analyse ces extraits sans les conserver. Titres, pochettes et marques appartiennent à leurs propriétaires.
     </p>
     <p>
       Music Finder n’est ni affilié à ces services, ni approuvé par eux. Pour signaler une vidéo mise en ligne sans droit,
@@ -39,6 +39,8 @@ const contact = import.meta.env.VITE_CONTACT as string | undefined
 
     <h2>Conditions d’utilisation</h2>
     <p>
+      En utilisant le lecteur YouTube, tu acceptes les
+      <a href="https://www.youtube.com/t/terms?hl=fr" target="_blank" rel="noopener noreferrer">conditions d’utilisation de YouTube</a>.
       Le service est gratuit et fourni tel quel, sans garantie de disponibilité. Les scores sont des estimations. Il est
       interdit de l’interroger de façon automatisée au point de gêner les autres, ou de s’en servir pour copier de la musique.
     </p>

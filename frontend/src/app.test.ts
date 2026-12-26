@@ -433,3 +433,24 @@ test('l’ancien réglage par défaut laisse la place au nouveau, un choix perso
   await openResults()
   expect(read()).toBe(30)
 })
+
+test('plusieurs titres de départ : lien avec chacun, détail face à un seul', async () => {
+  const other = { ...source, id: 7, title: 'Teardrop' }
+  const near = match(1).criteria
+  const far = Object.fromEntries(
+    Object.entries(near).map(([name, c]) => [name, { ...c, score: 0.1, confidence: 1, text: `Loin ${name}` }]),
+  ) as Match['criteria']
+  navigate({ name: 'results', ids: [source.id, 7] })
+  await flushPromises()
+  FakeEventSource.last.send({ type: 'source', track: source, tracks: [source, other] })
+  FakeEventSource.last.send({ type: 'results', tracks: [match(1, { criteria: far, versus: [near, far] })] })
+  FakeEventSource.last.send({ type: 'done', cached: false, stats: { candidates: 9, compared: 1 }, warnings: [] })
+  await flushPromises()
+  expect(wrapper.find('.heading h2').text()).toBe('Entre Last Nite et Teardrop')
+  expect(wrapper.find('.reason').text()).toMatch(/Last Nite : (très )?proche/)
+  expect(wrapper.find('.reason').text()).toContain('Teardrop : éloigné')
+  expect(wrapper.find('.results').text()).toContain('peu en commun')
+  expect(wrapper.find('.criteria').text()).not.toContain('Loin')
+  await wrapper.findAll('.against button')[1].trigger('click')
+  expect(wrapper.find('.criteria').text()).toContain('Loin tempo')
+})

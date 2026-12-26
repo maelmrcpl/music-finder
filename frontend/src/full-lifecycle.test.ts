@@ -162,5 +162,40 @@ test('nouvelles tardives du titre quitté : ni position héritée, ni titre saut
   heard('spotify').progress(101, 200) // après l'ouverture, avant le démarrage
   heard('spotify').ended()
   expect(full.state.track?.id).toBe(b.id)
-  expect(full.history.value.map((e) => [e.track.id, e.time])).toEqual([[b.id, 0], [a.id, 100]])
+  expect(full.history.value.map((e) => [e.track.id, e.time])).toEqual([[a.id, 100]]) // rien d'écouté de B
+})
+
+test('historique : ni aperçu, ni titre à peine lancé, et la reprise garde la liste', async () => {
+  const [a, b, c] = [add(['aaaaaaaaaaa']), add([], SPOTIFY), add(['ccccccccccc'])]
+  await full.listen(a, [a, b, c])
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(3, 200)
+  full.fold()
+  expect(full.history.value).toEqual([])
+  full.unfold()
+  heard('youtube').playing(true)
+  heard('youtube').progress(42, 200)
+  await full.listen(b, [a, b, c])
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(20, 29.7)
+  full.close()
+  expect(full.history.value.map((e) => [e.track.id, e.time])).toEqual([[a.id, 42]])
+  await full.resume(full.history.value[0])
+  expect(full.state.queue.map((t) => t.id)).toEqual([a.id, b.id, c.id])
+  await flushPromises()
+  expect(fake.calls).toContain('youtube:open:aaaaaaaaaaa:42')
+})
+
+test('vidéo refusée par YouTube : plus proposée la fois suivante', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').failed()
+  await flushPromises()
+  fake.calls.length = 0
+  await full.listen(a)
+  await flushPromises()
+  expect(fake.calls.filter((c) => c.includes(':open:'))).toEqual([`spotify:open:${SPOTIFY}:0`])
 })

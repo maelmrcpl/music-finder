@@ -43,6 +43,8 @@ export interface Track {
 
 export interface Match extends Track {
   criteria: Record<Criterion, CriterionResult>
+  /** Avec plusieurs titres de départ : les critères face à chacun, dans le même ordre. */
+  versus?: Record<Criterion, CriterionResult>[]
   score: number
 }
 

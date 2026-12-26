@@ -21,6 +21,13 @@ _SKIPPED = re.compile(
 )
 
 
+def _tidy(line: str) -> str:
+    """Retire ce que l'extraction laisse derrière elle : espaces et parenthèses vides."""
+    line = re.sub(r"\(\s*[;,]?\s*\)", "", line)
+    line = re.sub(r"\(\s+", "(", re.sub(r"\s+([),.])", r"\1", line))
+    return re.sub(r"  +", " ", line)
+
+
 def sections(extract: str) -> list[dict[str, Any]]:
     """[{title, level, paragraphs}], l'introduction en premier, sans les sections vides ou annexes."""
     result: list[dict[str, Any]] = [{"title": "", "level": 1, "paragraphs": []}]
@@ -35,7 +42,7 @@ def sections(extract: str) -> list[dict[str, Any]]:
             if not skipping:
                 result.append({"title": heading.group(2), "level": min(level, 4), "paragraphs": []})
         elif line and not skipping:
-            result[-1]["paragraphs"].append(line)
+            result[-1]["paragraphs"].append(_tidy(line))
     # Un titre sans texte reste s'il introduit des sous-sections.
     return [
         s for i, s in enumerate(result)
