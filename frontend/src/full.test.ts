@@ -231,3 +231,25 @@ test('enchaînement : jamais coupé par une nouvelle demande d’accord', async 
   await flushPromises()
   expect(opened().at(-1)).toBe('youtube:open:ccccccccccc:0')
 })
+
+test('liste sans aucune vidéo entière : les extraits prennent le relais', async () => {
+  const [a, b] = tracks({ spotify: 's'.repeat(22) }, { spotify: 't'.repeat(22) })
+  const full = useFull()
+  full.onlyWhole.value = true
+  await full.listen(a, [a, b], 0, 1)
+  await flushPromises()
+  expect(wrapper.find('.full [role=alert]').text()).toContain('Plus aucun titre')
+  await wrapper.find('.full [role=alert] .button').trigger('click')
+  await flushPromises()
+  expect(full.state.track).toBeNull()
+  expect(usePlayer().state.track?.id).toBe(a.id)
+  expect(usePlayer().state.chain).toBe(true)
+  usePlayer().setChain(false)
+})
+
+test('avant l’accord, on annonce qu’un titre sans vidéo peut se limiter à 30 secondes', async () => {
+  const [a] = tracks({ spotify: 's'.repeat(22) })
+  await useFull().listen(a)
+  await flushPromises()
+  expect(wrapper.find('.ask').text()).toContain('sinon 30 secondes')
+})

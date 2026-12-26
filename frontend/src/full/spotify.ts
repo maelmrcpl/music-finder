@@ -7,7 +7,7 @@ interface Playback {
   position: number
   duration: number
 }
-type Message = { from: 'spotify' } & ({ type: 'ready' } | { type: 'failed' } | Playback)
+type Message = { from: 'spotify' } & ({ type: 'ready' } | { type: 'loaded' } | { type: 'failed' } | Playback)
 
 const END = 400 // ms : Spotify s'arrête parfois juste avant la fin annoncée
 
@@ -33,6 +33,7 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   function receive({ source, origin, data }: MessageEvent<Message>) {
     if (source !== frame.contentWindow || origin !== location.origin || data?.from !== 'spotify') return
     if (data.type === 'failed') return listener.failed(false)
+    if (data.type === 'loaded') return listener.alive() // affiché : au pire, on peut y cliquer soi-même
     if (data.type === 'ready') {
       ready = true
       return start()

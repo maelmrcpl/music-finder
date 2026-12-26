@@ -1757,9 +1757,6 @@ kbd {
   .line {
     padding-left: 12px;
   }
-  .reason > span + span {
-    display: none;
-  }
   .detail {
     padding: 4px 14px 16px;
   }
@@ -1986,6 +1983,7 @@ kbd {
   min-width: 0;
 }
 .full.youtube .stage {
+  width: 100%; /* sans quoi la hauteur minimale élargirait la vidéo hors du cadre */
   aspect-ratio: 16 / 9;
   min-height: 200px;
 }
@@ -2124,6 +2122,10 @@ kbd {
   }
   .tucked {
     display: none !important;
+  }
+  /* Un extrait est lancé : le titre entier, en pause, lui laisse la place et revient après. */
+  .watching-folded.listening .full {
+    display: none;
   }
 }
 
@@ -2380,7 +2382,7 @@ kbd {
   }
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 960px) {
   .watching .home {
     padding-left: 386px;
   }
@@ -2430,6 +2432,22 @@ kbd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .menu-more > summary {
+    white-space: normal;
+  }
+}
+.menu-more > div .apart {
+  margin-top: 4px;
+  border-top-color: var(--line);
+  border-radius: 0 0 8px 8px;
+}
+.quick .lacking {
+  opacity: 0.55;
+}
+.results .heading > .progress {
+  margin-top: 4px;
+}
+@media (max-width: 640px) {
+  .example .actions .button {
     white-space: normal;
   }
 }

@@ -10,13 +10,22 @@
   let wanted = null // { id, at } : titre et seconde de départ
   let held = false // pause demandée avant que le lecteur soit prêt
 
+  // Spotify refuse parfois de jouer juste après s'être dit prêt : on insiste, sauf s'il a démarré ou qu'on a mis en pause.
+  let insisting
+  const play = (left = 6) => {
+    clearTimeout(insisting)
+    if (held || !left) return
+    controller.play()
+    insisting = setTimeout(play, 1500, left - 1)
+  }
+
   const open = () => {
     if (!api || !wanted) return
     const uri = `spotify:track:${wanted.id}`
     if (controller) {
       if (!ready) return
       controller.loadUri(uri, false, wanted.at)
-      controller.play()
+      play()
       return
     }
     const first = wanted
@@ -25,13 +34,15 @@
       created.addListener('ready', () => {
         if (ready) return
         ready = true
+        tell({ type: 'loaded' })
         if (held) return
-        if (wanted === first && !wanted.at) created.play()
+        if (wanted === first && !wanted.at) play()
         else open()
       })
-      created.addListener('playback_update', ({ data }) =>
-        tell({ type: 'state', id: String(data.playingURI || '').split(':').pop() || wanted.id, paused: !!data.isPaused, position: Number(data.position) || 0, duration: Number(data.duration) || 0 }),
-      )
+      created.addListener('playback_update', ({ data }) => {
+        if (!data.isPaused && data.duration > 0) clearTimeout(insisting)
+        tell({ type: 'state', id: String(data.playingURI || '').split(':').pop() || wanted.id, paused: !!data.isPaused, position: Number(data.position) || 0, duration: Number(data.duration) || 0 })
+      })
     })
   }
 
@@ -48,6 +59,7 @@
     }
     if (data.type === 'pause') {
       held = true
+      clearTimeout(insisting)
       controller?.pause()
     }
   })

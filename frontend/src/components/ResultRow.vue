@@ -16,7 +16,7 @@ defineEmits<{ toggle: []; explore: [id: number]; listen: [track: Track]; add: [i
 
 const { selectedIds, toggleSaved } = useLibrary()
 const { state } = usePlayer()
-const { state: full } = useFull()
+const { state: full, withoutVideo } = useFull()
 const track = computed(() => props.entry.track)
 /* Avec plusieurs titres de départ, on compare à un seul à la fois : la moyenne ne s'explique pas. */
 const against = ref(0)
@@ -89,8 +89,9 @@ const fame = computed(() => {
       <button
         type="button"
         class="icon whole"
+        :class="{ lacking: withoutVideo.has(track.id) }"
         :aria-label="`Écouter ${track.title} en entier`"
-        title="Écouter en entier"
+        :title="withoutVideo.has(track.id) ? 'Pas de vidéo entière : Spotify ou Deezer, 30 secondes sans compte' : 'Écouter en entier'"
         @click="$emit('listen', track)"
       >
         <Icon name="full" /><span class="word" aria-hidden="true">Entier</span>
@@ -150,10 +151,10 @@ const fame = computed(() => {
         <button type="button" class="button" @click="$emit('explore', track.id)">
           <Icon name="search" :size="18" />Partir de ce titre
         </button>
-        <button v-if="canAdd" type="button" class="button" title="Chercher ce qui est proche des deux à la fois" @click="$emit('add', track.id)">
+        <button v-if="canAdd" type="button" class="text-button" title="Chercher ce qui est proche des deux à la fois" @click="$emit('add', track.id)">
           <Icon name="plus" :size="18" />Ajouter au départ
         </button>
-        <button type="button" class="button" @click="$emit('artist', track.id)">
+        <button type="button" class="text-button" @click="$emit('artist', track.id)">
           <Icon name="book" :size="18" />Lire sur l’artiste
         </button>
         <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }} (ouvre Deezer)</a>

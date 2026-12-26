@@ -13,7 +13,7 @@ import { useLibrary } from '../useLibrary'
 
 defineEmits<{ select: [id: number] }>()
 const { recents, clearRecents } = useLibrary()
-const { history, resume, forgetHistory } = useFull()
+const { history, listen, resume, forgetHistory } = useFull()
 const { show } = useToast()
 const heard = computed(() => history.value.slice(0, 4))
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -79,7 +79,10 @@ const percent = (value: number) => Math.round(value * 100)
     <section class="example" aria-labelledby="example-title">
       <div class="bar">
         <h2 id="example-title">Un exemple réel</h2>
-        <button type="button" class="button" @click="$emit('select', source.id)">Voir les morceaux proches de {{ source.title }}</button>
+        <div class="actions">
+          <button type="button" class="button" @click="listen(match)"><Icon name="full" :size="18" />Écouter {{ match.artist }} en entier</button>
+          <button type="button" class="button" @click="$emit('select', source.id)">Voir les morceaux proches de {{ source.title }}</button>
+        </div>
       </div>
       <div class="pair">
         <PlayButton :track="source" :size="72" />

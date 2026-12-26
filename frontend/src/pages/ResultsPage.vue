@@ -49,6 +49,7 @@ const found = computed(() => {
   if (!ranks.length) return 'Aucun nouveau titre avec tes réglages.'
   return `${ranks.length} titre${ranks.length > 1 ? 's' : ''} de plus dans la liste, le mieux placé au rang ${ranks[0]}.`
 })
+const joined = (names: string[]) => new Intl.ListFormat('fr', { type: 'conjunction' }).format(names)
 const together = computed(() => sources.value.length > 1)
 // Des titres de départ trop différents : autant le dire que d'afficher des scores faibles sans un mot.
 const farApart = computed(() => together.value && status.value === 'done' && (ranked.value[0]?.score ?? 1) < 0.45)
@@ -74,7 +75,6 @@ const add = (id: number) => {
   adding.value = false
 }
 const removeSource = (id: number) => emit('explore', ...props.ids.filter((i) => i !== id))
-const origin = computed(() => sources.value.map((s) => s.title).join(' + '))
 
 /** Écoute en entier, à partir d'un titre, dans l'ordre affiché. */
 function listenFull(track?: Track) {
@@ -163,7 +163,7 @@ function makePlaylist() {
   const mine = new Set(props.ids)
   const tracks = ranked.value.map((r) => r.track)
   emit('export', {
-    name: `Proche de ${origin.value}`.slice(0, 100),
+    name: `Proche de ${joined(sources.value.map((s) => s.title))}`.slice(0, 100),
     tracks: settings.hideSource ? tracks : [...sources.value, ...tracks.filter((t) => !mine.has(t.id))],
     pick: true,
   })
@@ -268,7 +268,7 @@ defineExpose({ move, listen, save, queue, whole })
 
     <section class="results" aria-label="Résultats">
       <div class="heading">
-        <h2>{{ together ? `Entre ${origin.replaceAll(' + ', ' et ')}` : 'Morceaux proches' }}</h2>
+        <h2>{{ together ? `Entre ${joined(sources.map((s) => s.title))}` : 'Morceaux proches' }}</h2>
         <p v-if="busy" class="progress" role="status">
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
@@ -353,10 +353,10 @@ defineExpose({ move, listen, save, queue, whole })
         <p v-else>Recherche des titres sur Deezer…</p>
       </div>
 
+      <p v-if="found && !deepening" class="filtered" role="status">{{ found }}</p>
       <button v-if="!silent && ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
         Afficher {{ Math.min(PAGE, ranked.length - shown) }} titres de plus
       </button>
-      <p v-if="found && !deepening" class="filtered" role="status">{{ found }}</p>
       <div v-if="ranked.length <= shown && status === 'done' && !silent && stats?.more" class="deeper">
         <button type="button" class="button" :disabled="deepening" @click="deepen(ids)">
           <span v-if="deepening" class="spinner" /><Icon v-else name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}

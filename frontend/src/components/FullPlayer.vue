@@ -4,7 +4,7 @@ import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
 import Icon from './Icon.vue'
 
-const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry } = useFull()
+const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry, listenExcerpts } = useFull()
 
 const stage = ref<HTMLElement>()
 // La scène n'existe que pendant une écoute.
@@ -75,6 +75,10 @@ const pick = (id: Service) => state.service !== id && choose(id)
       <div v-else-if="state.phase === 'asking' && service" class="cover-stage ask">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
         <p v-if="state.message" role="status">{{ state.message }}</p>
+        <p v-if="state.service !== 'youtube'">
+          {{ state.message ? '' : 'Pas de vidéo entière connue pour ce titre.' }}
+          Avec {{ service.name }} : en entier si tu y es connecté, sinon 30 secondes.
+        </p>
         <button type="button" class="button primary" @click="accept"><Icon name="play" :size="18" />Écouter avec {{ service.name }}</button>
         <p class="hint">
           Le lecteur vient de {{ service.name }}, qui peut déposer des cookies. Ton accord est retenu, et se retire dans
@@ -83,7 +87,10 @@ const pick = (id: Service) => state.service !== id && choose(id)
       </div>
       <div v-else-if="state.phase === 'failed'" class="cover-stage" role="alert">
         <p>{{ state.message }}</p>
-        <button type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
+        <button v-if="state.exhausted" type="button" class="button primary" @click="listenExcerpts">
+          <Icon name="play" :size="18" />Écouter les extraits
+        </button>
+        <button v-else type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
       </div>
     </div>
 

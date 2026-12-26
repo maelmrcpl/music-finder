@@ -65,6 +65,8 @@ const state = reactive({
   sources: null as FullSources | null,
   phase: 'idle' as 'idle' | 'searching' | 'asking' | 'playing' | 'failed',
   message: '',
+  /** Fin de liste faute de vidéos entières : les extraits restent possibles. */
+  exhausted: false,
   playing: false,
   /** Replié : arrêté et masqué. Un lecteur YouTube n'a pas le droit de jouer sans être visible. */
   folded: false,
@@ -92,12 +94,14 @@ let watchdog: ReturnType<typeof setTimeout> | undefined
 const down = new Map<Service, number>() // services muets, et jusqu'à quand on les évite
 const AVOID = 120_000
 const isDown = (service: Service) => (down.get(service) ?? 0) > Date.now()
-const SILENCE = 12 // secondes sans nouvelles avant de passer à un autre service
+const SILENCE = 15 // secondes sans nouvelles avant de passer à un autre service
 let run = 0 // une demande plus récente rend caduques les réponses des précédentes
 let resumeAt = 0
 let chained: 1 | -1 | 0 = 0 // titre arrivé par enchaînement, et non choisi
 const tried = ref(new Set<string>()) // vidéos qui ont échoué pour ce titre
 const found = new Map<number, Promise<FullSources>>()
+/** Titres dont on sait qu'ils n'ont pas de vidéo entière. */
+const withoutVideo = reactive(new Set<number>())
 
 const excerpts = usePlayer()
 // Un seul son à la fois : un extrait lancé met le titre entier en pause.
@@ -115,7 +119,10 @@ function lookup(id: number): Promise<FullSources> {
   const asked = fetchFull(id)
   found.set(id, asked)
   // Réponse partielle ou en échec : elle sera redemandée.
-  asked.then((sources) => sources.complete === false && found.delete(id), () => found.delete(id))
+  asked.then((sources) => {
+    if (sources.complete === false) found.delete(id)
+    else if (!sources.youtube.length) withoutVideo.add(id)
+  }, () => found.delete(id))
   return asked
 }
 
@@ -144,7 +151,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   Object.assign(state, {
     track,
     queue: list.some((t) => t.id === track.id) ? [...list] : [track, ...list],
-    sources: null, phase: 'searching', message: '', playing: false, folded: false, time: at, duration: 0,
+    sources: null, phase: 'searching', message: '', exhausted: false, playing: false, folded: false, time: at, duration: 0,
   })
   try {
     const sources = await lookup(track.id)
@@ -156,7 +163,9 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     const asks = accepted.value.length > 0 && !accepted.value.includes(service!)
     if (following && ((onlyWhole.value && !video()) || asks)) {
       if (following > 0 ? next.value : previous.value) return step(following)
-      return fail('Aucun autre titre de la liste ne peut s’écouter en entier ici.')
+      fail('Plus aucun titre de la liste n’a de vidéo entière.')
+      state.exhausted = true
+      return
     }
   } catch (error) {
     if (mine !== run) return
@@ -331,6 +340,15 @@ function useVideo(id: string) {
   start('youtube')
 }
 
+/** Joue les extraits de la liste à la suite, quand les titres entiers manquent. */
+function listenExcerpts() {
+  const first = state.queue.find((t) => t.has_preview)
+  close()
+  if (!first) return
+  excerpts.setChain(true)
+  excerpts.play(first as Playable)
+}
+
 /** Nouvel essai après un échec, en oubliant ce qui n'avait pas répondu. */
 function retry() {
   if (!state.track) return
@@ -424,7 +442,7 @@ function withdraw() {
 export const useFull = () => ({
   state: readonly(state),
   next, previous, available, history, accepted, onlyWhole,
-  listen, resume, retry, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

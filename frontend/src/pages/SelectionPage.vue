@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
 import { asCsv, asText, download } from '../exports'
@@ -13,6 +14,12 @@ const { available, user } = useAccount()
 const { selection, toggleSaved, clearSelection } = useLibrary()
 const { show } = useToast()
 const { listen, state: full } = useFull()
+
+const menu = ref<HTMLDetailsElement>()
+const shut = () => menu.value && (menu.value.open = false)
+const outside = (event: PointerEvent) => !menu.value?.contains(event.target as Node) && shut()
+onMounted(() => document.addEventListener('pointerdown', outside))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 
 async function copy() {
   try {
@@ -35,7 +42,7 @@ async function copy() {
         <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
           <Icon name="playlist" :size="18" />Créer une playlist
         </button>
-        <details class="menu-more" @click="($event.currentTarget as HTMLDetailsElement).open && ($event.target as HTMLElement).closest('button') && (($event.currentTarget as HTMLDetailsElement).open = false)">
+        <details ref="menu" class="menu-more" @click="($event.target as HTMLElement).closest('button') && shut()" @keydown.esc="shut">
           <summary class="button">Exporter ou vider<Icon name="chevron" :size="16" /></summary>
           <div>
         <button type="button" class="button" @click="copy"><Icon name="copy" :size="18" />Copier la liste</button>
@@ -45,7 +52,7 @@ async function copy() {
         <button type="button" class="button" @click="download('selection.csv', asCsv(selection), 'text/csv')">
           <Icon name="download" :size="18" />CSV
         </button>
-        <button type="button" class="button" @click="clearSelection"><Icon name="trash" :size="18" />Vider</button>
+        <button type="button" class="button apart" @click="clearSelection"><Icon name="trash" :size="18" />Vider</button>
           </div>
         </details>
       </div>

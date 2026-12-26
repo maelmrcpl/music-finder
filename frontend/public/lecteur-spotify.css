@@ -1,2 +1,4 @@
+/* Même thème que le site : sans cela, le navigateur peint un fond blanc derrière le lecteur. */
+:root { color-scheme: light dark; }
 body { margin: 0; overflow: hidden; background: transparent; }
-iframe { display: block; }
+iframe { display: block; color-scheme: light; }

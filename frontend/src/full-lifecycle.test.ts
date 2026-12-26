@@ -104,10 +104,10 @@ test('service muet : un autre prend le relais, et le dit', async () => {
   const a = add(['aaaaaaaaaaa'], SPOTIFY)
   fake.gates.youtube = new Promise(() => undefined)
   void full.listen(a)
-  await vi.advanceTimersByTimeAsync(13_000)
+  await vi.advanceTimersByTimeAsync(16_000)
   expect(fake.calls).toContain(`spotify:open:${SPOTIFY}:0`)
   expect(full.state.message).toContain('voici Spotify') // déjà accepté : le message reste
-  await vi.advanceTimersByTimeAsync(13_000) // Spotify ne dit rien non plus
+  await vi.advanceTimersByTimeAsync(16_000) // Spotify ne dit rien non plus
   expect(full.state.service).toBe('deezer')
 })
 

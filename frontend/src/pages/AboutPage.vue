@@ -71,7 +71,7 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
     </p>
     <p>
       Tu peux partir de deux ou trois titres à la fois : l’outil cherche alors ce qui les relie. Un titre
-      proche d’un seul d’entre eux passe après un titre assez proche de chacun.
+      proche d’un seul d’entre eux passe souvent après un titre assez proche de chacun.
     </p>
 
     <h2>Extraits et titres entiers</h2>
