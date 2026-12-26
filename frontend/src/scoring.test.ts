@@ -27,18 +27,18 @@ const match = (id: number, artist: string, score: number, bpm = 120, popularity 
   } as unknown as Match
 }
 const tracks = [match(1, 'A', 0.5), match(2, 'A', 0.9), match(3, 'A', 0.7), match(4, 'B', 0.6)]
-const NONE: RankOptions = { perArtist: 0, excludeArtist: null, popularity: 'all', nearTempo: null, nearKey: false }
+const NONE: RankOptions = { perArtist: 0, excludeArtists: [], popularity: 'all', nearTempo: null, nearKey: false }
 const ids = (options: Partial<RankOptions>, list = tracks) =>
   rank(list, DEFAULT_WEIGHTS, { ...NONE, ...options }).map((r) => r.track.id)
 
 test('classe du plus proche au moins proche', () => {
-  assert.deepEqual(ids({ perArtist: 0, excludeArtist: null }), [2, 3, 4, 1])
+  assert.deepEqual(ids({ perArtist: 0, excludeArtists: [] }), [2, 3, 4, 1])
 })
 test('garde les meilleurs titres de chaque artiste', () => {
-  assert.deepEqual(ids({ perArtist: 1, excludeArtist: null }), [2, 4])
+  assert.deepEqual(ids({ perArtist: 1, excludeArtists: [] }), [2, 4])
 })
 test('masque un artiste', () => {
-  assert.deepEqual(ids({ perArtist: 0, excludeArtist: 'A' }), [4])
+  assert.deepEqual(ids({ perArtist: 0, excludeArtists: ['A'] }), [4])
 })
 test('résume les raisons sans répéter les chiffres', () => {
   const [best] = rank(tracks, DEFAULT_WEIGHTS, NONE)

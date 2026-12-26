@@ -11,7 +11,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from backend.app.config import ROOT
-from backend.app.security import HEADERS
+from backend.app.security import HEADERS, SPOTIFY_HEADERS, SPOTIFY_PAGE
 
 START = """
 from fastapi.testclient import TestClient
@@ -59,8 +59,9 @@ def test_les_copies_des_fichiers_pyi_sont_a_jour():
 
 def test_l_interface_garde_les_memes_en_tetes_de_securite():
     rules = json.loads((ROOT / "vercel.json").read_text())["headers"]
-    everywhere = next(r for r in rules if r["source"] == "/((?!api/).*)")
-    assert {h["key"]: h["value"] for h in everywhere["headers"]} == HEADERS
+    by_source = {r["source"]: {h["key"]: h["value"] for h in r["headers"]} for r in rules}
+    assert by_source["/((?!api/|lecteur-spotify\\.html).*)"] == HEADERS
+    assert by_source[SPOTIFY_PAGE] == SPOTIFY_HEADERS
 
 
 def test_aucune_dependance_oubliee():

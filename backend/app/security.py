@@ -10,6 +10,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 POLICY = "; ".join([
     "default-src 'self'",
+    # Lecteurs officiels, chargés seulement après l'accord de l'utilisateur. YouTube : deux chemins précis.
+    "script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/",
+    "frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://widget.deezer.com",
     "img-src 'self' data: https://*.dzcdn.net https://api.deezer.com",
     "media-src 'self' https://*.dzcdn.net https://audio-ssl.itunes.apple.com",
     "style-src 'self'",
@@ -23,10 +26,28 @@ HEADERS = {
     "Content-Security-Policy": POLICY,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
+
+# Le script de Spotify a besoin d'« eval » : il vit dans une page à part, seule à l'autoriser, sans aucune donnée.
+SPOTIFY_PAGE = "/lecteur-spotify.html"
+SPOTIFY_HEADERS = HEADERS | {
+    "Content-Security-Policy": "; ".join([
+        "default-src 'none'",
+        "script-src 'self' 'unsafe-eval' https://open.spotify.com/embed/iframe-api/ https://embed-cdn.spotifycdn.com/_next/static/",
+        "style-src 'self'",
+        "style-src-attr 'unsafe-inline'",
+        "frame-src https://open.spotify.com",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ]),
+    "X-Frame-Options": "SAMEORIGIN",
+}
+
+# YouTube refuse de jouer sans savoir quel site l'intègre : le référent se limite au nom du site.
 
 CALLBACK = re.compile(r"/api/connect/\w+/callback")
 
@@ -43,7 +64,8 @@ class SecurityHeaders:
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                for name, value in HEADERS.items():
+                chosen = SPOTIFY_HEADERS if scope["path"] == SPOTIFY_PAGE else HEADERS
+                for name, value in chosen.items():
                     headers.setdefault(name, value)
                 if scope["path"].startswith("/assets/"):
                     # Noms de fichiers signés par leur contenu : gardables indéfiniment.

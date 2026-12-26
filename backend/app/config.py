@@ -32,6 +32,8 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "").strip() or (
 # Une même application Google sert à la connexion et à l'export vers YouTube.
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+# Clé d'API simple : complète la recherche de vidéos pour l'écoute intégrale.
+YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY", "").strip()
 SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
 SOUNDCLOUD_CLIENT_ID = os.environ.get("SOUNDCLOUD_CLIENT_ID", "").strip()
 SOUNDCLOUD_CLIENT_SECRET = os.environ.get("SOUNDCLOUD_CLIENT_SECRET", "").strip()

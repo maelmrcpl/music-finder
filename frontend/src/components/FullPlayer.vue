@@ -1,0 +1,132 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { checkVideo } from '../api'
+import { SERVICES, useFull, type Service } from '../useFull'
+import Icon from './Icon.vue'
+
+const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, listen } = useFull()
+
+const stage = ref<HTMLElement>()
+// La scène n'existe que pendant une écoute.
+watch(stage, (element) => attach(element ?? null), { flush: 'post' })
+onBeforeUnmount(() => attach(null))
+
+const service = computed(() => (state.service ? SERVICES[state.service] : null))
+// Spotify et Deezer n'offrent que 30 s à qui n'est pas connecté chez eux : on le dit dès qu'on le voit.
+const previewOnly = computed(() => state.service === 'spotify' && state.phase === 'playing' && state.duration > 0 && state.duration < 31)
+const searchLink = computed(
+  () => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${state.track?.artist} ${state.track?.title}`)}`,
+)
+
+/* Vidéo indiquée par l'utilisateur */
+const pasting = ref(false)
+const link = ref('')
+const problem = ref('')
+const checking = ref(false)
+watch(() => state.track?.id, () => {
+  pasting.value = false
+  link.value = problem.value = ''
+})
+async function submit() {
+  const id = state.track?.id
+  checking.value = true
+  problem.value = ''
+  try {
+    const video = await checkVideo(link.value.trim())
+    if (state.track?.id !== id) return
+    pasting.value = false
+    link.value = ''
+    useVideo(video.id)
+  } catch (error) {
+    problem.value = error instanceof TypeError ? 'Le serveur ne répond pas.' : (error as Error).message
+  } finally {
+    checking.value = false
+  }
+}
+const pick = (id: Service) => state.service !== id && choose(id)
+</script>
+
+<template>
+  <section v-if="state.track" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
+    <header>
+      <button v-if="state.folded" type="button" class="round small" :aria-label="`Reprendre ${state.track.title} en entier`" @click="unfold">
+        <Icon name="play" :size="18" />
+      </button>
+      <p class="now">
+        <strong>{{ state.track.title }}</strong>
+        <span>{{ state.folded ? 'Titre entier en pause' : state.track.artist }}</span>
+      </p>
+      <button v-if="!state.folded" type="button" class="icon" aria-label="Mettre en pause et réduire" title="Mettre en pause et réduire" @click="fold">
+        <Icon name="chevron" :size="18" />
+      </button>
+      <button type="button" class="icon" aria-label="Fermer le lecteur entier" title="Fermer" @click="close">
+        <Icon name="close" :size="18" />
+      </button>
+    </header>
+
+    <div v-show="!state.folded" class="screen">
+      <!-- Rien ne se pose sur le lecteur du service : les messages le remplacent ou se placent dessous. -->
+      <div v-show="state.phase === 'playing'" ref="stage" class="stage" />
+      <div v-if="state.phase === 'searching'" class="cover-stage" role="status">
+        <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
+        <p><span class="spinner" />Recherche du titre entier</p>
+      </div>
+      <div v-else-if="state.phase === 'asking' && service" class="cover-stage ask">
+        <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
+        <p v-if="state.message" role="status">{{ state.message }}</p>
+        <button type="button" class="button primary" @click="accept"><Icon name="play" :size="18" />Écouter avec {{ service.name }}</button>
+        <p class="hint">
+          Le lecteur vient de {{ service.name }}, qui peut déposer des cookies. Ton accord est retenu, et se retire dans
+          « Confidentialité ».
+        </p>
+      </div>
+      <div v-else-if="state.phase === 'failed'" class="cover-stage" role="alert">
+        <p>{{ state.message }}</p>
+        <button type="button" class="button" @click="listen(state.track, [...state.queue])"><Icon name="refresh" :size="18" />Réessayer</button>
+      </div>
+    </div>
+
+    <footer v-show="!state.folded">
+      <p v-if="state.message && state.phase === 'playing'" class="hint" role="status">{{ state.message }}</p>
+      <p v-if="previewOnly" class="hint" role="status">
+        Spotify ne joue que 30 secondes ici.
+        <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">Connecte-toi à Spotify</a>
+        dans ce navigateur pour le titre entier<template v-if="!onlyWhole">, ou coche « Vidéos entières seulement »</template>.
+      </p>
+      <p v-else-if="state.service === 'deezer' && state.phase === 'playing'" class="hint">
+        Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
+      </p>
+      <div class="row-of-tools">
+        <button type="button" class="icon" :disabled="!previous" aria-label="Titre entier précédent" title="Titre précédent" @click="step(-1)">
+          <Icon name="previous" :size="18" />
+        </button>
+        <button type="button" class="icon" :disabled="!next" aria-label="Titre entier suivant" title="Titre suivant" @click="step(1)">
+          <Icon name="next" :size="18" />
+        </button>
+        <p class="upcoming">
+          <template v-if="next">Ensuite : {{ next.title }}</template>
+          <template v-else>Dernier titre de la liste</template>
+        </p>
+      </div>
+      <label v-if="state.queue.length > 1" class="check"><input v-model="onlyWhole" type="checkbox" />Vidéos entières seulement</label>
+      <div v-if="state.sources" class="services">
+        <div class="presets" role="group" aria-label="Écouter avec">
+          <button v-for="id in available" :key="id" type="button" :aria-pressed="state.service === id" @click="pick(id)">
+            {{ SERVICES[id].name }}
+          </button>
+        </div>
+        <button type="button" class="text-button" :aria-expanded="pasting" @click="pasting = !pasting">
+          {{ available.includes('youtube') ? 'Mauvaise vidéo ?' : 'Ajouter une vidéo' }}
+        </button>
+      </div>
+      <form v-if="pasting" class="paste" @submit.prevent="submit">
+        <label>
+          <span>Lien YouTube du bon titre. <a :href="searchLink" target="_blank" rel="noopener noreferrer">Le chercher sur YouTube</a></span>
+          <input v-model="link" type="text" inputmode="url" maxlength="300" required autocomplete="off" placeholder="https://youtu.be/…" />
+        </label>
+        <button type="submit" class="button" :disabled="checking">{{ checking ? 'Vérification' : 'Utiliser' }}</button>
+        <p v-if="problem" class="error" role="alert">{{ problem }}</p>
+      </form>
+    </footer>
+  </section>
+</template>

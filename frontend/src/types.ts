@@ -47,7 +47,9 @@ export interface Match extends Track {
 }
 
 /** Ce qu'il faut pour jouer un extrait. */
-export type Playable = Pick<Track, 'id' | 'title' | 'artist' | 'cover' | 'has_preview' | 'waveform' | 'loudness'>
+export type Playable = Pick<Track, 'id' | 'title' | 'artist' | 'cover' | 'has_preview' | 'loudness'> & {
+  waveform: readonly number[] | null
+}
 
 export interface Suggestion {
   id: number
@@ -60,8 +62,9 @@ export interface Suggestion {
 
 export type StreamEvent =
   | { type: 'progress'; stage: string; message: string; done: number; total: number }
-  | { type: 'source'; track: Track }
-  | { type: 'results'; tracks: Match[] }
+  | { type: 'source'; track: Track; tracks?: Track[] }
+  /** `unmeasured` : premiers titres liés, montrés avant toute mesure. */
+  | { type: 'results'; tracks: Match[]; unmeasured?: boolean }
   | { type: 'update'; tracks: Match[] }
   | { type: 'done'; cached: boolean; stats: Stats; warnings: string[] }
   | { type: 'failure'; message: string; retry: boolean }
@@ -71,6 +74,8 @@ export interface Stats {
   compared?: number
   analysed?: number
   seconds?: number
+  /** Il reste des titres à écouter en cherchant plus loin. */
+  more?: boolean
 }
 
 export const CRITERION_INFO: Record<Criterion, { label: string; hint: string }> = {

@@ -2,31 +2,41 @@ import { ref } from 'vue'
 
 export type Route =
   | { name: 'home' }
-  | { name: 'results'; id: number }
+  | { name: 'results'; ids: number[] }
+  | { name: 'artist'; id: number }
   | { name: 'selection' }
   | { name: 'about' }
   | { name: 'account' }
+  | { name: 'privacy' }
+  | { name: 'legal' }
   | { name: 'missing' }
+
+export const MAX_SOURCES = 3
+/** Pages sans paramètre, par leur nom dans l'adresse. */
+const PAGES = {
+  selection: 'selection', 'a-propos': 'about', compte: 'account', confidentialite: 'privacy', 'mentions-legales': 'legal',
+} as const
+const isId = (id: number) => Number.isSafeInteger(id) && id > 0 && id < 1e15
 
 function read(): Route {
   if (!['/', '/index.html'].includes(location.pathname)) return { name: 'missing' }
   const params = new URLSearchParams(location.search)
-  const id = Number(params.get('titre'))
-  if (Number.isSafeInteger(id) && id > 0 && id < 1e15) return { name: 'results', id }
-  const page = params.get('page')
-  if (page === 'selection') return { name: 'selection' }
-  if (page === 'a-propos') return { name: 'about' }
-  if (page === 'compte') return { name: 'account' }
-  return params.has('titre') || page ? { name: 'missing' } : { name: 'home' }
+  // « titre=1,2 » : plusieurs titres de départ.
+  const ids = [...new Set((params.get('titre') ?? '').split(',').map(Number))]
+  if (ids.length <= MAX_SOURCES && ids.every(isId)) return { name: 'results', ids }
+  const artist = Number(params.get('artiste'))
+  if (isId(artist)) return { name: 'artist', id: artist }
+  const page = params.get('page') as keyof typeof PAGES | null
+  if (page && Object.hasOwn(PAGES, page)) return { name: PAGES[page] }
+  return params.has('titre') || params.has('artiste') || page ? { name: 'missing' } : { name: 'home' }
 }
 
 export function href(route: Route): string {
-  if (route.name === 'results') return `/?titre=${route.id}`
-  if (route.name === 'selection') return '/?page=selection'
-  if (route.name === 'about') return '/?page=a-propos'
-  if (route.name === 'account') return '/?page=compte'
+  if (route.name === 'home') return '/'
+  if (route.name === 'results') return `/?titre=${route.ids.join(',')}`
+  if (route.name === 'artist') return `/?artiste=${route.id}`
   if (route.name === 'missing') return location.pathname + location.search
-  return '/'
+  return `/?page=${Object.entries(PAGES).find(([, name]) => name === route.name)![0]}`
 }
 
 export const route = ref<Route>(read())

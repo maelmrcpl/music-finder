@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { suggest } from '../api'
 import type { Suggestion } from '../types'
 import Icon from './Icon.vue'
 
-const props = defineProps<{ large?: boolean }>()
+const props = defineProps<{ large?: boolean; label?: string }>()
 const emit = defineEmits<{ select: [track: Suggestion] }>()
 
+const list = useId() // deux recherches peuvent coexister sur la page
 const query = ref('')
 const items = ref<Suggestion[]>([])
 const active = ref(-1)
@@ -21,7 +22,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let request: AbortController | null = null
 
 const isLink = computed(() => /^\s*(https?:\/\/|(www\.|open\.|link\.|m\.|music\.)?(deezer|spotify|youtube|youtu)\.)/i.test(query.value))
-const activeId = computed(() => (open.value && active.value >= 0 ? `suggestion-${active.value}` : undefined))
+const activeId = computed(() => (open.value && active.value >= 0 ? `${list}-${active.value}` : undefined))
 
 watch(query, (value) => {
   clearTimeout(timer)
@@ -89,7 +90,7 @@ function move(step: number) {
   if (!items.value.length) return
   open.value = true
   active.value = (active.value + step + items.value.length) % items.value.length
-  void nextTick(() => document.getElementById(`suggestion-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
+  void nextTick(() => document.getElementById(`${list}-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
 }
 
 onBeforeUnmount(() => {
@@ -113,12 +114,12 @@ defineExpose({ focus: () => input.value?.focus() })
       role="combobox"
       autocomplete="off"
       spellcheck="false"
-      aria-label="Rechercher un titre"
+      :aria-label="props.label ?? 'Rechercher un titre'"
       aria-autocomplete="list"
-      aria-controls="suggestions"
+      :aria-controls="list"
       :aria-expanded="open"
       :aria-activedescendant="activeId"
-      :placeholder="props.large ? 'Artiste, titre ou lien' : 'Chercher un titre'"
+      :placeholder="props.label ?? (props.large ? 'Artiste, titre ou lien' : 'Chercher un titre')"
       @focus="open = items.length > 0 || !!message"
       @blur="leave"
       @keydown.down.prevent="move(1)"
@@ -128,10 +129,10 @@ defineExpose({ focus: () => input.value?.focus() })
     />
     <span v-if="busy" class="spinner" role="status" aria-label="Recherche en cours" />
     <div v-show="open && (items.length || message)" class="menu">
-      <ul v-if="items.length" id="suggestions" role="listbox" aria-label="Titres trouvés">
+      <ul v-if="items.length" :id="list" role="listbox" aria-label="Titres trouvés">
         <li
           v-for="(item, index) in items"
-          :id="`suggestion-${index}`"
+          :id="`${list}-${index}`"
           :key="item.id"
           role="option"
           :aria-selected="index === active"

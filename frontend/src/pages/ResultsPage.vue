@@ -3,24 +3,28 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
 import ResultRow from '../components/ResultRow.vue'
+import SearchBox from '../components/SearchBox.vue'
 import WeightControls from '../components/WeightControls.vue'
 import { CRITERIA, type Track } from '../types'
 import { DEFAULT_WEIGHTS } from '../scoring'
 import type { ExportRequest } from '../pendingExport'
-import { positionToRestore } from '../route'
+import { MAX_SOURCES, positionToRestore } from '../route'
 import { useFinder, views } from '../useFinder'
+import { useFull } from '../useFull'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
 
 const PAGE = 20
-const props = defineProps<{ id: number }>()
-const emit = defineEmits<{ source: [track: Track]; explore: [id: number]; home: []; export: [request: ExportRequest] }>()
+const props = defineProps<{ ids: number[] }>()
+const viewKey = props.ids.join(',')
+const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { sources, unmeasured, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
+const full = useFull()
 const position = positionToRestore()
-const view = position ? views.get(props.id) : undefined
+const view = position ? views.get(viewKey) : undefined
 const openRow = ref<number | null>(view?.open ?? null)
 const touched = ref(!!view)
 const shown = ref(view?.shown ?? PAGE)
@@ -44,11 +48,31 @@ const passing = computed(() => {
   return n > 1 ? `${n} titres passent tes filtres` : `${n} titre passe tes filtres`
 })
 
-watch(source, (track, before) => {
-  if (!track) return
-  emit('source', track)
-  if (track.id !== before?.id) remember(track)
+let remembered = false
+watch(sources, (tracks) => {
+  if (!tracks.length) return
+  emit('source', tracks)
+  if (remembered) return
+  remembered = true
+  for (const track of [...tracks].reverse()) remember(track)
 })
+
+/* Titres de départ */
+const adding = ref(false)
+const canAdd = computed(() => sources.value.length > 0 && sources.value.length < MAX_SOURCES)
+const add = (id: number) => {
+  if (!props.ids.includes(id)) emit('explore', ...props.ids, id)
+  adding.value = false
+}
+const removeSource = (id: number) => emit('explore', ...props.ids.filter((i) => i !== id))
+const origin = computed(() => sources.value.map((s) => s.title).join(' + '))
+
+/** Écoute en entier, à partir d'un titre, dans l'ordre affiché. */
+function listenFull(track?: Track) {
+  const list = ranked.value.map((r) => r.track)
+  const first = track ?? list[0]
+  if (first) void full.listen(first, list)
+}
 
 const row = (id: number | null) => (id ? list.value?.querySelector<HTMLElement>(`[data-track="${id}"]`) : null)
 const focusedId = () => Number(document.activeElement?.closest<HTMLElement>('[data-track]')?.dataset.track) || null
@@ -86,8 +110,8 @@ if (view) {
     },
   )
 }
-load(props.id)
-onBeforeUnmount(() => views.set(props.id, { shown: shown.value, open: openRow.value }))
+load(props.ids)
+onBeforeUnmount(() => views.set(viewKey, { shown: shown.value, open: openRow.value }))
 
 async function toggleRow(id: number) {
   touched.value = true
@@ -126,15 +150,23 @@ function save() {
 /** Les titres dans l'ordre affiché, après celui de départ, sauf si son artiste est masqué. */
 function makePlaylist() {
   if (!source.value) return
+  const mine = new Set(props.ids)
   const tracks = ranked.value.map((r) => r.track)
   emit('export', {
-    name: `Proche de ${source.value.title}`,
-    tracks: settings.hideSource ? tracks : [source.value, ...tracks],
+    name: `Proche de ${origin.value}`.slice(0, 100),
+    tracks: settings.hideSource ? tracks : [...sources.value, ...tracks.filter((t) => !mine.has(t.id))],
     pick: true,
   })
 }
 const queue = () => ranked.value.map((r) => r.track)
-defineExpose({ move, listen, save, queue })
+/** Raccourci E : le résultat ciblé en entier, sinon pause ou reprise, sinon toute la liste. */
+function whole() {
+  const track = focused()
+  if (track) listenFull(track)
+  else if (full.state.track) full.toggle()
+  else listenFull()
+}
+defineExpose({ move, listen, save, queue, whole })
 </script>
 
 <template>
@@ -144,7 +176,7 @@ defineExpose({ move, listen, save, queue })
       <p class="intro">{{ failure.message }}</p>
     </div>
     <div class="actions">
-      <button v-if="failure.retry" type="button" class="button" @click="load(id)">
+      <button v-if="failure.retry" type="button" class="button" @click="load(ids)">
         <Icon name="refresh" :size="18" />Réessayer
       </button>
       <button type="button" class="button" @click="emit('home')">
@@ -171,9 +203,27 @@ defineExpose({ move, listen, save, queue })
             <button type="button" class="text-button" :aria-pressed="savedSource" @click="toggleSaved(source)">
               <Icon name="bookmark" :size="16" :filled="savedSource" />{{ savedSource ? 'Dans ma sélection' : 'Ajouter à ma sélection' }}
             </button>
-            <a class="text-button" :href="source.link" target="_blank" rel="noopener noreferrer">
-              <Icon name="external" :size="16" />Deezer
-            </a>
+            <button type="button" class="text-button" @click="full.listen(source, [source, ...ranked.map((r) => r.track)])">
+              <Icon name="full" :size="16" />Écouter en entier
+            </button>
+            <button type="button" class="text-button" @click="emit('artist', source.id)">
+              <Icon name="book" :size="16" />Lire sur l’artiste
+            </button>
+          </div>
+          <ul v-if="sources.length > 1" class="others" aria-label="Autres titres de départ">
+            <li v-for="other in sources.slice(1)" :key="other.id">
+              <PlayButton :track="other" :size="40" />
+              <span class="names"><strong>{{ other.title }}</strong><span>{{ other.artist }}</span></span>
+              <button type="button" class="icon" :aria-label="`Retirer ${other.title} du départ`" title="Retirer du départ" @click="removeSource(other.id)">
+                <Icon name="close" :size="16" />
+              </button>
+            </li>
+          </ul>
+          <div v-if="canAdd" class="add-source">
+            <SearchBox v-if="adding" label="Autre titre de départ" autofocus @select="add($event.id)" />
+            <button v-else type="button" class="button" title="Chercher ce qui est proche de plusieurs titres à la fois" @click="adding = true">
+              <Icon name="plus" :size="18" />Ajouter un titre de départ
+            </button>
           </div>
         </template>
         <template v-else>
@@ -197,23 +247,26 @@ defineExpose({ move, listen, save, queue })
           <span v-if="filters" class="count">{{ filters }} filtre{{ filters > 1 ? 's' : '' }}</span>
           <Icon name="chevron" class="chevron" :size="18" />
         </summary>
-        <WeightControls :settings="settings" :source-artist="source?.artist ?? 'l’artiste de départ'" />
+        <WeightControls :settings="settings" :source-artist="[...new Set(sources.map((s) => s.artist))].join(' et ') || 'l’artiste de départ'" />
       </details>
     </aside>
 
     <section class="results" aria-label="Résultats">
       <div class="heading">
-        <h2>Morceaux proches</h2>
-        <p v-if="busy" class="progress" role="status">
+        <h2>{{ sources.length > 1 ? 'Proches de tous à la fois' : 'Morceaux proches' }}</h2>
+        <p v-if="busy || deepening" class="progress" role="status">
           {{ progress.total ? `${progress.message} ${progress.done}/${progress.total}` : progress.message }}
         </p>
         <p v-else-if="stats?.compared && !filters" class="progress">
           {{ tally }}
         </p>
-        <button v-if="!busy && !silent && ranked.length" type="button" class="button make" aria-label="Créer une playlist" @click="makePlaylist">
-          <Icon name="playlist" :size="18" /><span class="long">Créer une playlist</span><span class="short">Playlist</span>
-        </button>
-        <span v-if="busy" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
+        <div v-if="!silent && ranked.length" class="make">
+          <button type="button" class="button primary" @click="listenFull()"><Icon name="full" :size="18" />Tout écouter</button>
+          <button v-if="!busy" type="button" class="button" aria-label="Créer une playlist" @click="makePlaylist">
+            <Icon name="playlist" :size="18" /><span class="long">Créer une playlist</span><span class="short">Playlist</span>
+          </button>
+        </div>
+        <span v-if="busy || deepening" class="track" :class="{ waiting: !progress.total }" aria-hidden="true">
           <span :style="{ transform: `scaleX(${progress.total ? progressRatio : 0.3})` }" />
         </span>
       </div>
@@ -224,11 +277,11 @@ defineExpose({ move, listen, save, queue })
 
       <div v-if="failure" class="notice" role="alert">
         <p>{{ failure.message }} Les résultats affichés sont incomplets.</p>
-        <button type="button" class="text-button" @click="load(id)"><Icon name="refresh" :size="16" />Réessayer</button>
+        <button type="button" class="text-button" @click="load(ids)"><Icon name="refresh" :size="16" />Réessayer</button>
       </div>
       <div v-if="warnings.length" class="notice">
         <p v-for="warning in warnings" :key="warning">{{ warning }}</p>
-        <button type="button" class="text-button" @click="load(id, true)">
+        <button type="button" class="text-button" @click="load(ids, true)">
           <Icon name="refresh" :size="16" />Relancer la recherche
         </button>
       </div>
@@ -257,6 +310,11 @@ defineExpose({ move, listen, save, queue })
             :source="source"
             :open="openRow === entry.track.id"
             :refining="status === 'refining'"
+            :unmeasured="unmeasured"
+            :can-add="canAdd"
+            @listen="listenFull"
+            @add="add"
+            @artist="emit('artist', $event)"
             @toggle="toggleRow(entry.track.id)"
             @explore="emit('explore', $event)"
           />
@@ -277,7 +335,13 @@ defineExpose({ move, listen, save, queue })
       <button v-if="!silent && ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
         Afficher {{ Math.min(PAGE, ranked.length - shown) }} titres de plus
       </button>
-      <p v-else-if="filters && ranked.length > 5" class="filtered">
+      <div v-else-if="status === 'done' && !silent && stats?.more" class="deeper">
+        <button type="button" class="button" :disabled="deepening" @click="deepen(ids)">
+          <Icon name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}
+        </button>
+        <p class="hint">Écoute d’autres candidats et les ajoute à cette liste.</p>
+      </div>
+      <p v-if="filters && ranked.length > 5 && ranked.length <= shown" class="filtered">
         Fin des titres filtrés.
         <button type="button" class="text-button" @click="clearFilters">Retirer les filtres</button>
       </p>

@@ -281,7 +281,7 @@ test('Deezer et Apple Music passent par le service de transfert', async () => {
 const source = example.source as Track
 async function openResults(count: number) {
   await openApp()
-  navigate({ name: 'results', id: source.id })
+  navigate({ name: 'results', ids: [source.id] })
   await flushPromises()
   const tracks = Array.from({ length: count }, (_, i) => ({
     ...(example.match as unknown as Match), id: i + 1, title: `Titre ${i + 1}`, artist: `Artiste ${i + 1}`, isrc: null,

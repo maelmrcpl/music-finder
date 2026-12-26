@@ -1,0 +1,54 @@
+// Page à part pour le lecteur officiel de Spotify : son script a besoin d'« eval », que le reste du site interdit.
+// Elle n'échange avec le site que des ordres simples : ouvrir, lire, mettre en pause.
+(() => {
+  if (window.parent === window) return
+  const tell = (message) => window.parent.postMessage({ from: 'spotify', ...message }, location.origin)
+  let api = null
+  let controller = null
+  let ready = false
+  let wanted = ''
+
+  const open = () => {
+    if (!api || !wanted) return
+    const uri = `spotify:track:${wanted}`
+    if (controller) {
+      if (!ready) return
+      controller.loadUri(uri)
+      controller.play()
+      return
+    }
+    const first = wanted
+    api.createController(document.getElementById('lecteur'), { uri, width: '100%', height: '152' }, (created) => {
+      controller = created
+      created.addListener('ready', () => {
+        if (ready) return
+        ready = true
+        if (wanted === first) created.play()
+        else open()
+      })
+      created.addListener('playback_update', ({ data }) =>
+        tell({ type: 'state', paused: !!data.isPaused, position: Number(data.position) || 0, duration: Number(data.duration) || 0 }),
+      )
+    })
+  }
+
+  window.addEventListener('message', ({ source, origin, data }) => {
+    if (source !== window.parent || origin !== location.origin || !data) return
+    if (data.type === 'open' && /^[A-Za-z0-9]{22}$/.test(data.id)) {
+      wanted = data.id
+      open()
+    }
+    if (data.type === 'play') controller?.resume()
+    if (data.type === 'pause') controller?.pause()
+  })
+
+  window.onSpotifyIframeApiReady = (loaded) => {
+    api = loaded
+    open()
+  }
+  const script = document.createElement('script')
+  script.src = 'https://open.spotify.com/embed/iframe-api/v1'
+  script.onerror = () => tell({ type: 'failed' })
+  document.head.append(script)
+  tell({ type: 'ready' })
+})()

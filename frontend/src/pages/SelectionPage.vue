@@ -4,6 +4,7 @@ import PlayButton from '../components/PlayButton.vue'
 import { asCsv, asText, download } from '../exports'
 import type { ExportRequest } from '../pendingExport'
 import { useAccount } from '../useAccount'
+import { useFull } from '../useFull'
 import { useLibrary } from '../useLibrary'
 import { useToast } from '../useToast'
 
@@ -11,6 +12,7 @@ defineEmits<{ explore: [id: number]; home: []; account: []; export: [request: Ex
 const { available, user } = useAccount()
 const { selection, toggleSaved, clearSelection } = useLibrary()
 const { show } = useToast()
+const { listen, state: full } = useFull()
 
 async function copy() {
   try {
@@ -27,7 +29,10 @@ async function copy() {
     <div class="heading">
       <h1 tabindex="-1">Ma sélection</h1>
       <div v-if="selection.length" class="actions">
-        <button type="button" class="button primary" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
+        <button type="button" class="button primary" @click="listen(selection[0], selection)">
+          <Icon name="full" :size="18" />Tout écouter
+        </button>
+        <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
           <Icon name="playlist" :size="18" />Créer une playlist
         </button>
         <button type="button" class="button" @click="copy"><Icon name="copy" :size="18" />Copier la liste</button>
@@ -43,7 +48,7 @@ async function copy() {
 
     <template v-if="selection.length">
       <p class="intro">
-        Fais-en une playlist Spotify, YouTube, Deezer, Apple Music ou SoundCloud.
+        Écoute-la ici en entier, ou fais-en une playlist Spotify, YouTube, Deezer, Apple Music ou SoundCloud.
         <template v-if="user">Ta sélection est enregistrée dans ton compte.</template>
         <template v-else-if="available">
           Ta sélection est enregistrée dans ce navigateur.
@@ -52,7 +57,7 @@ async function copy() {
         <template v-else>Ta sélection est enregistrée dans ce navigateur.</template>
       </p>
       <ol class="rows">
-        <li v-for="track in selection" :key="track.id" class="row saved">
+        <li v-for="track in selection" :key="track.id" class="row saved" :class="{ current: full.track?.id === track.id }">
           <PlayButton :track="track" :size="56" />
           <span class="names">
             <strong>{{ track.title }}</strong>
@@ -71,16 +76,15 @@ async function copy() {
           >
             <Icon name="search" :size="18" />
           </button>
-          <a
+          <button
+            type="button"
             class="icon"
-            :href="track.link"
-            target="_blank"
-            rel="noopener noreferrer"
-            :aria-label="`Ouvrir ${track.title} dans Deezer`"
-            title="Ouvrir dans Deezer"
+            :aria-label="`Écouter ${track.title} en entier`"
+            title="Écouter en entier"
+            @click="listen(track, selection)"
           >
-            <Icon name="external" :size="18" />
-          </a>
+            <Icon name="full" :size="20" />
+          </button>
           <button
             type="button"
             class="icon"
@@ -96,7 +100,7 @@ async function copy() {
     <div v-else class="message">
       <p>
         Garde ici les titres qui te plaisent : le marque-page <Icon name="bookmark" :size="18" /> est au bout de chaque
-        résultat. Tu pourras ensuite en faire une playlist sur ton service de musique.
+        résultat. Tu pourras ensuite les écouter à la suite, ou en faire une playlist sur ton service de musique.
       </p>
       <button type="button" class="button" @click="$emit('home')">
         <Icon name="search" :size="18" />Chercher un titre

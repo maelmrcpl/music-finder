@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from ..cache import Cache
@@ -60,6 +61,20 @@ class ReccoBeats:
         if failures:
             raise SourceError("reccobeats", failures[0].message, failures[0].status, partial=result)
         return result
+
+    async def spotify_id(self, isrc: str) -> str | None:
+        """Identifiant Spotify d'un enregistrement."""
+
+        async def produce() -> str | None:
+            data = await self.http.json("reccobeats", f"{API}/track", params={"ids": isrc})
+            with expecting("reccobeats"):
+                for row in data["content"]:
+                    found = (row.get("href") or "").rsplit("/", 1)[-1]
+                    if re.fullmatch(r"[A-Za-z0-9]{22}", found):
+                        return found
+            return None
+
+        return await self.cache.remember("rb_spotify", isrc, 30 * DAY, produce)
 
     async def track_by_spotify_id(self, spotify_id: str) -> dict[str, Any] | None:
         async def produce() -> dict[str, Any] | None:

@@ -1,19 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onErrorCaptured, onMounted, ref, watch } from 'vue'
 import ExportDialog from './components/ExportDialog.vue'
+import FullPlayer from './components/FullPlayer.vue'
 import Icon from './components/Icon.vue'
 import PlayerBar from './components/PlayerBar.vue'
 import SearchBox from './components/SearchBox.vue'
 import example from './example.json'
 import AboutPage from './pages/AboutPage.vue'
 import AccountPage from './pages/AccountPage.vue'
+import ArtistPage from './pages/ArtistPage.vue'
 import HomePage from './pages/HomePage.vue'
+import LegalPage from './pages/LegalPage.vue'
+import PrivacyPage from './pages/PrivacyPage.vue'
 import ResultsPage from './pages/ResultsPage.vue'
 import SelectionPage from './pages/SelectionPage.vue'
 import { takePending } from './pendingExport'
 import { href, navigate, route, takeNews, type Route } from './route'
 import type { Playable, Track } from './types'
 import { useAccount } from './useAccount'
+import { useFull } from './useFull'
 import { useLibrary } from './useLibrary'
 import { usePlayer } from './usePlayer'
 import { useToast } from './useToast'
@@ -22,6 +27,7 @@ const { selection } = useLibrary()
 const { toast, show, dismiss } = useToast()
 const { available, user, start, catchUp } = useAccount()
 const { state: playing, resume, setQueue } = usePlayer()
+const full = useFull()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
@@ -30,14 +36,18 @@ const main = ref<HTMLElement>()
 const offline = ref(!navigator.onLine)
 const crashed = ref(false)
 
-const explore = (id: number) => navigate({ name: 'results', id })
+const explore = (...ids: number[]) => navigate({ name: 'results', ids })
+const readArtist = (id: number) => navigate({ name: 'artist', id })
 const go = (event: MouseEvent, to: Route) => {
   if (event.metaKey || event.ctrlKey || event.shiftKey) return // nouvel onglet : on laisse faire
   event.preventDefault()
   navigate(to)
 }
-const key = computed(() => (route.value.name === 'results' ? `results-${route.value.id}` : route.value.name))
-const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder' }
+const key = computed(() => {
+  const to = route.value
+  return to.name === 'results' ? `results-${to.ids}` : to.name === 'artist' ? `artist-${to.id}` : to.name
+})
+const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder', artist: 'Music Finder', privacy: 'Confidentialité · Music Finder', legal: 'Mentions légales · Music Finder' }
 
 watch(
   key,
@@ -55,10 +65,12 @@ watch(
   { immediate: true },
 )
 
-function onSource(track: Track) {
-  source.value = track
-  document.title = `${track.title}, ${track.artist} · Music Finder`
+function onSource(tracks: Track[]) {
+  source.value = tracks[0]
+  const [{ title, artist }] = tracks
+  document.title = `${tracks.length > 1 ? tracks.map((t) => t.title).join(' + ') : `${title}, ${artist}`} · Music Finder`
 }
+const onArtist = (name: string) => (document.title = `${name} · Music Finder`)
 
 function shortcuts(event: KeyboardEvent) {
   if (event.metaKey || event.ctrlKey || event.altKey) return
@@ -71,6 +83,7 @@ function shortcuts(event: KeyboardEvent) {
     j: () => results.value?.move(1),
     k: () => results.value?.move(-1),
     p: () => (results.value ? results.value.listen() : resume()),
+    e: () => (results.value ? results.value.whole() : full.toggle()),
     s: () => results.value?.save(),
     c: () => player.value?.compare(),
   }
@@ -81,6 +94,14 @@ function shortcuts(event: KeyboardEvent) {
 }
 // Le lecteur recouvre le bas de la page : la colonne de réglages en tient compte.
 watch(() => !!playing.track, (open) => document.documentElement.classList.toggle('listening', open), { immediate: true })
+watch(
+  () => (full.state.track ? (full.state.folded ? 'folded' : 'open') : ''),
+  (value) => {
+    document.documentElement.classList.toggle('watching', value === 'open')
+    document.documentElement.classList.toggle('watching-folded', value === 'folded')
+  },
+  { immediate: true },
+)
 const setOffline = () => {
   offline.value = !navigator.onLine
   if (!offline.value) void start()
@@ -172,6 +193,9 @@ const reload = () => location.reload()
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
     <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" @account="navigate({ name: 'account' })" @export="playlist?.open($event)" />
     <AboutPage v-else-if="route.name === 'about'" />
+    <PrivacyPage v-else-if="route.name === 'privacy'" />
+    <LegalPage v-else-if="route.name === 'legal'" />
+    <ArtistPage v-else-if="route.name === 'artist'" :id="route.id" :key="key" @explore="explore" @home="navigate({ name: 'home' })" @title="onArtist" />
     <AccountPage v-else-if="route.name === 'account'" @selection="navigate({ name: 'selection' })" />
     <section v-else-if="route.name === 'missing'" class="page">
       <h1 tabindex="-1">Page introuvable</h1>
@@ -180,8 +204,13 @@ const reload = () => location.reload()
         <Icon name="search" :size="18" />Chercher un titre
       </button>
     </section>
-    <ResultsPage v-else :id="route.id" :key="key" ref="results" @source="onSource" @explore="explore" @home="navigate({ name: 'home' })" @export="playlist?.open($event)" />
+    <ResultsPage v-else :ids="route.ids" :key="key" ref="results" @source="onSource" @explore="explore" @artist="readArtist" @home="navigate({ name: 'home' })" @export="playlist?.open($event)" />
   </main>
+  <footer class="site">
+    <a :href="href({ name: 'about' })" @click="go($event, { name: 'about' })">Comment ça marche</a>
+    <a :href="href({ name: 'privacy' })" @click="go($event, { name: 'privacy' })">Confidentialité</a>
+    <a :href="href({ name: 'legal' })" @click="go($event, { name: 'legal' })">Mentions légales</a>
+  </footer>
   <ExportDialog ref="playlist" />
 
   <div class="dock">
@@ -191,6 +220,7 @@ const reload = () => location.reload()
         <button v-if="toast.undo" type="button" @click="toast.undo(), dismiss()">Annuler</button>
       </p>
     </div>
+    <FullPlayer />
     <PlayerBar ref="player" :source="source" />
   </div>
 </template>

@@ -3,7 +3,10 @@ import type { Criterion, CriterionResult, Match, Weights } from './types.ts'
 const ORDER: Criterion[] = ['tempo', 'harmony', 'mood', 'texture', 'culture']
 const COVERAGE_FLOOR = 0.6
 
-export const DEFAULT_WEIGHTS: Weights = { tempo: 20, harmony: 15, mood: 25, texture: 25, culture: 15 }
+/** Fondés sur une mesure : voir DEFAULT_WEIGHTS dans backend/app/scoring/engine.py. */
+export const DEFAULT_WEIGHTS: Weights = { tempo: 10, harmony: 5, mood: 15, texture: 40, culture: 30 }
+/** Réglage par défaut des premières versions : gardé sans avoir été choisi, il laisse la place au nouveau. */
+export const FORMER_DEFAULT: Weights = { tempo: 20, harmony: 15, mood: 25, texture: 25, culture: 15 }
 
 export const PRESETS: { id: string; label: string; weights: Weights }[] = [
   { id: 'balanced', label: 'Équilibré', weights: DEFAULT_WEIGHTS },
@@ -45,7 +48,7 @@ export type Popularity = 'all' | 'no-hits' | 'gems'
 
 export interface RankOptions {
   perArtist: number // 0 : sans limite
-  excludeArtist: string | null
+  excludeArtists: string[]
   popularity: Popularity
   nearTempo: number | null // BPM de référence, ou null pour ne pas filtrer
   nearKey: boolean
@@ -62,7 +65,7 @@ export function mixableTempo(a: number, b: number): boolean {
 }
 
 function accepts(track: Match, options: RankOptions): boolean {
-  if (options.excludeArtist && track.artist === options.excludeArtist) return false
+  if (options.excludeArtists.includes(track.artist)) return false
   if (options.popularity === 'no-hits' && track.popularity >= HIT) return false
   if (options.popularity === 'gems' && track.popularity >= GEM) return false
   if (options.nearTempo && !(track.bpm && mixableTempo(options.nearTempo, track.bpm))) return false

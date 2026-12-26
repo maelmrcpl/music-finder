@@ -25,6 +25,8 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, "
     "expires DOUBLE PRECISION NOT NULL)",
     "CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
+    # Rien de personnel ici : correspondances entre titres et vidéos, partagées par tous.
+    "CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, data TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)",
 )
 
 
@@ -151,3 +153,22 @@ class Store:
             return self._do(lambda run: run(sql, user_id, text).rowcount) == 1
         sql = "UPDATE libraries SET version = version + 1, data = ? WHERE user_id = ? AND version = ?"
         return self._do(lambda run: run(sql, text, user_id, version).rowcount) == 1
+
+    # ------------------------------------------------------- mémoire partagée
+
+    def recall(self, key: str) -> Any:
+        row = self._do(lambda run: run(
+            "SELECT data FROM shared WHERE key = ? AND expires > ?", key, time.time(),
+        ).fetchone())
+        return json.loads(row[0]) if row else None
+
+    def keep(self, key: str, value: Any, seconds: float) -> None:
+        def work(run: Callable[..., Any]) -> None:
+            now = time.time()
+            run("DELETE FROM shared WHERE expires < ?", now)
+            run(
+                "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
+                key, json.dumps(value), now + seconds,
+            )
+
+        self._do(work)

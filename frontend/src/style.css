@@ -1924,3 +1924,386 @@ kbd {
     transition: none;
   }
 }
+
+/* Titres entiers : lecteur officiel d'un service. À gauche, au-dessus des réglages, pour laisser les résultats visibles. */
+.full {
+  position: relative;
+  width: min(420px, 100vw);
+  margin: 0 auto 12px max(12px, calc((100vw - 1240px) / 2 + 12px));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+.full > header,
+.row-of-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.full > header {
+  padding: 8px 8px 8px 14px;
+}
+.full .now {
+  flex: 1;
+}
+.full .icon:hover {
+  background: var(--hover);
+}
+.icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.round.small {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-right: 6px;
+}
+/* YouTube : au moins 200 × 200 px, et 16/9 de préférence. */
+.stage {
+  background: #000;
+}
+.full.youtube .stage {
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+}
+.full:not(.youtube) .stage {
+  min-height: 152px;
+  padding: 0 8px;
+  background: none;
+}
+.stage iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+.full.youtube .stage iframe {
+  height: 100%;
+}
+.cover-stage {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  min-height: 236px;
+  padding: 16px 24px;
+  border-block: 1px solid var(--line);
+  background: var(--page);
+  text-align: center;
+}
+.cover-stage img {
+  border-radius: 8px;
+}
+.cover-stage p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cover-stage .hint {
+  display: block;
+  max-width: 44ch;
+}
+.full > footer {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 12px;
+}
+.upcoming {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.full .check {
+  font-size: 0.875rem;
+}
+.full .services {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.full .presets {
+  margin: 0;
+}
+.paste {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.paste label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+.paste input {
+  height: 40px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+}
+.paste .error {
+  grid-column: 1 / -1;
+  color: var(--alert);
+  font-size: 0.875rem;
+}
+@media (min-width: 960px) {
+  /* Bord droit aligné sur la colonne de réglages : les résultats restent entièrement libres. */
+  .full {
+    --edge: calc(max(0px, (100vw - 1240px) / 2) + 350px);
+    width: min(480px, calc(var(--edge) - 12px));
+    margin-left: calc(var(--edge) - min(480px, var(--edge) - 12px));
+  }
+  .watching {
+    --dock: 420px;
+  }
+  .watching-folded {
+    --dock: 76px;
+  }
+  .watching-folded.listening {
+    --dock: 140px;
+  }
+}
+@media (max-width: 959px) {
+  .full {
+    width: 100%;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: 0 -8px 24px -12px rgb(0 0 0 / 0.35);
+  }
+  .full:not(.folded):last-child {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .full.youtube .stage {
+    max-height: 42dvh;
+    width: 100%;
+  }
+  .watching body {
+    padding-bottom: 260px;
+  }
+}
+
+/* Titres de départ supplémentaires */
+.others,
+.add-source {
+  grid-column: 1 / -1;
+}
+.others {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.others li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 10px;
+}
+.others .glyph {
+  right: 2px;
+  bottom: 2px;
+}
+.add-source .button {
+  width: 100%;
+}
+.line .whole {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.line .whole:hover {
+  background: var(--track);
+}
+.make {
+  display: flex;
+  gap: 8px;
+}
+.deeper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 14px;
+}
+
+/* Reprise de l'écoute */
+.resume ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.resume li button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.resume li button:hover {
+  background: var(--hover);
+}
+.thumb {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  background: var(--track);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+}
+.thumb svg {
+  position: absolute;
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: rgb(18 21 20 / 0.82);
+  color: #fff;
+}
+.resume .names {
+  flex: 1;
+  padding: 8px 14px 10px 0;
+}
+.heard {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--track);
+}
+.heard > span {
+  display: block;
+  height: 100%;
+  background: var(--match);
+}
+
+/* Lecture d'un article */
+.reading {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 680px);
+  gap: 56px;
+}
+.reading > article {
+  grid-column: 2;
+}
+.reading > aside {
+  grid-row: 1;
+}
+.reading aside h2 {
+  margin-bottom: 8px;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.reading aside a {
+  display: block;
+  padding: 5px 0;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  text-decoration: none;
+}
+.reading aside a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.reading .text {
+  margin: 28px 0;
+  font-size: 1.125rem;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.reading .text p + p {
+  margin-top: 1em;
+}
+.reading .text :is(h2, h3, h4) {
+  margin: 1.8em 0 0.5em;
+  font-size: 1.125rem;
+  font-weight: 680;
+  line-height: 1.25;
+  scroll-margin-top: 90px;
+}
+.reading .text h2 {
+  font-size: 1.5rem;
+  font-stretch: 108%;
+}
+.reading .text h3 {
+  font-size: 1.25rem;
+}
+.reading .text h2 + h3 {
+  margin-top: 0.6em;
+}
+.read {
+  position: fixed;
+  z-index: 11;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+}
+.read > span {
+  display: block;
+  height: 100%;
+  background: var(--match);
+  transform-origin: left;
+}
+@media (max-width: 959px) {
+  .reading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .reading > article {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .reading > aside {
+    display: none;
+  }
+}
+
+/* Pied de page */
+.site {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  max-width: 1240px;
+  margin: -90px auto 0;
+  padding: 0 24px 90px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+.site a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  text-decoration: none;
+}
+.site a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .line .whole {
+    width: 32px;
+    height: 32px;
+  }
+  .make .button {
+    padding: 0 12px;
+  }
+}

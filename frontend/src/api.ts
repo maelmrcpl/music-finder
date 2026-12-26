@@ -38,15 +38,44 @@ export async function fetchHealth(): Promise<Health> {
   return response.json()
 }
 
+/** Où écouter un titre en entier : identifiants pour chaque lecteur officiel. */
+export interface FullSources {
+  youtube: string[]
+  spotify: string | null
+  deezer: number
+}
+async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+export const fetchFull = (id: number) => get<FullSources>(`/api/full/${id}`)
+
+/** Vérifie une vidéo collée par l'utilisateur. */
+export const checkVideo = (link: string) =>
+  get<{ id: string; title: string; channel: string }>(`/api/video?url=${encodeURIComponent(link)}`)
+
+/** Article complet sur l'artiste d'un titre, tiré de Wikipédia. */
+export interface Article {
+  title: string
+  lang: string
+  url: string
+  sections: { title: string; level: number; paragraphs: string[] }[]
+}
+export const fetchArticle = (id: number) => get<Article>(`/api/artist/${id}`)
+
 export const previewUrl = (id: number) => `/api/preview/${id}`
 
 /** Ouvre le flux de résultats. Renvoie une fonction pour l'interrompre. */
 export function streamSimilar(
-  id: number,
-  refresh: boolean,
+  ids: number[],
+  { refresh = false, depth = 1 },
   onEvent: (event: StreamEvent) => void,
 ): () => void {
-  const source = new EventSource(`/api/similar/stream?track_id=${id}${refresh ? '&refresh=true' : ''}`)
+  const query = new URLSearchParams(ids.map((id) => ['track_id', String(id)]))
+  if (refresh) query.set('refresh', 'true')
+  if (depth > 1) query.set('depth', String(depth))
+  const source = new EventSource(`/api/similar/stream?${query}`)
   source.onmessage = (message) => {
     const event = JSON.parse(message.data) as StreamEvent
     if (event.type === 'done' || event.type === 'failure') source.close()

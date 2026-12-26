@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -22,7 +23,7 @@ from .broadcast import Interrupted
 from .cache import Cache
 from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
-from .pipeline import SOURCE_NAMES, Finder, TooBusy, TrackNotFound
+from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders
 from .sources.links import looks_like_url, parse_link
 from .text import is_imitation
@@ -40,8 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         log.info("Cache allégé de %d entrées", removed)
     if not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
         pool.start()
-    app.state.finder = Finder(http, cache, pool)
     app.state.store = Store(DATABASE_URL) if DATABASE_URL else None
+    app.state.finder = Finder(http, cache, pool, app.state.store)
     app.state.loop = asyncio.get_running_loop()
     yield
     await app.state.finder.close()
@@ -59,7 +60,8 @@ app.include_router(user_router)
 
 
 MAX_ID = 10**15
-TrackId = Annotated[int, Query(gt=0, lt=MAX_ID)]
+TrackIds = Annotated[list[Annotated[int, Field(gt=0, lt=MAX_ID)]], Query(alias="track_id", min_length=1, max_length=MAX_SOURCES)]
+Depth = Annotated[int, Query(ge=1, le=MAX_DEPTH)]
 
 
 def _finder(request: Request) -> Finder:
@@ -127,13 +129,13 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
 
 @app.get("/api/similar/stream")
 async def similar_stream(
-    request: Request, track_id: TrackId, refresh: bool = False
+    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1
 ) -> StreamingResponse:
-    """Résultats progressifs au format Server-Sent Events."""
+    """Résultats progressifs au format Server-Sent Events, pour un à trois titres de départ."""
 
     async def events() -> AsyncIterator[str]:
         try:
-            async for event in _finder(request).similar(track_id, refresh=refresh):
+            async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except TrackNotFound as exc:
             yield _failure(str(exc), retry=False)
@@ -142,7 +144,7 @@ async def similar_stream(
         except (TooBusy, Interrupted) as exc:
             yield _failure(str(exc))
         except Exception:
-            log.exception("Recherche interrompue pour %s", track_id)
+            log.exception("Recherche interrompue pour %s", track_ids)
             yield _failure("La recherche a échoué. Réessaie dans un instant.")
 
     return StreamingResponse(
@@ -157,13 +159,13 @@ def _failure(message: str, *, retry: bool = True) -> str:
 
 
 @app.get("/api/similar")
-async def similar(request: Request, track_id: TrackId, refresh: bool = False) -> dict[str, Any]:
+async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1) -> dict[str, Any]:
     """Même recherche en une seule réponse, pour un usage en script."""
-    source, tracks, last = None, {}, {}
+    sources, tracks, last = [], {}, {}
     try:
-        async for event in _finder(request).similar(track_id, refresh=refresh):
+        async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
             if event["type"] == "source":
-                source = event["track"]
+                sources = event["tracks"]
             elif event["type"] == "results":  # liste complète, qui remplace la précédente
                 tracks = {t["id"]: t for t in event["tracks"]}
             elif event["type"] == "update":
@@ -175,7 +177,7 @@ async def similar(request: Request, track_id: TrackId, refresh: bool = False) ->
     except (TooBusy, Interrupted) as exc:
         raise HTTPException(503, str(exc)) from None
     ranked = sorted(tracks.values(), key=lambda t: -t["score"])
-    return {"source": source, "tracks": ranked, "stats": last.get("stats"), "warnings": last.get("warnings", [])}
+    return {"source": sources[0], "sources": sources, "tracks": ranked, "stats": last.get("stats"), "warnings": last.get("warnings", [])}
 
 
 @app.get("/api/preview/{track_id}")
@@ -188,6 +190,39 @@ async def preview(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_I
     if not url:
         raise HTTPException(404, "Pas d’extrait disponible pour ce titre.")
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/full/{track_id}")
+async def full_track(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> dict[str, Any]:
+    """Où écouter ce titre en entier : identifiants pour les lecteurs officiels de YouTube, Spotify et Deezer."""
+    found = await _finder(request).full.find(track_id)
+    if found is None:
+        raise HTTPException(404, "Titre introuvable.")
+    return found
+
+
+@app.get("/api/video")
+async def video(request: Request, url: str = Query(min_length=1, max_length=300)) -> dict[str, str]:
+    """Vérifie une vidéo YouTube proposée par l'utilisateur."""
+    parsed = parse_link(url)
+    if parsed is None or parsed[0] != "youtube":
+        raise HTTPException(422, "Colle le lien d’une vidéo YouTube.")
+    found = await _finder(request).full.video(parsed[1])
+    if found is None:
+        raise HTTPException(404, "Cette vidéo n’existe plus, ou son auteur interdit de la lire ailleurs que sur YouTube.")
+    return found
+
+
+@app.get("/api/artist/{track_id}")
+async def artist(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> dict[str, Any]:
+    """Article complet sur l'artiste d'un titre."""
+    try:
+        article = await _finder(request).artist_article(track_id)
+    except TrackNotFound as exc:
+        raise HTTPException(404, str(exc)) from None
+    if article is None:
+        raise HTTPException(404, "Wikipédia n’a pas encore d’article sur cet artiste.")
+    return article
 
 
 @app.get("/api/health")

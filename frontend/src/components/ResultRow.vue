@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { mainReasons, verdict, type Ranked } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Track } from '../types'
+import { useFull } from '../useFull'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
 import Icon from './Icon.vue'
@@ -10,17 +11,18 @@ import RadarChart from './RadarChart.vue'
 import ScoreBar from './ScoreBar.vue'
 import WaveCompare from './WaveCompare.vue'
 
-const props = defineProps<{ entry: Ranked; source: Track; open: boolean; refining: boolean }>()
-defineEmits<{ toggle: []; explore: [id: number] }>()
+const props = defineProps<{ entry: Ranked; source: Track; open: boolean; refining: boolean; unmeasured?: boolean; canAdd?: boolean }>()
+defineEmits<{ toggle: []; explore: [id: number]; listen: [track: Track]; add: [id: number]; artist: [id: number] }>()
 
 const { selectedIds, toggleSaved } = useLibrary()
 const { state } = usePlayer()
+const { state: full } = useFull()
 const track = computed(() => props.entry.track)
 const reasons = computed(() => mainReasons(props.entry))
 const saved = computed(() => selectedIds.value.has(track.value.id))
 // En cours d'écoute, ou mis de côté le temps d'écouter le titre de départ.
 const current = computed(
-  () => state.track?.id === track.value.id || (state.track?.id === props.source.id && state.queued === track.value.id),
+  () => full.track?.id === track.value.id || state.track?.id === track.value.id || (state.track?.id === props.source.id && state.queued === track.value.id),
 )
 const percent = (value: number) => Math.round(value * 100)
 const fame = computed(() => {
@@ -37,7 +39,7 @@ const fame = computed(() => {
         <button
         type="button"
         class="summary"
-        :aria-label="`${track.title}, ${track.artist}, ${percent(entry.score)} sur 100${refining ? ', score provisoire' : ''}`"
+        :aria-label="`${track.title}, ${track.artist}${unmeasured ? '' : `, ${percent(entry.score)} sur 100`}${refining ? ', score provisoire' : ''}`"
         :aria-describedby="`reasons-${track.id}`"
         :aria-expanded="open"
         :aria-controls="open ? `detail-${track.id}` : undefined"
@@ -57,16 +59,25 @@ const fame = computed(() => {
         </span>
         <span class="score">
           <span class="number" :class="{ provisional: refining }" :title="refining ? 'Score provisoire, avant l’écoute de l’extrait' : undefined">
-            {{ percent(entry.score) }}
+            {{ unmeasured ? '…' : percent(entry.score) }}
           </span>
           <span class="gauge">
             <ScoreBar :entry="entry" />
-            <span class="verdict">{{ refining ? 'Provisoire' : verdict(entry.score) }}</span>
+            <span class="verdict">{{ unmeasured ? 'À mesurer' : refining ? 'Provisoire' : verdict(entry.score) }}</span>
           </span>
         </span>
         <Icon name="chevron" class="chevron" />
       </button>
       </h3>
+      <button
+        type="button"
+        class="icon whole"
+        :aria-label="`Écouter ${track.title} en entier`"
+        title="Écouter en entier"
+        @click="$emit('listen', track)"
+      >
+        <Icon name="full" />
+      </button>
       <button
         type="button"
         class="icon save"
@@ -107,13 +118,19 @@ const fame = computed(() => {
       />
       <p v-else class="hint">Ambiance non mesurée pour ce titre : la comparaison n’est pas disponible.</p>
       <div class="actions">
+        <button type="button" class="button primary" @click="$emit('listen', track)">
+          <Icon name="full" :size="18" />Écouter en entier
+        </button>
         <button type="button" class="button" @click="$emit('explore', track.id)">
           <Icon name="search" :size="18" />Partir de ce titre
         </button>
-        <a class="button" :href="track.link" target="_blank" rel="noopener noreferrer">
-          <Icon name="external" :size="18" />Ouvrir dans Deezer
-        </a>
-        <span class="hint">{{ fame }}</span>
+        <button v-if="canAdd" type="button" class="button" title="Chercher ce qui est proche des deux à la fois" @click="$emit('add', track.id)">
+          <Icon name="plus" :size="18" />Ajouter au départ
+        </button>
+        <button type="button" class="button" @click="$emit('artist', track.id)">
+          <Icon name="book" :size="18" />Lire sur l’artiste
+        </button>
+        <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }}</a>
       </div>
     </div>
   </li>

@@ -1,0 +1,62 @@
+import type { Driver, Listener } from './driver'
+
+interface Playback {
+  type: 'state'
+  paused: boolean
+  position: number
+  duration: number
+}
+type Message = { from: 'spotify' } & ({ type: 'ready' } | { type: 'failed' } | Playback)
+
+const END = 400 // ms : Spotify s'arrête parfois juste avant la fin annoncée
+
+/**
+ * Lecteur officiel de Spotify, logé dans sa propre page (public/lecteur-spotify.js).
+ * Titre entier pour qui est connecté à Spotify dans ce navigateur, 30 secondes sinon.
+ */
+export async function spotify(host: HTMLElement, listener: Listener): Promise<Driver> {
+  const frame = document.createElement('iframe')
+  frame.title = 'Lecteur Spotify'
+  frame.allow = 'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture'
+  frame.height = '152'
+  frame.src = '/lecteur-spotify.html'
+  let ready = false
+  let wanted = ''
+  let started = false // évite de prendre l'arrêt initial pour une fin de titre
+  const send = (message: object) => ready && frame.contentWindow?.postMessage(message, location.origin)
+  const start = () => {
+    started = false
+    send({ type: 'open', id: wanted })
+  }
+  function receive({ source, origin, data }: MessageEvent<Message>) {
+    if (source !== frame.contentWindow || origin !== location.origin || data?.from !== 'spotify') return
+    if (data.type === 'failed') return listener.failed()
+    if (data.type === 'ready') {
+      ready = true
+      return start()
+    }
+    const over = data.duration > 0 && data.position >= data.duration - END
+    if (!data.paused && !over) started = true
+    listener.progress(data.position / 1000, data.duration / 1000)
+    if (started && over) {
+      started = false
+      listener.ended()
+    } else {
+      listener.playing(!data.paused)
+    }
+  }
+  window.addEventListener('message', receive)
+  host.append(frame)
+  return {
+    open(id) {
+      wanted = id
+      start()
+    },
+    play: () => send({ type: 'play' }),
+    pause: () => send({ type: 'pause' }),
+    destroy() {
+      window.removeEventListener('message', receive)
+      host.replaceChildren()
+    },
+  }
+}

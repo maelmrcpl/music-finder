@@ -46,7 +46,7 @@ async function type(text: string, reply: object) {
 async function openResults(tracks = [match(1), match(2), match(3)], finished = true) {
   navigate({ name: 'home' })
   await flushPromises()
-  navigate({ name: 'results', id: source.id })
+  navigate({ name: 'results', ids: [source.id] })
   await flushPromises()
   const stream = FakeEventSource.last
   stream.send({ type: 'source', track: source })
@@ -133,7 +133,7 @@ test('résultats provisoires pendant l’écoute, puis un seul reclassement', as
 })
 
 test('une panne propose de réessayer', async () => {
-  navigate({ name: 'results', id: 5 })
+  navigate({ name: 'results', ids: [5] })
   await flushPromises()
   FakeEventSource.last.send({ type: 'failure', retry: true, message: 'Deezer ne répond pas.' })
   await flushPromises()
@@ -149,10 +149,10 @@ test('une panne propose de réessayer', async () => {
 })
 
 test('la connexion perdue est signalée et le flux précédent fermé', async () => {
-  navigate({ name: 'results', id: 5 })
+  navigate({ name: 'results', ids: [5] })
   await flushPromises()
   const first = FakeEventSource.last
-  navigate({ name: 'results', id: 6 })
+  navigate({ name: 'results', ids: [6] })
   await flushPromises()
   expect(first.closed).toBe(true)
   FakeEventSource.last.onerror?.()
@@ -349,5 +349,5 @@ test('données locales abîmées : l’application démarre quand même', async 
   localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":"x","mood":999},"perArtist":77}')
   await openResults()
   expect(titles()).toHaveLength(3)
-  expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('25')
+  expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('15')
 })
