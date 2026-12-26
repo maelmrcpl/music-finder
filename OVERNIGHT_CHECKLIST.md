@@ -1,58 +1,59 @@
-# Checklist de nuit
+# Checklist de nuit : écoute intégrale
 
-**Nature du projet :** application web locale de découverte musicale (recherche de morceaux similaires expliquée), pour auditeurs curieux et DJ.
+**Nature du projet :** application web de découverte musicale. On donne un titre, elle trouve les plus proches et explique pourquoi. Le « contenu » du site, c'est la musique : « tout consommer sans quitter le site » veut dire **écouter les titres en entier ici**, et non des extraits de 30 secondes avant d'être envoyé sur Deezer.
 
-**Ce qui sépare un prototype d'un vrai produit ici**, d'après la recherche :
+**Ce qui sépare un prototype d'un produit commercial ici**
 
-- Le reproche récurrent aux recommandations est de resservir les mêmes titres connus ([gov.uk](https://www.gov.uk/government/publications/research-into-the-impact-of-streaming-services-algorithms-on-music-consumption/the-impact-of-algorithmically-driven-recommendation-systems-on-music-consumption-and-production-a-literature-review), [forum Spotify](https://community.spotify.com/t5/Your-Library/Issues-with-Spotify-s-recommendation-algorithms/td-p/5646049)). Il faut pouvoir écarter les tubes.
-- Les outils établis ([cosine.club](https://alternativeto.net/software/cosine-club/), [Chosic](https://alternativeto.net/software/chosic)) laissent filtrer, écouter à la chaîne et emporter les titres trouvés.
-- Socle web : WCAG 2.2, en-têtes de sécurité, LCP < 2,5 s, INP < 200 ms, CLS < 0,1 ([checklist 2026](https://pasqualepillitteri.it/en/news/3553/web-app-pre-launch-checklist-go-live-2026), [Vercel](https://vercel.com/docs/production-checklist)).
+- Les concurrents directs ([cosine.club](https://ra.co/news/80607), [Chosic](https://alternativeto.net/software/chosic), [Maroofy](https://similarlabs.com/p/maroofy)) cherchent par ressemblance sonore. Le reproche récurrent est de proposer des titres sans rapport à l'oreille ([Hacker News](https://hn.svelte.dev/item/34635352)) : la pertinence passe avant tout.
+- Écoute entière et légale : lecteurs officiels intégrés. YouTube exige un lecteur visible d'au moins 200 × 200 px, jamais recouvert, un seul à la fois, avec un référent transmis ([règles](https://developers.google.com/youtube/terms/required-minimum-functionality)) et accepte les sites avec publicités ([règles, III.G](https://developers.google.com/youtube/terms/developer-policies)). Spotify accepte son widget sur un site avec publicités ([conditions, IV](https://developer.spotify.com/documentation/embeds/terms)).
+- Trouver la bonne vidéo sans aspirer YouTube : données libres de Wikidata (CC0) et de MusicBrainz, puis l'API officielle (100 recherches par jour).
+- Traceurs : rien ne se charge chez un tiers avant une action claire ([CNIL](https://cnil.fr/sites/default/files/2026-01/recommandation_cookies_consolidee.pdf)).
 
-Un point est coché seulement après vérification en conditions réelles. La preuve est en italique.
+Un point est coché seulement après vérification en conditions réelles. La preuve est en italique. La checklist de la première nuit est dans l'historique Git.
 
-## 1. Expérience et parcours
+## P0-A. Fonction principale : trouver les titres proches
 
-- [x] 1.1 Accueil qui montre le résultat attendu avant toute recherche, avec un exemple réel — *Last Nite / Are You Gonna Be My Girl, données réelles et jouables*
-- [x] 1.2 Recherches récentes retrouvées à l'accueil, effaçables — *navigateur et test d'interface*
-- [x] 1.3 États vides, chargement, erreur et hors ligne : message clair et action possible — *tests d'interface, titre inexistant vu dans le navigateur*
-- [x] 1.4 Navigation au clavier : `/`, J et K dans les résultats, P pour écouter, C pour comparer, S pour garder, `?` pour l'aide — *essayée dans le navigateur, tests d'interface*
-- [x] 1.5 Mobile, tablette et bureau sans débordement, cibles tactiles d'au moins 24 px (WCAG 2.2) — *360, 375, 820 et 1360 px : débordement 0, cibles ≥ 24 px*
-- [x] 1.6 Retour et avance du navigateur, rechargement et lien direct vers un titre — *retour, avance, rechargement et lien direct essayés*
+- [ ] A1 Premiers résultats nettement plus tôt (départ : 5 à 8 s, fin en 11 à 15 s)
+- [ ] A2 Poids par défaut fondés sur une mesure, pas sur une intuition : chaque critère évalué face aux écoutes réelles
+- [ ] A3 Plusieurs titres de départ, pour chercher ce qui les relie
+- [ ] A4 Aller au-delà des 60 premiers titres sans recommencer la recherche
+- [ ] A5 Titres peu connus : assez de candidats, ou une explication utile
 
-## 2. Qualité visuelle et sonore
+## P0-B. Écoute intégrale sur le site
 
-- [x] 2.1 Forme d'onde réelle des extraits, dans le lecteur et en comparaison source / résultat — *navigateur, deux thèmes*
-- [x] 2.2 Volume réglable et niveau égalisé entre deux extraits comparés — *test d'interface, curseur de volume*
-- [x] 2.3 Icônes d'application (favicon, écran d'accueil) et manifeste — *PNG générés, manifeste servi*
-- [x] 2.4 Thèmes clair et sombre contrôlés, contrastes d'au moins 4,5:1 — *calcul sur les deux thèmes, minimum 4,8:1*
-- [x] 2.5 Mouvement réduit respecté — *règle CSS dédiée*
+- [ ] B1 Chaque titre s'écoute en entier depuis les résultats, la sélection et l'accueil
+- [ ] B2 Vidéo trouvée par des voies autorisées, vérifiée (bon titre, bon artiste, intégration permise), gardée en cache
+- [ ] B3 Relais automatique quand une vidéo manque ou est bloquée : YouTube, Spotify, Deezer
+- [ ] B4 Écoute continue : le titre suivant s'enchaîne, la file survit au changement de page
+- [ ] B5 Lecteur conforme : visible, assez grand, jamais recouvert, un seul son à la fois
+- [ ] B6 Reprise de l'écoute et historique à l'accueil
+- [ ] B7 Mauvaise vidéo : l'utilisateur colle le bon lien, retenu ensuite
+- [ ] B8 Lire l'histoire de l'artiste sur place, texte complet, source et licence citées
 
-## 3. Prêt pour la production
+## C. Parcours
 
-- [x] 3.1 En-têtes de sécurité (CSP, Referrer-Policy, nosniff, frame) et contrôle de l'hôte — *tests d'API, console vide avec la CSP active*
-- [x] 3.2 Page « À propos » : fonctionnement, sources, licences, confidentialité, état des services — *navigateur*
-- [x] 3.3 Deux recherches identiques simultanées ne font le travail qu'une fois — *test : 4 recherches, les appels d'une seule*
-- [x] 3.4 Lancement en une commande : port occupé signalé, navigateur ouvert, arrêt propre — *port pris, port invalide et double lancement essayés*
-- [x] 3.5 Cache borné en taille — *test*
-- [x] 3.6 Erreurs d'API au format homogène, page introuvable gérée — *tests d'API*
+- [ ] C1 Un nouveau venu comprend extrait et titre entier sans mode d'emploi
+- [ ] C2 Erreurs, états vides et sources bloquées expliqués, avec une issue
+- [ ] C3 Clavier, lecteur d'écran, mobile et tablette pour tout ce qui est ajouté
 
-## 4. Fonctions à forte valeur
+## D. Visuel
 
-- [x] 4.1 Filtre de popularité, pour écarter les tubes — *« Sans les tubes » et « Les moins écoutés » essayés*
-- [x] 4.2 Sélection de titres conservée, exportable en texte et en CSV (ISRC, BPM, tonalité) — *tests et navigateur*
-- [x] 4.3 Écoute à la chaîne des résultats — *fin d'extrait provoquée dans le navigateur*
-- [x] 4.4 Filtres BPM et tonalité compatible, pour préparer un mix — *12 titres mixables sur 60*
+- [ ] D1 Lecteur entier dans l'identité du site, deux thèmes, sans rien poser sur la vidéo
 
-## 5. Performance, stabilité et justesse
+## E. Prêt pour la production
 
-- [x] 5.1 LCP < 2,5 s, CLS < 0,1, réglages fluides (< 200 ms) — *LCP 0,25 s, CLS 0,013, 21 réglages en 80 ms*
-- [x] 5.2 0 erreur et 0 avertissement en console — *console vide sur toutes les pages*
-- [x] 5.3 Pas de fuite mémoire après de nombreuses recherches — *40 recherches, mémoire stable à 10 Mo ; analyseurs libérés au repos*
-- [x] 5.4 Tests automatisés des flux critiques (backend, API, interface) — *133 tests backend, 36 tests d'interface*
-- [x] 5.5 Résultats jugés sur au moins 12 titres de styles variés — *12 titres jugés, défaut des homonymes corrigé*
+- [ ] E1 Politique de sécurité ouverte au strict nécessaire pour les lecteurs
+- [ ] E2 Pages « Confidentialité » et « Mentions légales » à jour avec les lecteurs tiers
+- [ ] E3 SEO et partage : titres, descriptions, image de partage, robots, plan du site
+- [ ] E4 README et variables d'environnement à jour
 
-## 6. Audits
+## F. Performance et stabilité
 
-- [x] 6.1 Sous-agent QA : plus aucun défaut critique ou majeur — *troisième passe ; 7 majeurs puis 1 corrigés, mineurs traités*
-- [x] 6.2 Sous-agent produit, UX et esthétique : idem — *deuxième passe, « niveau d'un produit prêt » ; 8 majeurs corrigés*
-- [x] 6.3 Sous-agent code et sécurité : idem — *deuxième passe ; 7 majeurs et 24 mineurs traités*
+- [ ] F1 0 erreur en console, build propre, taille initiale stable
+- [ ] F2 Tests automatiques : recherche, liens vidéo, lecteur entier, relais, file
+
+## G. Audits indépendants
+
+- [ ] G1 QA : plus aucun défaut critique ou majeur
+- [ ] G2 Produit et UX : idem
+- [ ] G3 Code et sécurité : idem
