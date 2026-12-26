@@ -2084,7 +2084,7 @@ kbd {
     margin-left: calc(var(--edge) - min(480px, var(--edge) - 12px));
   }
   .watching {
-    --dock: 420px;
+    --dock: 460px;
   }
   /* Le lecteur occupe le bas à gauche : le texte se décale pour rester lisible. */
   .watching .reading {
