@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { fetchHealth, type Health } from '../api'
+import { href, navigate } from '../route'
 import { CRITERIA, CRITERION_INFO, type Criterion } from '../types'
 
 const SOURCES = [
-  { id: 'deezer', name: 'Deezer', url: 'https://www.deezer.com', use: 'Recherche, extraits de 30 secondes, playlists publiques, artistes proches' },
+  { id: 'deezer', name: 'Deezer', url: 'https://www.deezer.com', use: 'Recherche, extraits de 30 secondes, playlists publiques, artistes proches, titres entiers' },
   { id: 'reccobeats', name: 'ReccoBeats', url: 'https://reccobeats.com', use: 'BPM, tonalité, énergie, humeur' },
   { id: 'listenbrainz', name: 'ListenBrainz', url: 'https://listenbrainz.org', use: 'Écoutes communes et tags de la communauté' },
   { id: 'musicbrainz', name: 'MusicBrainz', url: 'https://musicbrainz.org', use: 'Identification des titres rares' },
   { id: 'itunes', name: 'iTunes', url: 'https://www.apple.com/itunes', use: 'Extrait de secours' },
-  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Lecture du titre d’une vidéo dont tu colles le lien, création de playlists' },
-  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', use: 'Lecture du nom d’un titre dont tu colles le lien, création de playlists' },
+  { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Titres entiers, liens que tu colles, création de playlists' },
+  { id: 'spotify', name: 'Spotify', url: 'https://open.spotify.com', use: 'Titres entiers, liens que tu colles, création de playlists' },
+  { id: 'wikidata', name: 'Wikidata', url: 'https://www.wikidata.org', use: 'Vidéo officielle de chaque titre' },
+  { id: 'wikipedia', name: 'Wikipédia', url: 'https://fr.wikipedia.org', use: 'Articles sur les artistes' },
   { id: 'lastfm', name: 'Last.fm', url: 'https://www.last.fm', use: 'Tags et titres proches' },
 ]
 const DETAILS: Record<Criterion, string> = {
@@ -27,7 +30,8 @@ const SHORTCUTS = [
   ['/', 'Aller à la recherche'],
   ['J, K', 'Résultat suivant, précédent'],
   ['Entrée', 'Ouvrir ou fermer le détail'],
-  ['P', 'Écouter le résultat ciblé, ou mettre en pause'],
+  ['P', 'Écouter l’extrait du résultat ciblé, ou mettre en pause'],
+  ['E', 'Écouter le résultat ciblé en entier, ou mettre en pause'],
   ['C', 'Comparer avec le titre de départ'],
   ['S', 'Ajouter à ma sélection, ou retirer'],
   ['?', 'Afficher cette page'],
@@ -59,6 +63,25 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
       Music Finder rassemble entre 200 et 400 candidats : titres écoutés dans les mêmes sessions, présents dans les
       mêmes playlists, ou joués par des artistes proches. Il en retient 60, écoute leurs extraits, puis note cinq
       critères sur 100. Tes curseurs décident du poids de chacun.
+    </p>
+    <p>
+      Au départ, la texture et les affinités pèsent le plus. Ce sont les deux critères qui, mesurés sur 565 titres,
+      reconnaissent le mieux ceux que les gens écoutent vraiment ensemble. Le tempo et la tonalité seuls n’y arrivent pas,
+      mais comptent beaucoup pour mixer : le préréglage « Mix DJ » les met en avant.
+    </p>
+    <p>
+      Tu peux partir de deux ou trois titres à la fois : l’outil cherche alors ce qui est proche de tous.
+    </p>
+
+    <h2>Extraits et titres entiers</h2>
+    <p>
+      Le bouton posé sur une pochette joue un extrait de 30 secondes, pratique pour comparer. « Écouter en entier » ouvre le
+      lecteur officiel de YouTube, sans compte. Si aucune vidéo n’est connue, Spotify ou Deezer prend le relais, en entier
+      si tu es connecté chez eux dans ce navigateur, sinon pour 30 secondes. Tu peux aussi coller toi-même le lien de la
+      bonne vidéo.
+    </p>
+    <p>
+      La vidéo reste visible pendant l’écoute : c’est une règle de YouTube. La réduire met la musique en pause.
     </p>
 
     <h2>Lire le score</h2>
@@ -107,27 +130,11 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
     </table>
     </section>
 
-    <h2>Tes données</h2>
+    <h2>Tes données et les droits</h2>
     <p>
-      Il n’y a ni publicité, ni mesure d’audience, et le compte est facultatif. Sans compte, tes réglages, tes
-      recherches récentes et ta sélection restent dans ce navigateur. Les services ci-dessus reçoivent seulement le titre recherché et l’adresse IP de
-      l’ordinateur qui fait tourner l’application. Les pochettes et les extraits viennent directement de Deezer.
-    </p>
-    <p>
-      Avec un compte, le serveur garde ton nom, ton adresse e-mail, ta sélection et tes recherches récentes. Tu peux tout
-      effacer depuis la page de ton compte. Quand tu crées une playlist, l’autorisation donnée par Spotify, YouTube ou
-      SoundCloud reste dans ton navigateur une heure au plus : le serveur ne l’enregistre pas.
-    </p>
-    <p>
-      Les analyses sont gardées dans un fichier local pour accélérer les recherches suivantes. Les extraits audio, eux,
-      ne sont jamais enregistrés.
-    </p>
-
-    <h2>Droits et licences</h2>
-    <p>
-      Les extraits, pochettes et titres appartiennent à leurs ayants droit. L’analyse de texture repose sur le modèle
-      Discogs-EffNet du Music Technology Group (Universitat Pompeu Fabra), sous licence CC BY-NC-SA 4.0 : l’application
-      est donc réservée à un usage non commercial. La police est Archivo, d’Omnibus-Type, sous licence SIL OFL 1.1.
+      Pas de publicité, pas de mesure d’audience, et le compte est facultatif. Le détail est dans
+      <a :href="href({ name: 'privacy' })" @click.prevent="navigate({ name: 'privacy' })">Confidentialité</a>. Les licences et les
+      ayants droit sont dans <a :href="href({ name: 'legal' })" @click.prevent="navigate({ name: 'legal' })">Mentions légales</a>.
     </p>
   </article>
 </template>

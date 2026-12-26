@@ -1,6 +1,6 @@
 # Music Finder
 
-Donne un titre, l'outil trouve des morceaux qui s'en rapprochent vraiment et explique pourquoi : tempo, tonalité, ambiance, texture sonore et affinités d'écoute.
+Donne un titre, l'outil trouve des morceaux qui s'en rapprochent vraiment, explique pourquoi et les fait écouter en entier sur place.
 
 ## Lancer
 
@@ -14,6 +14,9 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 
 ## Ce que l'outil propose
 
+- Titres entiers dans le lecteur officiel de YouTube, avec Spotify et Deezer en relais, écoute continue, reprise et historique.
+- Recherche à partir d'un, deux ou trois titres à la fois, puis « Chercher plus loin » pour dépasser les 60 premiers.
+- Article complet sur chaque artiste, à lire sur place pendant l'écoute.
 - Résultats progressifs, triés en direct par cinq curseurs et des préréglages (tempo, mix DJ, ambiance, texture).
 - Détail de chaque rapprochement : raisons, radar et formes d'onde des deux extraits.
 - Lecteur avec comparaison au même instant, volume égalisé et enchaînement des extraits.
@@ -32,13 +35,29 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 
 | Critère | Mesure | Poids par défaut |
 |---|---|---|
-| Tempo | Écart de BPM en octaves ; 75 et 150 BPM valent 0,92 | 20 % |
-| Tonalité | Distance sur la roue de Camelot | 15 % |
-| Ambiance | Distance pondérée sur énergie, danse, positivité, acoustique, instrumental, parole | 25 % |
-| Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 25 % |
-| Affinités | Tags TF-IDF, co-écoutes et playlists | 15 % |
+| Tempo | Écart de BPM en octaves ; 75 et 150 BPM valent 0,92 | 10 % |
+| Tonalité | Distance sur la roue de Camelot | 5 % |
+| Ambiance | Distance pondérée sur énergie, danse, positivité, acoustique, instrumental, parole | 15 % |
+| Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 40 % |
+| Affinités | Tags TF-IDF, co-écoutes et playlists | 30 % |
+
+Ces poids viennent d'une mesure sur 12 recherches et 565 titres : à quel point chaque critère, seul, reconnaît les titres réellement écoutés avec celui de départ (0,5 = hasard). Affinités 0,69 ; texture 0,61 ; tempo, tonalité et ambiance 0,50.
+
+Avec plusieurs titres de départ, chaque critère vaut 60 % de la moyenne et 40 % du lien le plus faible : la copie d'un seul des titres ne passe pas devant.
 
 `score = Σ(poids × confiance × score) / Σ(poids × confiance)`, réduit jusqu'à 40 % quand des critères manquent : un titre jugé sur un seul critère ne peut pas finir premier par hasard.
+
+## Écoute des titres entiers
+
+Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant, et le lecteur officiel du service joue le titre dans la page.
+
+1. **YouTube** : la vidéo officielle vient de Wikidata, puis de MusicBrainz, puis de l'API YouTube si `YOUTUBE_API_KEY` est renseignée. Chaque vidéo est vérifiée (elle existe, son auteur permet l'intégration, ce n'est ni un concert ni un remix).
+2. **Spotify**, puis **Deezer** : en entier pour qui est connecté chez eux dans son navigateur, 30 secondes sinon.
+3. L'utilisateur peut coller lui-même le lien de la bonne vidéo. Son navigateur la retient.
+
+Sans clé YouTube, environ un titre sur trois a une vidéo, et jusqu'à sept sur dix pour les plus connus. Pour couvrir presque tout, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
+
+Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser.
 
 ## Sources
 
@@ -48,7 +67,9 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 | ReccoBeats | BPM, tonalité, ambiance | non |
 | ListenBrainz Labs | Co-écoutes, tags, identifiants | non |
 | MusicBrainz, iTunes | Secours (identification, extraits) | non |
-| YouTube, Spotify | Nom du titre d'un lien collé | non |
+| Wikidata | Vidéo officielle des titres, article des artistes | non |
+| Wikipédia | Texte des articles (CC BY-SA 4.0) | non |
+| YouTube, Spotify | Titres entiers, nom du titre d'un lien collé | non |
 | Last.fm | Tags et candidats en plus | optionnelle |
 
 Une source en panne réduit la précision et affiche un avertissement, avec un bouton pour relancer ; elle n'arrête pas la recherche. Si ReccoBeats ne connaît pas un titre, tempo, tonalité et ambiance sont estimés depuis l'extrait et pèsent moins.
@@ -95,6 +116,8 @@ npx vercel@latest deploy --prod
 - `ffmpeg` est absent : les rares extraits iTunes, en secours de Deezer, n'y sont pas écoutés.
 - Après une mise à jour des librairies, reporter les versions testées dans `api/pyproject.toml`. Si librosa change, recopier aussi ses `__init__.pyi` dans `api/librosa_stubs/` : un test le signale.
 
+Adresse publique : Vercel la fournit à la construction, pour l'image de partage et le plan du site. Ailleurs, la donner avec `SITE_URL`. `VITE_CONTACT` ajoute une adresse de contact aux mentions légales.
+
 ## Développer
 
 ```bash
@@ -111,6 +134,8 @@ cd frontend && npm test && npm run dev
 
 - `backend/app/pipeline.py` : déroulé d'une recherche
 - `backend/app/scoring/engine.py` : formules de score (la moyenne finale est aussi dans `frontend/src/scoring.ts`)
+- `backend/app/fulltracks.py` : où écouter chaque titre en entier
+- `frontend/src/useFull.ts` et `frontend/src/full/` : file d'écoute et lecteurs officiels
 - `backend/app/audio/` : analyse des extraits et calibration
 - `backend/app/sources/` : une source externe par fichier
 - `backend/app/user_api.py` : connexion, sélection synchronisée et export (`accounts.py`, `oauth.py`, `exports.py`)
@@ -124,6 +149,7 @@ Recalibrer le score de texture sur un nouvel échantillon :
 
 ## Limites
 
-- Usage personnel et non commercial : le modèle Discogs-EffNet (MTG, Universitat Pompeu Fabra) est sous licence CC BY-NC-SA 4.0.
+- Usage non commercial en l'état : le modèle Discogs-EffNet (MTG, Universitat Pompeu Fabra) est sous licence CC BY-NC-SA 4.0. Avant toute publicité ou offre payante : obtenir sa licence commerciale ou le remplacer, l'accord de Deezer pour les extraits et les pochettes, un palier payant chez MetaBrainz et Vercel, et des mentions légales nominatives.
+- YouTube interdit de faire payer l'accès à son lecteur et de placer des publicités dessus. Une offre payante doit vendre autre chose que l'écoute.
 - La tonalité estimée localement est exacte dans 42 % des cas et compatible dans 73 % (160 titres comparés à ReccoBeats). C'est pourquoi elle pèse peu.
 - Les titres très peu écoutés ont peu de candidats.

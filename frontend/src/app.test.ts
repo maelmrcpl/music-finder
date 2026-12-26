@@ -351,3 +351,85 @@ test('données locales abîmées : l’application démarre quand même', async 
   expect(titles()).toHaveLength(3)
   expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('15')
 })
+
+test('plusieurs titres de départ : ajout, adresse et retrait', async () => {
+  await openResults()
+  await wrapper.findAll('.source-actions .text-button').at(-1)!.trigger('click')
+  const input = wrapper.find('.add-source .search-input')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(200, { tracks: [suggestion] })))
+  await input.setValue('teardrop')
+  vi.advanceTimersByTime(250)
+  await flushPromises()
+  await input.trigger('keydown', { key: 'Enter' })
+  await flushPromises()
+  expect(location.search).toBe(`?titre=${source.id},7`)
+  expect(FakeEventSource.last.url).toContain(`track_id=${source.id}&track_id=7`)
+  const other = { ...source, id: 7, title: 'Teardrop' }
+  FakeEventSource.last.send({ type: 'source', track: source, tracks: [source, other] })
+  await flushPromises()
+  expect(document.title).toContain('Last Nite + Teardrop')
+  await wrapper.find('.others .icon').trigger('click')
+  await flushPromises()
+  expect(location.search).toBe(`?titre=${source.id}`)
+})
+
+test('chercher plus loin : la liste reste et s’allonge', async () => {
+  await openResults([match(1), match(2)], false)
+  FakeEventSource.last.send({ type: 'done', cached: false, stats: { candidates: 99, compared: 2, more: true }, warnings: [] })
+  await flushPromises()
+  await wrapper.find('.deeper .button').trigger('click')
+  expect(FakeEventSource.last.url).toContain('depth=2')
+  expect(titles()).toHaveLength(2)
+  FakeEventSource.last.send({ type: 'results', tracks: [match(2), match(3), match(4)] })
+  await flushPromises()
+  expect(titles()).toHaveLength(2)
+  FakeEventSource.last.send({ type: 'done', cached: false, stats: { candidates: 99, compared: 3, more: false }, warnings: [] })
+  await flushPromises()
+  expect(titles().sort()).toEqual(['Titre 1', 'Titre 2', 'Titre 3', 'Titre 4'])
+  expect(wrapper.find('.deeper').exists()).toBe(false)
+})
+
+test('premiers titres sans mesure : pas de faux score', async () => {
+  navigate({ name: 'results', ids: [source.id] })
+  await flushPromises()
+  FakeEventSource.last.send({ type: 'source', track: source })
+  FakeEventSource.last.send({ type: 'results', tracks: [match(1)], unmeasured: true })
+  await flushPromises()
+  expect(wrapper.find('.row .number').text()).toBe('…')
+  expect(wrapper.find('.verdict').text()).toBe('À mesurer')
+  FakeEventSource.last.send({ type: 'results', tracks: [match(1)] })
+  await flushPromises()
+  expect(wrapper.find('.row .number').text()).toMatch(/^\d+$/)
+})
+
+test('article de l’artiste : texte complet, sans interpréter de balises', async () => {
+  const article = {
+    title: 'Groupe', lang: 'fr', url: 'https://fr.wikipedia.org/wiki/Groupe',
+    sections: [
+      { title: '', level: 1, paragraphs: ['Intro <img src=x onerror=alert(1)>'] },
+      { title: 'Histoire', level: 2, paragraphs: ['Un.', 'Deux.'] },
+      { title: 'Style', level: 2, paragraphs: ['Trois.'] },
+    ],
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(200, article)))
+  navigate({ name: 'artist', id: 5 })
+  await flushPromises()
+  expect(wrapper.findAll('.reading .text p')).toHaveLength(4)
+  expect(wrapper.find('.reading .text img').exists()).toBe(false)
+  expect(wrapper.findAll('.reading nav li')).toHaveLength(2)
+  expect(wrapper.text()).toContain('CC BY-SA 4.0')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(404, { detail: 'Wikipédia n’a pas encore d’article sur cet artiste.' })))
+  navigate({ name: 'artist', id: 6 })
+  await flushPromises()
+  expect(wrapper.find('[role=alert]').text()).toContain('pas encore d’article')
+})
+
+test('l’ancien réglage par défaut laisse la place au nouveau, un choix personnel reste', async () => {
+  const read = () => Number((wrapper.find('#weight-texture').element as HTMLInputElement).value)
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":20,"harmony":15,"mood":25,"texture":25,"culture":15}}')
+  await openResults()
+  expect(read()).toBe(40)
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":20,"harmony":15,"mood":25,"texture":30,"culture":15}}')
+  await openResults()
+  expect(read()).toBe(30)
+})

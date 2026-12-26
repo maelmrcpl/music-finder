@@ -1375,6 +1375,9 @@ div + .filtered {
 .prose > * {
   max-width: 800px;
 }
+.prose > .button {
+  margin-top: 12px;
+}
 .prose > p {
   max-width: 68ch;
   margin-top: 12px;
