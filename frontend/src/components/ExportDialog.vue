@@ -20,8 +20,9 @@ const DEFAULT_SIZE = 20 // chaque titre compte dans la limite quotidienne de You
 
 const full = useFull()
 let folded = false // lecteur réduit par cette fenêtre : elle le rouvre en partant
+let wasPlaying = false
 function closed() {
-  if (folded && full.state.folded) full.unfold()
+  if (folded && full.state.folded) full.unfold(wasPlaying)
   folded = false
 }
 const dialog = ref<HTMLDialogElement>()
@@ -75,6 +76,7 @@ async function open(request: ExportRequest) {
   }
   // La fenêtre passerait devant la vidéo, ce que YouTube interdit.
   folded = !!full.state.track && !full.state.folded
+  wasPlaying = full.state.playing || full.state.phase === 'searching'
   if (folded) full.fold()
   dialog.value?.showModal()
   if (!progress.value) await refresh()

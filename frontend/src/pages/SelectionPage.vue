@@ -42,7 +42,7 @@ async function copy() {
         <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
           <Icon name="playlist" :size="18" />Créer une playlist
         </button>
-        <details ref="menu" class="menu-more" @click="($event.target as HTMLElement).closest('button') && shut()" @keydown.esc="shut">
+        <details ref="menu" class="menu-more" @toggle="menu?.open && menu.lastElementChild?.scrollIntoView({ block: 'nearest' })" @click="($event.target as HTMLElement).closest('button') && shut()" @keydown.esc="shut">
           <summary class="button">Exporter ou vider<Icon name="chevron" :size="16" /></summary>
           <div>
         <button type="button" class="button" @click="copy"><Icon name="copy" :size="18" />Copier la liste</button>

@@ -2025,6 +2025,7 @@ kbd {
 }
 .full > footer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* un long titre est coupé, il ne pousse pas les boutons dehors */
   gap: 8px;
   padding: 8px 12px 12px;
 }
@@ -2449,6 +2450,7 @@ kbd {
 @media (max-width: 959px) {
   .watching {
     --menu-floor: var(--player, 0px);
+    scroll-padding-bottom: calc(var(--player, 0px) + 16px);
   }
   .watching body {
     padding-bottom: var(--player, 300px);

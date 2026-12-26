@@ -62,7 +62,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
 <template>
   <section v-if="state.track" ref="card" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
     <header>
-      <button v-if="state.folded" type="button" class="round small" :aria-label="`Reprendre ${state.track.title} en entier`" @click="unfold">
+      <button v-if="state.folded" type="button" class="round small" :aria-label="`Reprendre ${state.track.title} en entier`" @click="unfold()">
         <Icon name="play" :size="18" />
       </button>
       <p class="now">

@@ -77,12 +77,15 @@ const state = reactive({
 /** Titres dont on sait qu'ils n'ont pas de vidéo entière. */
 const withoutVideo = reactive(new Set<number>())
 
+/** Titres passés par l'enchaînement, faute de vidéo connue. */
+const passed = reactive(new Set<number>())
+
 const index = computed(() => state.queue.findIndex((t) => t.id === state.track?.id))
 const next = computed(() => (index.value >= 0 ? (state.queue[index.value + 1] ?? null) : null))
 /** Titre annoncé : ceux que l'on sait sans vidéo seront passés. */
 const upcoming = computed(() =>
   onlyWhole.value
-    ? (state.queue.slice(index.value + 1).find((t) => !withoutVideo.has(t.id) || ownVideos.value.has(t.id)) ?? null)
+    ? (state.queue.slice(index.value + 1).find((t) => !(withoutVideo.has(t.id) || passed.has(t.id)) || ownVideos.value.has(t.id)) ?? null)
     : next.value,
 )
 const previous = computed(() => state.queue[index.value - 1] ?? null)
@@ -203,6 +206,7 @@ async function seek(direction: 1 | -1) {
     if (mine !== run) return
     if (problem) return fail(problem instanceof ApiError ? problem.message : 'Le serveur ne répond pas.')
     const target = group.find((t) => ownVideos.value.has(t.id) || known.get(t.id)?.some(usable))
+    for (const t of group.slice(0, target ? group.indexOf(target) : undefined)) passed.add(t.id)
     if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
   }
   fail('Plus aucun titre de la liste n’a de vidéo entière connue.')
@@ -394,6 +398,8 @@ function listenExcerpts() {
 function retry() {
   if (!state.track) return
   down.clear()
+  passed.clear()
+  known.clear()
   void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
 }
 
@@ -422,10 +428,11 @@ function fold() {
   Object.assign(state, { folded: true, playing: false })
   remember()
 }
-function unfold() {
+/** `play` : faux pour rouvrir un titre que l'utilisateur avait mis en pause. */
+function unfold(play = true) {
   if (excerpts.state.track) excerpts.close()
   state.folded = false
-  if (state.phase !== 'playing' || !state.service) return
+  if (!play || state.phase !== 'playing' || !state.service) return
   if (opened === run && slot?.service === state.service) driver()?.play()
   else void drive(state.service) // replié avant d'avoir démarré
 }

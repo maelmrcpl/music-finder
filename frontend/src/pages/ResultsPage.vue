@@ -11,6 +11,7 @@ import type { ExportRequest } from '../pendingExport'
 import { MAX_SOURCES, positionToRestore } from '../route'
 import { useFinder, views } from '../useFinder'
 import { useFull } from '../useFull'
+import { useToast } from '../useToast'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
 
@@ -23,6 +24,7 @@ const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings,
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
+const { show } = useToast()
 const position = positionToRestore()
 const view = position ? views.get(viewKey) : undefined
 const openRow = ref<number | null>(view?.open ?? null)
@@ -50,6 +52,8 @@ const found = computed(() => {
   return `${ranks.length} titre${ranks.length > 1 ? 's' : ''} de plus dans la liste, le mieux placé au rang ${ranks[0]}.`
 })
 const joined = (names: string[]) => new Intl.ListFormat('fr', { type: 'conjunction' }).format(names)
+// Le bilan peut arriver hors de l'écran : il s'annonce aussi en bas de page.
+watch(deepening, (on) => !on && found.value && show(found.value))
 const together = computed(() => sources.value.length > 1)
 // Des titres de départ trop différents : autant le dire que d'afficher des scores faibles sans un mot.
 const farApart = computed(() => together.value && status.value === 'done' && (ranked.value[0]?.score ?? 1) < 0.45)
