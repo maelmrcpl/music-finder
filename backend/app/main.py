@@ -66,11 +66,11 @@ Depth = Annotated[int, Query(ge=1, le=MAX_DEPTH)]
 
 
 # Large pour une personne, court pour un robot. Les recherches coûtent le plus.
-SEARCHES, LOOKUPS = Throttle(20), Throttle(60)
+SEARCHES, LOOKUPS = Throttle(20), Throttle(150)
 
 
-def _limit(throttle: Throttle, request: Request) -> None:
-    if not throttle.allows(visitor(request)):
+def _limit(throttle: Throttle, request: Request, cost: int = 1) -> None:
+    if not throttle.allows(visitor(request), cost):
         raise HTTPException(429, "Trop de demandes à la suite. Réessaie dans une minute.", {"Retry-After": "60"})
 
 
@@ -137,8 +137,11 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
         copies = sum(is_imitation(t["artist"], t["title"]) for t in found)
         if names and copies * 2 >= len(found) and not any(same_artist(n, t["artist"]) for n, _ in names for t in found):
             title = clean_title(names[0][1]).split(" -")[0].split(" Key")[0]
-            found = await finder.deezer.search(f"{names[0][0]} {title}", 12, direct=True) + found
-            found = list({t["id"]: t for t in found}.values())
+            try:
+                found = await finder.deezer.search(f"{names[0][0]} {title}", 12, direct=True) + found
+                found = list({t["id"]: t for t in found}.values())
+            except SourceError:
+                pass  # les premiers résultats valent mieux qu'une erreur
         # Karaokés et reprises passent après les titres originaux.
         tracks = sorted(found, key=lambda t: is_imitation(t["artist"], t["title"]))[:8]
     fields = ("id", "title", "artist", "album", "cover", "duration")
@@ -233,7 +236,7 @@ async def full_track(
 @app.get("/api/videos")
 async def videos(request: Request, track_ids: LookAhead) -> dict[str, list[str]]:
     """Vidéos déjà connues de plusieurs titres d'un coup, pour l'écoute continue. Ne consomme pas le quota de YouTube."""
-    _limit(LOOKUPS, request)
+    _limit(LOOKUPS, request, len(track_ids))
     found = await asyncio.gather(*(_finder(request).full.known_videos(i) for i in dict.fromkeys(track_ids)))
     return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
 

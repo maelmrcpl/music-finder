@@ -7,6 +7,7 @@
   let api = null
   let controller = null
   let ready = false
+  let loaded = null // demande déjà donnée au lecteur
   let wanted = null // { id, at } : titre et seconde de départ
   let held = false // pause demandée avant que le lecteur soit prêt
 
@@ -24,11 +25,12 @@
     const uri = `spotify:track:${wanted.id}`
     if (controller) {
       if (!ready) return
+      loaded = wanted
       controller.loadUri(uri, false, wanted.at)
       play()
       return
     }
-    const first = wanted
+    const first = (loaded = wanted)
     api.createController(document.getElementById('lecteur'), { uri, width: '100%', height: '152' }, (created) => {
       controller = created
       created.addListener('ready', () => {
@@ -55,7 +57,8 @@
     }
     if (data.type === 'play') {
       held = false
-      controller?.resume()
+      if (loaded === wanted) controller?.resume()
+      else open()
     }
     if (data.type === 'pause') {
       held = true

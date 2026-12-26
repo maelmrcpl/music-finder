@@ -299,3 +299,55 @@ test('vidéo collée par erreur : retour à celle d’origine', async () => {
   await flushPromises()
   expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
 })
+
+test('réduit ou extrait lancé pendant la recherche du titre suivant : rien ne se rouvre', async () => {
+  const [a, b, c] = [add(['aaaaaaaaaaa']), add([], SPOTIFY), add(['ccccccccccc'])]
+  const door = gate()
+  delays[b.id] = door.closed
+  full.onlyWhole.value = true
+  await full.listen(a, [a, b, c])
+  await flushPromises()
+  heard('youtube').playing(true)
+  full.step(1)
+  await flushPromises()
+  usePlayer().play(track(999))
+  await flushPromises()
+  door.open()
+  await flushPromises()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(c.id)
+  expect(full.state.folded).toBe(true)
+  expect(usePlayer().state.playing).toBe(true)
+  expect(fake.calls.some((call) => call.includes('ccccccccccc'))).toBe(false)
+  full.unfold()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:ccccccccccc:0')
+})
+
+test('erreurs passagères en série : on s’arrête au lieu de parcourir la liste', async () => {
+  const list = Array.from({ length: 10 }, (_, i) => add([`video_____${i}`], SPOTIFY))
+  full.onlyWhole.value = true
+  await full.listen(list[0], list, 0, 1)
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    heard('youtube').failed(false)
+  }
+  await flushPromises()
+  expect(fake.calls.filter((c) => c.startsWith('youtube:open'))).toHaveLength(3)
+  expect(full.state.message).toContain('YouTube ne répond pas')
+  full.retry()
+  await flushPromises()
+  expect(fake.calls.filter((c) => c === 'youtube:create')).toHaveLength(2) // lecteur neuf
+})
+
+test('morceau de moins de 31 secondes sur YouTube : l’écoute continue', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb'])]
+  full.onlyWhole.value = true
+  await full.listen(a, [a, b])
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(24, 25)
+  heard('youtube').ended()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(b.id)
+})

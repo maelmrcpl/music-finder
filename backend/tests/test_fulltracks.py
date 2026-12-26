@@ -289,7 +289,7 @@ def test_robot_ralenti(make, monkeypatch):  # noqa: F811
 
 
 @pytest.mark.parametrize("address, expected", [
-    ("2001:db8:1:2:3::4", "2001:db8:1:2::/64"), ("203.0.113.9", "203.0.113.9"), ("testclient", "testclient"),
+    ("2001:db8:1:2:3::4", "2001:db8:1:2::/64"), ("203.0.113.9", "203.0.113.9"), ("::ffff:203.0.113.9", "203.0.113.9"), ("testclient", "testclient"),
 ])
 def test_visiteur_reconnu_par_son_reseau(address, expected):
     from starlette.requests import Request
@@ -304,3 +304,18 @@ async def test_videos_connues_sans_recherche_payante(build):
     assert await full.known_videos(7) == [] and "www.googleapis.com" not in web.calls
     assert (await full.find(7))["youtube"] == [FOUND], "l'absence n'a pas été retenue"
     assert await full.known_videos(7) == [FOUND] and await full.known_videos(999) == []
+
+
+async def test_musicbrainz_occupe_ne_coute_pas_de_recherche(build):
+    full, web = build(key="cle")
+    full._asking_musicbrainz = 2
+    for _ in range(3):
+        assert not (await full.find(7))["complete"]
+    assert "www.googleapis.com" not in web.calls
+
+
+def test_limite_selon_le_cout():
+    from backend.app.security import Throttle
+
+    limit = Throttle(10)
+    assert limit.allows("a", 8) and not limit.allows("a", 8) and limit.allows("a", 2) and limit.allows("b", 8)

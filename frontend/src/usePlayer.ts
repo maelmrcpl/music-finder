@@ -35,6 +35,7 @@ function queue(): Playable[] {
 /** Point de départ : des secondes, ou une proportion de l'extrait (0 à 1). */
 type Start = { seconds: number } | { ratio: number }
 const inSeconds = (start: Start, length: number) => ('ratio' in start ? start.ratio * length : start.seconds)
+let through = false // liste d'extraits lancée d'un bloc : elle s'enchaîne sans changer la préférence
 let startAt: Start | null = null // appliqué quand la durée de l'extrait est connue
 const audio = new Audio()
 audio.preload = 'none'
@@ -69,12 +70,12 @@ audio.addEventListener('waiting', () => (state.loading = true))
 audio.addEventListener('pause', () => (state.playing = false))
 audio.addEventListener('ended', () => {
   Object.assign(state, { playing: false, time: 0 })
-  if (state.chain) step(1)
+  if (state.chain || through) step(1)
 })
 audio.addEventListener('error', () => {
   if (!state.track || !audio.getAttribute('src')) return
   Object.assign(state, { playing: false, loading: false, error: 'Extrait indisponible' })
-  if (state.chain) step(1)
+  if (state.chain || through) step(1)
 })
 
 function play(track: Playable, at?: Start) {
@@ -92,6 +93,15 @@ function play(track: Playable, at?: Start) {
     // AbortError : un autre extrait a été lancé entre-temps. NotSupportedError passe par « error ».
     if (reason.name === 'NotAllowedError') Object.assign(state, { playing: false, loading: false })
   })
+}
+
+/** Joue une liste d'extraits à la suite. */
+function playAll(tracks: Playable[]) {
+  if (!tracks.length) return
+  held = [...tracks]
+  state.queued = null
+  play(tracks[0])
+  through = true
 }
 
 function toggle(track: Playable) {
@@ -131,6 +141,7 @@ function step(direction: 1 | -1): boolean {
 
 function close() {
   startAt = null
+  through = false
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
@@ -151,6 +162,7 @@ function announce(track: Playable) {
 export const usePlayer = () => ({
   state: readonly(state),
   play,
+  playAll,
   toggle,
   resume,
   complete,

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Driver, Listener } from './full/driver'
 import example from './example.json'
 import { navigate } from './route'
-import { FakeEventSource } from './testing'
+import { FakeAudio, FakeEventSource } from './testing'
 import type { Match, Track } from './types'
 
 /** Faux lecteurs officiels : on observe les ordres reçus et on joue leurs réponses. */
@@ -247,8 +247,11 @@ test('liste sans aucune vidéo entière : les extraits prennent le relais', asyn
   await flushPromises()
   expect(full.state.track).toBeNull()
   expect(usePlayer().state.track?.id).toBe(a.id)
-  expect(usePlayer().state.chain).toBe(true)
-  usePlayer().setChain(false)
+  expect(usePlayer().state.chain).toBe(false) // la préférence ne change pas
+  navigate({ name: 'about' })
+  await flushPromises()
+  FakeAudio.last.dispatchEvent(new Event('ended'))
+  expect(usePlayer().state.track?.id).toBe(b.id)
 })
 
 test('avant l’accord, on annonce qu’un titre sans vidéo peut se limiter à 30 secondes', async () => {

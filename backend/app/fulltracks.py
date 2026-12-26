@@ -74,7 +74,7 @@ class FullTracks:
     async def known_videos(self, track_id: int) -> list[str]:
         """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
         try:
-            track = await self.deezer.track(track_id, direct=True)
+            track = await self.deezer.track(track_id)
             return (await self._youtube(track, None))[0] if track else []
         except SourceError:
             return []
@@ -140,6 +140,8 @@ class FullTracks:
                 postponed |= isinstance(exc, Postponed)
             if found:
                 break
+            if postponed:
+                break  # MusicBrainz n'a pas pu répondre : pas de recherche payante avant de l'avoir entendu
         if postponed and not found:
             return found, False  # rien à retenir : un autre visiteur, ou un autre moment, fera mieux
         ttl = KEEP if found else RETRY if complete else OUTAGE

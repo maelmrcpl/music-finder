@@ -64,14 +64,15 @@ class Throttle:
         self.calls, self.period = calls, period
         self._seen: dict[str, deque[float]] = {}
 
-    def allows(self, who: str) -> bool:
+    def allows(self, who: str, cost: int = 1) -> bool:
         now = time.monotonic()
         if len(self._seen) > 5000:
             self._seen = {k: v for k, v in self._seen.items() if now - v[-1] < self.period}
         stamps = self._seen.setdefault(who, deque(maxlen=self.calls))
-        if len(stamps) == self.calls and now - stamps[0] < self.period:
+        recent = sum(now - stamp < self.period for stamp in stamps)
+        if recent + min(cost, self.calls) > self.calls:
             return False
-        stamps.append(now)
+        stamps.extend([now] * cost)
         return True
 
 
@@ -83,6 +84,8 @@ def visitor(request: Request) -> str:
         address = ipaddress.ip_address(seen)
     except ValueError:
         return seen
+    if address.version == 6 and address.ipv4_mapped:
+        return str(address.ipv4_mapped)
     # En IPv6, un même abonné dispose de tout un bloc /64.
     return str(ipaddress.ip_network((address, 64), strict=False)) if address.version == 6 else seen
 

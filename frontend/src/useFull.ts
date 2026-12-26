@@ -102,6 +102,7 @@ let awaiting = false // titre ouvert, pas encore démarré : ce qui arrive conce
 let watchdog: ReturnType<typeof setTimeout> | undefined
 const down = new Map<Service, number>() // services muets, et jusqu'à quand on les évite
 const AVOID = 120_000
+let strikes = 0 // échecs passagers d'affilée : au-delà de deux, c'est le service qui est en cause
 const isDown = (service: Service) => (down.get(service) ?? 0) > Date.now()
 const SILENCE = 15 // secondes sans nouvelles avant de passer à un autre service
 let run = 0 // une demande plus récente rend caduques les réponses des précédentes
@@ -150,7 +151,9 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   remember() // où en était le titre que l'on quitte
   const mine = ++run
   clearTimeout(watchdog)
-  if (excerpts.state.track) excerpts.close()
+  // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
+  const waiting = !!following && state.folded
+  if (excerpts.state.track && !waiting) excerpts.close()
   driver()?.pause()
   tried.value = new Set()
   resumeAt = at
@@ -158,7 +161,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   Object.assign(state, {
     track,
     queue: list.some((t) => t.id === track.id) ? [...list] : [track, ...list],
-    sources: null, phase: 'searching', message: '', exhausted: false, playing: false, folded: false, time: at, duration: 0,
+    sources: null, phase: 'searching', message: '', exhausted: false, playing: false, folded: waiting, time: at, duration: 0,
   })
   try {
     const sources = await lookup(track.id)
@@ -182,18 +185,24 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   start()
 }
 
+const known = new Map<number, string[]>() // vidéos déjà demandées par groupes
+
 /** Prochain titre de la liste qui a une vidéo entière, cherché par groupes. */
 async function seek(direction: 1 | -1) {
   const mine = run
   const rest = direction > 0 ? state.queue.slice(index.value + 1) : state.queue.slice(0, Math.max(0, index.value)).reverse()
   state.message = 'Recherche du prochain titre avec une vidéo entière'
+  const ask = async (ids: number[]) => {
+    const unknown = ids.filter((id) => !known.has(id))
+    if (unknown.length) for (const [id, videos] of Object.entries(await fetchVideos(unknown))) known.set(Number(id), videos)
+  }
   const usable = (id: string) => !refused.value.has(id)
   for (let at = 0; at < rest.length; at += 12) {
     const group = rest.slice(at, at + 12)
-    const known = await fetchVideos(group.map((t) => t.id)).catch(() => null)
+    const problem = await ask(group.map((t) => t.id)).then(() => null, (error: unknown) => error)
     if (mine !== run) return
-    if (!known) return fail('Le serveur ne répond pas.')
-    const target = group.find((t) => ownVideos.value.has(t.id) || known[t.id]?.some(usable))
+    if (problem) return fail(problem instanceof ApiError ? problem.message : 'Le serveur ne répond pas.')
+    const target = group.find((t) => ownVideos.value.has(t.id) || known.get(t.id)?.some(usable))
     if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
   }
   fail('Plus aucun titre de la liste n’a de vidéo entière connue.')
@@ -201,7 +210,7 @@ async function seek(direction: 1 | -1) {
 }
 
 /** Le service que l'utilisateur préfère, sinon le premier qui a le titre. Un service muet passe en dernier. */
-const isPreview = () => state.service !== 'deezer' && state.duration > 0 && state.duration < PREVIEW
+const isPreview = () => state.service === 'spotify' && state.duration > 0 && state.duration < PREVIEW
 
 function pick(wanted = preferred.value): Service | undefined {
   const possible = ORDER.filter((s) => !!idFor(s))
@@ -271,7 +280,10 @@ const listener = (box: HTMLElement): Listener => {
       if (!heard()) return
       // Replié, en erreur ou en recherche : le lecteur est masqué, il n'a pas le droit de jouer.
       if (on && (state.folded || state.phase !== 'playing' || opened !== run)) return driver()?.pause()
-      if (on) awaiting = false
+      if (on) {
+        awaiting = false
+        strikes = 0
+      }
       if (awaiting) return
       state.playing = on
       if (on && excerpts.state.playing) excerpts.resume()
@@ -298,6 +310,7 @@ const listener = (box: HTMLElement): Listener => {
       if (id && gone) refused.value.set(id, Date.now())
       if (id) tried.value.add(id)
       else down.set(slot!.service, Date.now() + AVOID)
+      if (!gone && ++strikes >= 3) return silent(slot!.service)
       fallback(slot!.service)
     },
   }
@@ -307,7 +320,8 @@ const listener = (box: HTMLElement): Listener => {
 function silent(service: Service) {
   down.set(service, Date.now() + AVOID)
   opened = 0
-  driver()?.pause()
+  strikes = 0
+  release() // un lecteur resté muet ne se réveille pas : le prochain essai en créera un neuf
   // En écoute continue de titres entiers, parcourir toute la liste ne servirait à rien.
   if (chained && onlyWhole.value) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
   relay(service)
@@ -371,11 +385,9 @@ function useVideo(id: string) {
 
 /** Joue les extraits de la liste à la suite, quand les titres entiers manquent. */
 function listenExcerpts() {
-  const first = state.queue.find((t) => t.has_preview)
+  const list = state.queue.filter((t) => t.has_preview) as Playable[]
   close()
-  if (!first) return
-  excerpts.setChain(true)
-  excerpts.play(first as Playable)
+  excerpts.playAll(list)
 }
 
 /** Nouvel essai après un échec, en oubliant ce qui n'avait pas répondu. */

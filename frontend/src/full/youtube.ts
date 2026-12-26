@@ -18,6 +18,7 @@ declare global {
   }
 }
 
+const UNSTARTED = -1
 const ENDED = 0
 const PLAYING = 1
 const PAUSED = 2
@@ -73,7 +74,7 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
         },
         onStateChange: ({ data }: { data: number }) => {
           clearInterval(ticking)
-          settled = true
+          if (data !== UNSTARTED) settled = true
           listener.alive()
           if (data === PLAYING) {
             ticking = setInterval(tick, 500)
