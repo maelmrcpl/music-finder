@@ -57,7 +57,7 @@ Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant
 
 Sans clé YouTube, environ un titre sur trois a une vidéo, et jusqu'à sept sur dix pour les plus connus. Pour couvrir presque tout, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
 
-Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser.
+Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser. Cette page garde la même origine que le site : le script de Spotify reçoit donc la même confiance que celui de YouTube.
 
 ## Sources
 

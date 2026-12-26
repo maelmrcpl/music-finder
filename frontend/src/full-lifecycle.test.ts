@@ -192,10 +192,51 @@ test('vidéo refusée par YouTube : plus proposée la fois suivante', async () =
   const a = add(['aaaaaaaaaaa'], SPOTIFY)
   await full.listen(a)
   await flushPromises()
-  heard('youtube').failed()
+  heard('youtube').failed(true)
   await flushPromises()
   fake.calls.length = 0
   await full.listen(a)
   await flushPromises()
   expect(fake.calls.filter((c) => c.includes(':open:'))).toEqual([`spotify:open:${SPOTIFY}:0`])
+})
+
+test('YouTube bloqué : la liste ne défile pas, et un nouvel essai est possible', async () => {
+  const list = Array.from({ length: 10 }, () => add(['aaaaaaaaaaa'], SPOTIFY))
+  full.onlyWhole.value = true
+  fake.gates.youtube = Promise.reject(new Error('script bloqué'))
+  fake.gates.youtube.catch(() => undefined)
+  await full.listen(list[0], list, 0, 1)
+  await flushPromises()
+  expect(fake.calls.filter((c) => c === 'youtube:create')).toHaveLength(1)
+  expect(full.state.track?.id).toBe(list[0].id)
+  expect(full.state.phase).toBe('failed')
+  expect(full.state.message).toContain('YouTube ne répond pas')
+  delete fake.gates.youtube
+  full.retry()
+  await flushPromises()
+  expect(fake.calls).toContain('youtube:open:aaaaaaaaaaa:0')
+})
+
+test('délai du titre quitté : sans effet sur le suivant', async () => {
+  vi.useFakeTimers()
+  const [a, b] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb'])]
+  void full.listen(a) // seul : le suivant n'est pas préparé d'avance
+  await vi.advanceTimersByTimeAsync(10)
+  delays[b.id] = new Promise(() => undefined)
+  void full.listen(b, [a, b])
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(full.state.phase).toBe('searching')
+})
+
+test('erreur passagère : la vidéo reste proposée la fois suivante', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').failed(false)
+  await flushPromises()
+  expect(full.state.service).toBe('spotify')
+  fake.calls.length = 0
+  await full.listen(a)
+  await flushPromises()
+  expect(fake.calls).toContain('youtube:open:aaaaaaaaaaa:0')
 })

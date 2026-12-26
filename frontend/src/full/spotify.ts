@@ -23,6 +23,7 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   frame.src = '/lecteur-spotify.html'
   let ready = false
   let wanted = { id: '', at: 0 }
+  let previous = '' // titre quitté, dont les nouvelles peuvent encore arriver
   let started = false // évite de prendre l'arrêt initial pour une fin de titre
   const send = (message: object) => ready && frame.contentWindow?.postMessage(message, location.origin)
   const start = () => {
@@ -31,12 +32,13 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   }
   function receive({ source, origin, data }: MessageEvent<Message>) {
     if (source !== frame.contentWindow || origin !== location.origin || data?.from !== 'spotify') return
-    if (data.type === 'failed') return listener.failed()
+    if (data.type === 'failed') return listener.failed(false)
     if (data.type === 'ready') {
       ready = true
       return start()
     }
-    if (data.id !== wanted.id) return listener.alive() // nouvelles tardives du titre précédent
+    // Spotify peut remplacer un titre par son équivalent local : on n'écarte que le titre précédent.
+    if (data.id === previous) return listener.alive()
     const over = data.duration > 0 && data.position >= data.duration - END
     if (!data.paused && !over) started = true
     listener.progress(data.position / 1000, data.duration / 1000)
@@ -51,6 +53,7 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   host.append(frame)
   return {
     open(id, at) {
+      if (wanted.id !== id) previous = wanted.id
       wanted = { id, at }
       start()
     },

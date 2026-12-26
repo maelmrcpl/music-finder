@@ -14,7 +14,8 @@ export interface Listener {
   playing(on: boolean): void
   progress(time: number, duration: number): void
   ended(): void
-  failed(): void
+  /** `refused` : ce titre-là est interdit de lecture ici, pour de bon. Sinon, un nouvel essai peut marcher. */
+  failed(refused: boolean): void
 }
 
 /** Refuse d'attendre un service muet : `work` échoue au bout de `seconds`. */

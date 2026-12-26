@@ -4,7 +4,7 @@ import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
 import Icon from './Icon.vue'
 
-const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, listen } = useFull()
+const { state, onlyWhole, next, previous, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry } = useFull()
 
 const stage = ref<HTMLElement>()
 // La scène n'existe que pendant une écoute.
@@ -83,7 +83,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
       </div>
       <div v-else-if="state.phase === 'failed'" class="cover-stage" role="alert">
         <p>{{ state.message }}</p>
-        <button type="button" class="button" @click="listen(state.track, [...state.queue])"><Icon name="refresh" :size="18" />Réessayer</button>
+        <button type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
       </div>
     </div>
 

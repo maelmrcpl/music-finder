@@ -21,7 +21,7 @@ declare global {
 const ENDED = 0
 const PLAYING = 1
 const PAUSED = 2
-// 2 : identifiant faux ; 5 : lecture impossible ; 100 : supprimée ; 101 et 150 : intégration refusée ; 153 : site non reconnu.
+const REFUSED = [100, 101, 150] // supprimée ou intégration refusée ; les autres erreurs peuvent être passagères
 
 let api: Promise<YouTubeApi> | null = null
 const load = () =>
@@ -42,14 +42,19 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
   const { Player } = await load()
   let player: YouTubePlayer | null = null
   let ready = false
+  let loaded = '' // vidéo donnée au lecteur
   let held = false // pause demandée avant que le lecteur soit prêt
   let wanted = { id: '', at: 0 }
   let ticking: ReturnType<typeof setInterval> | undefined
   const tick = () => player && ready && listener.progress(player.getCurrentTime(), player.getDuration())
-  const start = () => player?.loadVideoById({ videoId: wanted.id, startSeconds: wanted.at })
+  const start = () => {
+    loaded = wanted.id
+    player?.loadVideoById({ videoId: wanted.id, startSeconds: wanted.at })
+  }
   // Créé avec sa première vidéo : un lecteur vide se déclare en erreur.
-  const create = (first: string) =>
-    new Player(host.appendChild(document.createElement('div')), {
+  const create = (first: string) => {
+    loaded = first
+    return new Player(host.appendChild(document.createElement('div')), {
       host: 'https://www.youtube-nocookie.com',
       videoId: first,
       width: '100%',
@@ -72,10 +77,11 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
           if (data === PAUSED) listener.playing(false)
           if (data === ENDED) listener.ended()
         },
-        onError: () => listener.failed(),
+        onError: ({ data }: { data: number }) => listener.failed(REFUSED.includes(data)),
         onAutoplayBlocked: () => listener.alive(),
       },
     })
+  }
   return {
     open(id, at) {
       wanted = { id, at }
@@ -85,7 +91,9 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
     },
     play() {
       held = false
-      if (ready) player?.playVideo()
+      if (!ready) return
+      if (loaded === wanted.id) player?.playVideo()
+      else start() // choisi pendant une pause demandée trop tôt
     },
     pause() {
       held = true

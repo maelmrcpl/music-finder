@@ -89,6 +89,9 @@ const driver = () => slot?.driver
 let opened = 0 // demande dont le titre a été ouvert dans le lecteur
 let awaiting = false // titre ouvert, pas encore démarré : ce qui arrive concerne le précédent
 let watchdog: ReturnType<typeof setTimeout> | undefined
+const down = new Map<Service, number>() // services muets, et jusqu'à quand on les évite
+const AVOID = 120_000
+const isDown = (service: Service) => (down.get(service) ?? 0) > Date.now()
 const SILENCE = 12 // secondes sans nouvelles avant de passer à un autre service
 let run = 0 // une demande plus récente rend caduques les réponses des précédentes
 let resumeAt = 0
@@ -132,6 +135,7 @@ const available = computed(() => ORDER.filter((service) => !!idFor(service)))
 async function listen(track: Playable, list: Playable[] = [track], at = 0, following: 1 | -1 | 0 = 0) {
   remember() // où en était le titre que l'on quitte
   const mine = ++run
+  clearTimeout(watchdog)
   if (excerpts.state.track) excerpts.close()
   driver()?.pause()
   tried.value = new Set()
@@ -147,8 +151,9 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     if (mine !== run) return
     state.sources = sources
     // Pendant un enchaînement, on passe ce qui couperait l'écoute : un aperçu, ou une demande d'accord.
-    const service = preferred.value && idFor(preferred.value) ? preferred.value : available.value[0]
-    const asks = accepted.value.length > 0 && !accepted.value.includes(service)
+    if (following && onlyWhole.value && isDown('youtube')) return fail('YouTube ne répond pas pour le moment.')
+    const service = pick()
+    const asks = accepted.value.length > 0 && !accepted.value.includes(service!)
     if (following && ((onlyWhole.value && !video()) || asks)) {
       if (following > 0 ? next.value : previous.value) return step(following)
       return fail('Aucun autre titre de la liste ne peut s’écouter en entier ici.')
@@ -161,9 +166,16 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   start()
 }
 
-/** Choisit le service : celui que l'utilisateur préfère, sinon le premier qui a le titre. */
-function start(wanted: Service | null = preferred.value, message = '') {
-  const service = wanted && idFor(wanted) ? wanted : available.value[0]
+/** Le service que l'utilisateur préfère, sinon le premier qui a le titre. Un service muet passe en dernier. */
+function pick(wanted = preferred.value): Service | undefined {
+  const possible = ORDER.filter((s) => !!idFor(s))
+  const alive = possible.filter((s) => !isDown(s))
+  return wanted && alive.includes(wanted) ? wanted : (alive[0] ?? possible[0])
+}
+
+function start(wanted?: Service, message = '') {
+  clearTimeout(watchdog)
+  const service = wanted ?? pick()
   if (!service) return fail('Ce titre n’est disponible en entier sur aucun service.')
   state.service = service
   if (!accepted.value.includes(service)) {
@@ -195,7 +207,7 @@ async function drive(service: Service, message = '') {
     await current.created
   } catch {
     if (slot === current) release()
-    if (mine === run && state.service === service) fallback(service)
+    if (mine === run && state.service === service) silent(service)
     return
   }
   // Pendant la création, on a pu changer de titre, de service, ou replier.
@@ -204,7 +216,7 @@ async function drive(service: Service, message = '') {
   opened = run
   awaiting = true
   clearTimeout(watchdog)
-  watchdog = setTimeout(() => slot === current && fallback(service), SILENCE * 1000)
+  watchdog = setTimeout(() => slot === current && silent(service), SILENCE * 1000)
   current.driver?.open(id, resumeAt)
   remember()
   prepareNext()
@@ -242,27 +254,39 @@ const listener = (box: HTMLElement): Listener => {
       remember()
       step(1)
     },
-    failed() {
+    failed(gone) {
       if (!heard() || opened !== run) return
       const id = slot!.service === 'youtube' && video()
-      if (id) refused.value.set(id, Date.now())
+      if (id && gone) refused.value.set(id, Date.now())
       if (id) tried.value.add(id)
-      fallback(slot!.service, true)
+      else down.set(slot!.service, Date.now() + AVOID)
+      fallback(slot!.service)
     },
   }
 }
 
-/** Vidéo bloquée ou service muet : une autre vidéo, puis un autre service. */
-function fallback(service: Service, noted = false) {
-  if (service === 'youtube') {
-    const failed = noted ? null : video()
-    if (failed) tried.value.add(failed)
-    if (video()) return void drive('youtube')
-  }
-  const other = ORDER.find((s) => s !== service && !!idFor(s))
+/** Service bloqué ou muet : ses autres titres n'iraient pas mieux. On l'évite un moment. */
+function silent(service: Service) {
+  down.set(service, Date.now() + AVOID)
+  opened = 0
+  driver()?.pause()
+  // En écoute continue de titres entiers, parcourir toute la liste ne servirait à rien.
+  if (chained && onlyWhole.value) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
+  relay(service)
+}
+
+/** Titre refusé par un service : une autre vidéo, puis le titre suivant ou un autre service. */
+function fallback(service: Service) {
+  opened = 0
+  if (service === 'youtube' && video() && !isDown('youtube')) return void drive('youtube')
+  relay(service)
+}
+
+function relay(service: Service) {
+  const other = ORDER.find((s) => s !== service && !isDown(s) && !!idFor(s))
   // Vidéo refusée pendant un enchaînement : le titre suivant plutôt qu'un aperçu ou une demande d'accord.
   const beyond = chained < 0 ? previous.value : next.value
-  if (chained && beyond && (onlyWhole.value || (other && !accepted.value.includes(other)))) return step(chained)
+  if (chained && beyond && !isDown(service) && (onlyWhole.value || (other && !accepted.value.includes(other)))) return step(chained)
   if (!other) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
   start(other, `${SERVICES[service].name} ne peut pas lire ce titre ici : voici ${SERVICES[other].name}.`)
 }
@@ -290,6 +314,7 @@ function accept() {
 function choose(service: Service) {
   preferred.value = service
   resumeAt = service === 'deezer' ? 0 : state.time
+  down.delete(service) // demandé exprès : on lui redonne sa chance
   start(service)
 }
 
@@ -300,9 +325,17 @@ function useVideo(id: string) {
   videos.delete(state.track.id)
   ownVideos.value = videos.set(state.track.id, id)
   tried.value.delete(id)
+  down.delete('youtube')
   resumeAt = 0
   state.sources ??= { youtube: [], spotify: null, deezer: state.track.id }
   start('youtube')
+}
+
+/** Nouvel essai après un échec, en oubliant ce qui n'avait pas répondu. */
+function retry() {
+  if (!state.track) return
+  down.clear()
+  void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
 }
 
 function step(direction: 1 | -1) {
@@ -324,7 +357,7 @@ function unfold() {
   if (excerpts.state.track) excerpts.close()
   state.folded = false
   if (state.phase !== 'playing' || !state.service) return
-  if (opened === run) driver()?.play()
+  if (opened === run && slot?.service === state.service) driver()?.play()
   else void drive(state.service) // replié avant d'avoir démarré
 }
 /** Lecture ou pause du titre entier. */
@@ -384,13 +417,14 @@ function withdraw() {
   close()
   accepted.value = []
   refused.value = new Map()
+  down.clear()
   preferred.value = null
 }
 
 export const useFull = () => ({
   state: readonly(state),
   next, previous, available, history, accepted, onlyWhole,
-  listen, resume, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

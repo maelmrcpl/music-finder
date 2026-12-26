@@ -2425,3 +2425,11 @@ kbd {
   justify-content: flex-start;
   border-color: transparent;
 }
+@media (max-width: 640px) {
+  .page .heading .actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .menu-more > summary {
+    white-space: normal;
+  }
+}

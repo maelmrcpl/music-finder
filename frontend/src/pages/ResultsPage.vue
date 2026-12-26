@@ -356,7 +356,7 @@ defineExpose({ move, listen, save, queue, whole })
       <button v-if="!silent && ranked.length > shown" type="button" class="button more" @click="shown += PAGE">
         Afficher {{ Math.min(PAGE, ranked.length - shown) }} titres de plus
       </button>
-      <p v-if="found && !deepening && ranked.length <= shown" class="filtered" role="status">{{ found }}</p>
+      <p v-if="found && !deepening" class="filtered" role="status">{{ found }}</p>
       <div v-if="ranked.length <= shown && status === 'done' && !silent && stats?.more" class="deeper">
         <button type="button" class="button" :disabled="deepening" @click="deepen(ids)">
           <span v-if="deepening" class="spinner" /><Icon v-else name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import time
@@ -77,7 +78,13 @@ class Throttle:
 def visitor(request: Request) -> str:
     """Adresse du visiteur. Sur Vercel, celle que l'hébergeur a vue : l'en-tête n'y est pas falsifiable."""
     seen = request.headers.get("x-real-ip") if os.environ.get("VERCEL") else None
-    return seen or (request.client.host if request.client else "")
+    seen = seen or (request.client.host if request.client else "")
+    try:
+        address = ipaddress.ip_address(seen)
+    except ValueError:
+        return seen
+    # En IPv6, un même abonné dispose de tout un bloc /64.
+    return str(ipaddress.ip_network((address, 64), strict=False)) if address.version == 6 else seen
 
 
 class SecurityHeaders:

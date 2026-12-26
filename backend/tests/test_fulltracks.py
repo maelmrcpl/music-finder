@@ -2,6 +2,7 @@
 
 
 import asyncio
+import time
 
 import httpx
 import pytest
@@ -137,7 +138,7 @@ async def test_panne_gardee_moins_longtemps_qu_une_absence(build):
         assert (await full.find(7))["youtube"] == []
         return kept[-1]
 
-    assert await seconds(down=["musicbrainz.org"]) == 3600 < await seconds()
+    assert await seconds(down=["musicbrainz.org"]) == fulltracks.OUTAGE < await seconds()
 
 
 async def test_recherche_trop_lente_menee_a_terme(build, monkeypatch):
@@ -178,10 +179,10 @@ async def test_absence_partagee_entre_instances(build, tmp_path):
 async def test_part_de_recherches_par_visiteur(build, monkeypatch):
     monkeypatch.setattr(fulltracks, "SHARE", 1)
     full, web = build(key="cle")
-    for who in ("a", "a", "b"):
-        full.cache.set("full_youtube", "1|7", None, -1)
-        await full.find(7, who)
-    assert web.calls.count("www.googleapis.com") == 2
+    full._searches[int(time.time() // 86_400), "a"] = 1  # part déjà utilisée
+    assert not (await full.find(7, "a"))["complete"] and "www.googleapis.com" not in web.calls
+    web.found = [(FOUND, VIDEOS[FOUND])]
+    assert (await full.find(7, "b"))["youtube"] == [FOUND], "le refus fait à l'un ne prive pas les autres"
 
 
 async def test_verification_en_panne_ne_perd_pas_les_autres_videos(build, monkeypatch):
@@ -285,3 +286,14 @@ def test_robot_ralenti(make, monkeypatch):  # noqa: F811
     assert codes == [422, 422, 429]
     assert "done" in client.get("/api/similar/stream?track_id=1").text
     assert "Trop de recherches" in client.get("/api/similar/stream?track_id=1").text
+
+
+@pytest.mark.parametrize("address, expected", [
+    ("2001:db8:1:2:3::4", "2001:db8:1:2::/64"), ("203.0.113.9", "203.0.113.9"), ("testclient", "testclient"),
+])
+def test_visiteur_reconnu_par_son_reseau(address, expected):
+    from starlette.requests import Request
+
+    from backend.app.security import visitor
+
+    assert visitor(Request({"type": "http", "headers": [], "client": (address, 1)})) == expected

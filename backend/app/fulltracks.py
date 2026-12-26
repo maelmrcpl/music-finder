@@ -30,11 +30,18 @@ from .text import versions
 log = logging.getLogger("music-finder")
 
 MAX_VIDEOS = 3
-KEEP = 30 * DAY  # durée maximale permise par YouTube pour des données de son API
+KEEP = 29 * DAY  # YouTube permet 30 jours ; l'hébergeur peut garder nos réponses un jour de plus
 RETRY = 3 * DAY  # vidéo introuvable : on la recherche de nouveau après ce délai
 PATIENCE = 6.0  # secondes avant de répondre sans vidéo : quelqu'un attend devant le lecteur
 SHARE = 25  # recherches YouTube par visiteur et par jour, sur les 100 du site
 PAUSE = 3600  # quota de YouTube épuisé : inutile de redemander avant une heure
+
+
+OUTAGE = 300  # source en panne : on redemande vite
+
+
+class Postponed(SourceError):
+    """Refus propre à ce visiteur ou à cet instant : il ne dit rien du titre, et ne doit pas servir aux autres."""
 
 
 class FullTracks:
@@ -96,7 +103,7 @@ class FullTracks:
         key = f"{int(bool(self.youtube_key))}|{track['id']}"
         saved = self.cache.get("full_youtube", key)
         if saved is not MISSING:
-            return saved, True
+            return saved["videos"], saved["complete"]
         task = self._searching.get(key)  # une seule recherche par titre, même demandée plusieurs fois
         if task is None:
             task = self._searching[key] = self._spawn(self._search(track, key, who))
@@ -109,9 +116,10 @@ class FullTracks:
         kept = await self._recall(key)
         if kept is not None:
             videos, seconds = kept
-            self.cache.set("full_youtube", key, videos, min(seconds, DAY))
+            self.cache.set("full_youtube", key, {"videos": videos, "complete": True}, min(seconds, DAY))
             return videos, True
         complete = True  # faux si une source n'a pas répondu : on ne conclut pas à une absence
+        postponed = False
         found: list[str] = []
         for search in (self._from_wikidata, self._from_musicbrainz, lambda t: self._from_youtube(t, who)):
             try:
@@ -120,13 +128,16 @@ class FullTracks:
             except SourceError as exc:
                 log.info("Vidéo de %s : %s", track["id"], exc)
                 complete = False
+                postponed |= isinstance(exc, Postponed)
             if found:
                 break
-        ttl = KEEP if found else RETRY if complete else 3600
-        self.cache.set("full_youtube", key, found, ttl)
+        if postponed and not found:
+            return found, False  # rien à retenir : un autre visiteur, ou un autre moment, fera mieux
+        ttl = KEEP if found else RETRY if complete else OUTAGE
+        self.cache.set("full_youtube", key, {"videos": found, "complete": complete or bool(found)}, ttl)
         if found or (complete and self.youtube_key):  # une absence aussi a coûté une recherche
             self._spawn(self._keep(key, found, ttl))
-        return found, complete
+        return found, complete or bool(found)
 
     async def _from_wikidata(self, track: dict[str, Any]) -> list[str]:
         if not track["artist_id"]:
@@ -139,7 +150,7 @@ class FullTracks:
             return []
         # Un appel par seconde, partagé avec la recherche de titres : on ne s'y met pas en file.
         if self._asking_musicbrainz >= 2:
-            raise SourceError("musicbrainz", "trop sollicité")
+            raise Postponed("musicbrainz", "trop sollicité")
         self._asking_musicbrainz += 1
         try:
             links = await self.musicbrainz.links_by_isrc(track["isrc"])
@@ -152,8 +163,10 @@ class FullTracks:
         if not self.youtube_key:
             return []
         today = int(time.time() // DAY)
-        if time.time() < self._paused_until or self._searches[today, who] >= SHARE:
+        if time.time() < self._paused_until:
             raise SourceError("youtube", "quota atteint")
+        if self._searches[today, who] >= SHARE:
+            raise Postponed("youtube", "part du visiteur atteinte")
         if any(day != today for day, _ in self._searches):
             self._searches.clear()
         self._searches[today, who] += 1
