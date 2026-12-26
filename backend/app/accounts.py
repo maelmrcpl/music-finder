@@ -156,16 +156,20 @@ class Store:
 
     # ------------------------------------------------------- mémoire partagée
 
-    def recall(self, key: str) -> Any:
-        row = self._do(lambda run: run(
-            "SELECT data FROM shared WHERE key = ? AND expires > ?", key, time.time(),
-        ).fetchone())
-        return json.loads(row[0]) if row else None
+    def recall(self, key: str) -> tuple[Any, float] | None:
+        """Valeur gardée et secondes qui lui restent. Ce qui a expiré est effacé au passage."""
+
+        def work(run: Callable[..., Any]) -> Any:
+            now = time.time()
+            run("DELETE FROM shared WHERE expires <= ?", now)
+            return run("SELECT data, expires FROM shared WHERE key = ?", key).fetchone(), now
+
+        row, now = self._do(work)
+        return (json.loads(row[0]), row[1] - now) if row else None
 
     def keep(self, key: str, value: Any, seconds: float) -> None:
         def work(run: Callable[..., Any]) -> None:
             now = time.time()
-            run("DELETE FROM shared WHERE expires < ?", now)
             run(
                 "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
                 key, json.dumps(value), now + seconds,

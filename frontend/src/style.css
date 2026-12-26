@@ -1969,7 +1969,11 @@ kbd {
 }
 /* YouTube : au moins 200 × 200 px, et 16/9 de préférence. */
 .stage {
+  display: grid;
   background: #000;
+}
+.stage > div {
+  min-width: 0;
 }
 .full.youtube .stage {
   aspect-ratio: 16 / 9;

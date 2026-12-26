@@ -29,7 +29,7 @@ async function copy() {
     <div class="heading">
       <h1 tabindex="-1">Ma sélection</h1>
       <div v-if="selection.length" class="actions">
-        <button type="button" class="button primary" @click="listen(selection[0], selection)">
+        <button type="button" class="button primary" @click="listen(selection[0], selection, 0, 1)">
           <Icon name="full" :size="18" />Tout écouter
         </button>
         <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">

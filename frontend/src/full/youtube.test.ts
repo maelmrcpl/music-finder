@@ -1,0 +1,30 @@
+import { flushPromises } from '@vue/test-utils'
+import { expect, test, vi } from 'vitest'
+import { youtube } from './youtube'
+
+test('pause demandée avant que YouTube soit prêt : appliquée dès qu’il l’est', async () => {
+  const log: string[] = []
+  let events!: Record<string, (event?: object) => void>
+  class Player {
+    constructor(_: HTMLElement, options: { events: typeof events; videoId: string }) {
+      events = options.events
+      log.push(`créé ${options.videoId}`)
+    }
+    loadVideoById = ({ videoId }: { videoId: string }) => log.push(`ouvre ${videoId}`)
+    pauseVideo = () => log.push('pause')
+    playVideo = () => log.push('lecture')
+    getCurrentTime = () => 0
+    getDuration = () => 0
+    destroy = () => log.push('détruit')
+  }
+  window.YT = { Player } as never
+  const listener = { alive: vi.fn(), playing: vi.fn(), progress: vi.fn(), ended: vi.fn(), failed: vi.fn() }
+  const driver = await youtube(document.createElement('div'), listener)
+  driver.open('aaaaaaaaaaa', 0)
+  driver.pause()
+  events.onReady()
+  await flushPromises()
+  expect(log).toEqual(['créé aaaaaaaaaaa', 'pause'])
+  driver.open('bbbbbbbbbbb', 0)
+  expect(log.at(-1)).toBe('ouvre bbbbbbbbbbb')
+})

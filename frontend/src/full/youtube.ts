@@ -1,4 +1,4 @@
-import { loadScript, type Driver, type Listener } from './driver'
+import { loadScript, within, type Driver, type Listener } from './driver'
 
 interface YouTubePlayer {
   loadVideoById(video: { videoId: string; startSeconds?: number }): void
@@ -25,11 +25,14 @@ const PAUSED = 2
 
 let api: Promise<YouTubeApi> | null = null
 const load = () =>
-  (api ??= new Promise<YouTubeApi>((resolve, reject) => {
-    if (window.YT?.Player) return resolve(window.YT)
-    window.onYouTubeIframeAPIReady = () => resolve(window.YT!)
-    loadScript('https://www.youtube.com/iframe_api').catch(reject)
-  }).catch((error) => {
+  (api ??= within(
+    new Promise<YouTubeApi>((resolve, reject) => {
+      if (window.YT?.Player) return resolve(window.YT)
+      window.onYouTubeIframeAPIReady = () => resolve(window.YT!)
+      loadScript('https://www.youtube.com/iframe_api').catch(reject)
+    }),
+    10,
+  ).catch((error) => {
     api = null // un nouvel essai reste possible
     throw error
   }))
@@ -39,6 +42,7 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
   const { Player } = await load()
   let player: YouTubePlayer | null = null
   let ready = false
+  let held = false // pause demandée avant que le lecteur soit prêt
   let wanted = { id: '', at: 0 }
   let ticking: ReturnType<typeof setInterval> | undefined
   const tick = () => player && ready && listener.progress(player.getCurrentTime(), player.getDuration())
@@ -54,10 +58,13 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
       events: {
         onReady: () => {
           ready = true
-          if (wanted.id !== first) start()
+          listener.alive()
+          if (held) player?.pauseVideo()
+          else if (wanted.id !== first) start()
         },
         onStateChange: ({ data }: { data: number }) => {
           clearInterval(ticking)
+          listener.alive()
           if (data === PLAYING) {
             ticking = setInterval(tick, 500)
             listener.playing(true)
@@ -66,17 +73,24 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
           if (data === ENDED) listener.ended()
         },
         onError: () => listener.failed(),
-        onAutoplayBlocked: () => listener.playing(false),
+        onAutoplayBlocked: () => listener.alive(),
       },
     })
   return {
     open(id, at) {
       wanted = { id, at }
+      held = false
       if (ready) start()
       else player ??= create(id)
     },
-    play: () => ready && player?.playVideo(),
-    pause: () => ready && player?.pauseVideo(),
+    play() {
+      held = false
+      if (ready) player?.playVideo()
+    },
+    pause() {
+      held = true
+      if (ready) player?.pauseVideo()
+    },
     destroy() {
       clearInterval(ticking)
       player?.destroy()

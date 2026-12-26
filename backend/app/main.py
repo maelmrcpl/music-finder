@@ -24,7 +24,7 @@ from .cache import Cache
 from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
 from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
-from .security import HEADERS, SecurityHeaders
+from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
 from .text import is_imitation
 from .user_api import router as user_router
@@ -62,6 +62,15 @@ app.include_router(user_router)
 MAX_ID = 10**15
 TrackIds = Annotated[list[Annotated[int, Field(gt=0, lt=MAX_ID)]], Query(alias="track_id", min_length=1, max_length=MAX_SOURCES)]
 Depth = Annotated[int, Query(ge=1, le=MAX_DEPTH)]
+
+
+# Large pour une personne, court pour un robot. Les recherches coûtent le plus.
+SEARCHES, LOOKUPS = Throttle(20), Throttle(60)
+
+
+def _limit(throttle: Throttle, request: Request) -> None:
+    if not throttle.allows(visitor(request)):
+        raise HTTPException(429, "Trop de demandes à la suite. Réessaie dans une minute.", {"Retry-After": "60"})
 
 
 def _finder(request: Request) -> Finder:
@@ -132,8 +141,12 @@ async def similar_stream(
     request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1
 ) -> StreamingResponse:
     """Résultats progressifs au format Server-Sent Events, pour un à trois titres de départ."""
+    allowed = SEARCHES.allows(visitor(request))
 
     async def events() -> AsyncIterator[str]:
+        if not allowed:  # EventSource ne lit pas les réponses en erreur : le refus passe par le flux
+            yield _failure("Trop de recherches à la suite. Réessaie dans une minute.")
+            return
         try:
             async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -161,6 +174,7 @@ def _failure(message: str, *, retry: bool = True) -> str:
 @app.get("/api/similar")
 async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1) -> dict[str, Any]:
     """Même recherche en une seule réponse, pour un usage en script."""
+    _limit(SEARCHES, request)
     sources, tracks, last = [], {}, {}
     try:
         async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
@@ -193,17 +207,24 @@ async def preview(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_I
 
 
 @app.get("/api/full/{track_id}")
-async def full_track(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> dict[str, Any]:
+async def full_track(
+    request: Request, response: Response, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]
+) -> dict[str, Any]:
     """Où écouter ce titre en entier : identifiants pour les lecteurs officiels de YouTube, Spotify et Deezer."""
-    found = await _finder(request).full.find(track_id)
+    _limit(LOOKUPS, request)
+    found = await _finder(request).full.find(track_id, visitor(request))
     if found is None:
         raise HTTPException(404, "Titre introuvable.")
+    # Les mêmes titres reviennent souvent : l'hébergeur peut répondre à notre place.
+    shared = 86_400 if found["youtube"] else 3600
+    response.headers["Cache-Control"] = f"public, max-age=300, s-maxage={shared}" if found["complete"] else "no-store"
     return found
 
 
 @app.get("/api/video")
 async def video(request: Request, url: str = Query(min_length=1, max_length=300)) -> dict[str, str]:
     """Vérifie une vidéo YouTube proposée par l'utilisateur."""
+    _limit(LOOKUPS, request)
     parsed = parse_link(url)
     if parsed is None or parsed[0] != "youtube":
         raise HTTPException(422, "Colle le lien d’une vidéo YouTube.")
@@ -214,14 +235,18 @@ async def video(request: Request, url: str = Query(min_length=1, max_length=300)
 
 
 @app.get("/api/artist/{track_id}")
-async def artist(request: Request, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]) -> dict[str, Any]:
+async def artist(
+    request: Request, response: Response, track_id: Annotated[int, Path(gt=0, lt=MAX_ID)]
+) -> dict[str, Any]:
     """Article complet sur l'artiste d'un titre."""
+    _limit(LOOKUPS, request)
     try:
         article = await _finder(request).artist_article(track_id)
     except TrackNotFound as exc:
         raise HTTPException(404, str(exc)) from None
     if article is None:
         raise HTTPException(404, "Wikipédia n’a pas encore d’article sur cet artiste.")
+    response.headers["Cache-Control"] = "public, max-age=3600, s-maxage=86400"
     return article
 
 

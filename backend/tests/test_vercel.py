@@ -60,8 +60,13 @@ def test_les_copies_des_fichiers_pyi_sont_a_jour():
 def test_l_interface_garde_les_memes_en_tetes_de_securite():
     rules = json.loads((ROOT / "vercel.json").read_text())["headers"]
     by_source = {r["source"]: {h["key"]: h["value"] for h in r["headers"]} for r in rules}
-    assert by_source["/((?!api/|lecteur-spotify\\.html).*)"] == HEADERS
+    assert by_source["/((?!api/|lecteur-spotify\\.html$).*)"] == HEADERS
     assert by_source[SPOTIFY_PAGE] == SPOTIFY_HEADERS
+    # Aucune adresse ne doit échapper aux deux règles.
+    general = re.compile("/((?!api/|lecteur-spotify\\.html$).*)")
+    for path in ("/", "/inconnue", "/lecteur-spotify.htmlx", "/lecteur-spotify.html/x", "/lecteur-spotify.js"):
+        assert general.fullmatch(path), path
+    assert not general.fullmatch(SPOTIFY_PAGE)
 
 
 def test_aucune_dependance_oubliee():

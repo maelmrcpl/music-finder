@@ -38,8 +38,8 @@ log = logging.getLogger("music-finder")
 RESULTS_VERSION = 10
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
-PLAYLISTS = 19
-RELATED_ARTISTS = 10
+# Playlists et artistes proches par titre de départ, selon le nombre de titres : le total tient dans la fenêtre.
+REACH = {1: (19, 10), 2: (9, 4), 3: (5, 1)}
 MAX_SOURCES = 3  # titres de départ d'une même recherche
 MAX_DEPTH = 3  # une recherche approfondie écoute deux ou trois fois plus de titres
 FIRST = 15  # titres montrés avant toute mesure
@@ -161,10 +161,10 @@ class Finder:
         refreshing.set(refresh)
         size = SHORTLIST_SIZE * depth
         # La clé Last.fm change les résultats : elle fait partie de l'identité du cache.
-        titles = "+".join(map(str, ids))
+        titles = "+".join(map(str, sorted(ids)))
         cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{int(self.lastfm.enabled)}|{titles}"
         if not refresh and (saved := self.cache.get("results", cache_key)) is not MISSING:
-            yield _origin(saved["sources"])
+            yield _origin(sorted(saved["sources"], key=lambda s: ids.index(s["id"])))
             yield {"type": "results", "tracks": saved["tracks"]}
             yield {"type": "done", "cached": True, "stats": saved["stats"], "warnings": saved["warnings"]}
             return
@@ -275,6 +275,7 @@ class Finder:
         degraded = warnings or any(c.unheard for c in listened)
         self.cache.set("results", cache_key, payload, 3600 if degraded else 7 * DAY)
         yield {"type": "done", "cached": False, "stats": stats, "warnings": _unique(warnings)}
+        self.cache.purge()
         if self.cache.size() > CACHE_MAX_MB * 1_000_000:
             await asyncio.to_thread(self.cache.trim, CACHE_MAX_MB * 1_000_000)
 
@@ -312,8 +313,8 @@ class Finder:
         """Candidats liés à un titre de départ. `share` : nombre de titres qui se partagent le quota de Deezer."""
         groups = await asyncio.gather(
             self._soft(self._from_listening(mbids), [], warnings),
-            self._soft(self._from_playlists(source, warnings, PLAYLISTS // share), [], warnings),
-            self._soft(self._from_artists(source, warnings, RELATED_ARTISTS // share), [], warnings),
+            self._soft(self._from_playlists(source, warnings, REACH[share][0]), [], warnings),
+            self._soft(self._from_artists(source, warnings, REACH[share][1]), [], warnings),
             self._soft(self._from_lastfm(source), [], warnings),
         )
         merged: dict[str, Candidate] = {}

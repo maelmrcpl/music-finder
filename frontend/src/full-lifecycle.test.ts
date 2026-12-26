@@ -1,0 +1,166 @@
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, expect, test, vi } from 'vitest'
+import type { Listener } from './full/driver'
+import type { Playable } from './types'
+
+/** Vie des lecteurs officiels quand les réponses arrivent en retard, dans le désordre, ou jamais. */
+const fake = vi.hoisted(() => {
+  const calls: string[] = []
+  const listeners: Record<string, unknown> = {}
+  const gates: Record<string, Promise<void>> = {}
+  const create = (name: string) =>
+    vi.fn(async (box: HTMLElement, listener: unknown) => {
+      calls.push(`${name}:create`)
+      listeners[name] = listener
+      if (gates[name]) await gates[name]
+      box.append(document.createElement('iframe'))
+      return {
+        open: (id: string, at: number) => void calls.push(`${name}:open:${id}:${at}`),
+        play: () => void calls.push(`${name}:play`),
+        pause: () => void calls.push(`${name}:pause`),
+        destroy: () => {
+          calls.push(`${name}:destroy`)
+          box.replaceChildren()
+        },
+      }
+    })
+  return { calls, listeners, gates, youtube: create('youtube'), spotify: create('spotify'), deezer: create('deezer') }
+})
+vi.mock('./full/youtube', () => ({ youtube: fake.youtube }))
+vi.mock('./full/spotify', () => ({ spotify: fake.spotify }))
+vi.mock('./full/deezer', () => ({ deezer: fake.deezer }))
+const { useFull } = await import('./useFull')
+const { usePlayer } = await import('./usePlayer')
+
+const full = useFull()
+const heard = (name: string) => fake.listeners[name] as Listener
+const track = (id: number): Playable => ({ id, title: `T${id}`, artist: 'A', cover: '', has_preview: true, waveform: null, loudness: null })
+const SPOTIFY = 's'.repeat(22)
+let sources: Record<number, object>
+let delays: Record<number, Promise<void>>
+let stage: HTMLElement
+let id = 0
+const add = (youtube: string[], spotify: string | null = null) => {
+  sources[++id] = { youtube, spotify, deezer: id }
+  return track(id)
+}
+const gate = () => {
+  let open!: () => void
+  return { closed: new Promise<void>((resolve) => (open = resolve)), open: () => open() }
+}
+
+beforeEach(() => {
+  vi.useRealTimers()
+  full.withdraw()
+  usePlayer().close()
+  full.history.value = []
+  full.onlyWhole.value = false
+  fake.calls.length = 0
+  for (const key in fake.gates) delete fake.gates[key]
+  sources = {}
+  delays = {}
+  vi.stubGlobal('fetch', async (url: string) => {
+    const wanted = Number(url.split('/').at(-1))
+    await delays[wanted]
+    const found = sources[wanted]
+    return { ok: !!found, status: found ? 200 : 502, json: async () => found ?? { detail: 'panne' } }
+  })
+  full.accepted.value = ['youtube', 'spotify', 'deezer']
+  stage = document.createElement('div')
+  full.attach(stage)
+})
+
+test('titre choisi pendant la création du lecteur : c’est lui qui joue', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb'])]
+  const door = gate()
+  fake.gates.youtube = door.closed
+  void full.listen(a, [a, b])
+  await flushPromises()
+  void full.listen(b, [a, b])
+  await flushPromises()
+  door.open()
+  await flushPromises()
+  expect(fake.calls.filter((c) => c.includes(':open:'))).toEqual(['youtube:open:bbbbbbbbbbb:0'])
+})
+
+test('service changé pendant la création : le lecteur choisi reste en place', async () => {
+  const a = add(['aaaaaaaaaaa'])
+  const door = gate()
+  fake.gates.youtube = door.closed
+  void full.listen(a)
+  await flushPromises()
+  full.choose('deezer')
+  await flushPromises()
+  expect(stage.querySelectorAll('iframe')).toHaveLength(1)
+  door.open()
+  await flushPromises()
+  expect(fake.calls).toContain('youtube:destroy')
+  expect(stage.querySelectorAll('iframe')).toHaveLength(1)
+  expect(full.state.service).toBe('deezer')
+})
+
+test('service muet : un autre prend le relais, et le dit', async () => {
+  vi.useFakeTimers()
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  fake.gates.youtube = new Promise(() => undefined)
+  void full.listen(a)
+  await vi.advanceTimersByTimeAsync(13_000)
+  expect(fake.calls).toContain(`spotify:open:${SPOTIFY}:0`)
+  expect(full.state.message).toContain('voici Spotify') // déjà accepté : le message reste
+  await vi.advanceTimersByTimeAsync(13_000) // Spotify ne dit rien non plus
+  expect(full.state.service).toBe('deezer')
+})
+
+test('plié, ou extrait lancé, pendant la recherche : le titre entier attend', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb'])]
+  const first = gate()
+  delays[a.id] = first.closed
+  void full.listen(a)
+  await flushPromises()
+  full.fold()
+  first.open()
+  await flushPromises()
+  expect(full.state.folded).toBe(true)
+  expect(fake.calls.some((c) => c.includes(':open:'))).toBe(false)
+  full.unfold()
+  await flushPromises()
+  expect(fake.calls).toContain('youtube:open:aaaaaaaaaaa:0')
+
+  const second = gate()
+  delays[b.id] = second.closed
+  void full.listen(b)
+  await flushPromises()
+  usePlayer().play(track(999))
+  await flushPromises()
+  second.open()
+  await flushPromises()
+  expect(full.state.folded).toBe(true)
+  expect(usePlayer().state.playing).toBe(true)
+})
+
+test('un lecteur masqué qui se met à jouer est arrêté', async () => {
+  const [a, lost] = [add(['aaaaaaaaaaa']), track(++id)]
+  await full.listen(a, [a, lost])
+  await flushPromises()
+  await full.listen(lost, [a, lost]) // introuvable : message d'erreur à l'écran
+  fake.calls.length = 0
+  heard('youtube').playing(true)
+  expect(fake.calls).toEqual(['youtube:pause'])
+  expect(full.state.playing).toBe(false)
+})
+
+test('nouvelles tardives du titre quitté : ni position héritée, ni titre sauté', async () => {
+  const [a, b, c] = [add([], SPOTIFY), add([], 't'.repeat(22)), add([], 'u'.repeat(22))]
+  await full.listen(a, [a, b, c])
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(100, 200)
+  full.step(1)
+  heard('spotify').progress(100, 200)
+  heard('spotify').ended()
+  await flushPromises()
+  heard('spotify').progress(101, 200) // après l'ouverture, avant le démarrage
+  heard('spotify').ended()
+  expect(full.state.track?.id).toBe(b.id)
+  expect(full.history.value.map((e) => [e.track.id, e.time])).toEqual([[b.id, 0], [a.id, 100]])
+})

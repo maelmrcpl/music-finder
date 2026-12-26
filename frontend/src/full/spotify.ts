@@ -2,6 +2,7 @@ import type { Driver, Listener } from './driver'
 
 interface Playback {
   type: 'state'
+  id: string
   paused: boolean
   position: number
   duration: number
@@ -21,12 +22,12 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   frame.height = '152'
   frame.src = '/lecteur-spotify.html'
   let ready = false
-  let wanted = ''
+  let wanted = { id: '', at: 0 }
   let started = false // évite de prendre l'arrêt initial pour une fin de titre
   const send = (message: object) => ready && frame.contentWindow?.postMessage(message, location.origin)
   const start = () => {
     started = false
-    send({ type: 'open', id: wanted })
+    send({ type: 'open', ...wanted })
   }
   function receive({ source, origin, data }: MessageEvent<Message>) {
     if (source !== frame.contentWindow || origin !== location.origin || data?.from !== 'spotify') return
@@ -35,6 +36,7 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
       ready = true
       return start()
     }
+    if (data.id !== wanted.id) return listener.alive() // nouvelles tardives du titre précédent
     const over = data.duration > 0 && data.position >= data.duration - END
     if (!data.paused && !over) started = true
     listener.progress(data.position / 1000, data.duration / 1000)
@@ -48,8 +50,8 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
   window.addEventListener('message', receive)
   host.append(frame)
   return {
-    open(id) {
-      wanted = id
+    open(id, at) {
+      wanted = { id, at }
       start()
     },
     play: () => send({ type: 'play' }),

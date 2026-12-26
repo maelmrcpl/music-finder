@@ -13,22 +13,22 @@ Un point est coché seulement après vérification en conditions réelles. La pr
 
 ## P0-A. Fonction principale : trouver les titres proches
 
-- [ ] A1 Premiers résultats nettement plus tôt (départ : 5 à 8 s, fin en 11 à 15 s)
-- [ ] A2 Poids par défaut fondés sur une mesure, pas sur une intuition : chaque critère évalué face aux écoutes réelles
-- [ ] A3 Plusieurs titres de départ, pour chercher ce qui les relie
+- [x] A1 Premiers résultats nettement plus tôt (départ : 5 à 8 s, fin en 11 à 15 s) — *cache vide, avant la forte charge de la machine : titre de départ en 0,1 à 0,2 s, fin en 9,6 à 9,9 s*
+- [x] A2 Poids par défaut fondés sur une mesure, pas sur une intuition : chaque critère évalué face aux écoutes réelles — *565 titres, 12 recherches ; 11 sur 12 améliorées*
+- [x] A3 Plusieurs titres de départ, pour chercher ce qui les relie — *tests et navigateur ; affichage à revoir, voir H3*
 - [ ] A4 Aller au-delà des 60 premiers titres sans recommencer la recherche
-- [ ] A5 Titres peu connus : assez de candidats, ou une explication utile
+- [x] A5 Titres peu connus : assez de candidats, ou une explication utile — *Emahoy, Hiroshi Yoshimura, Los Wembler’s : 138 à 324 candidats*
 
 ## P0-B. Écoute intégrale sur le site
 
 - [ ] B1 Chaque titre s'écoute en entier depuis les résultats, la sélection et l'accueil
-- [ ] B2 Vidéo trouvée par des voies autorisées, vérifiée (bon titre, bon artiste, intégration permise), gardée en cache
-- [ ] B3 Relais automatique quand une vidéo manque ou est bloquée : YouTube, Spotify, Deezer
-- [ ] B4 Écoute continue : le titre suivant s'enchaîne, la file survit au changement de page
+- [x] B2 Vidéo trouvée par des voies autorisées, vérifiée (bon titre, bon artiste, intégration permise), gardée en cache — *vrais titres et tests ; un accord de YouTube n’exclut pas un refus à la lecture*
+- [x] B3 Relais automatique quand une vidéo manque ou est bloquée : YouTube, Spotify, Deezer — *« Numb » refusé par YouTube, Spotify prend le relais*
+- [x] B4 Écoute continue : le titre suivant s'enchaîne, la file survit au changement de page — *deux titres enchaînés avec « Titre suivant », sans clic d’accord ; fin naturelle testée avec un faux lecteur*
 - [ ] B5 Lecteur conforme : visible, assez grand, jamais recouvert, un seul son à la fois
 - [ ] B6 Reprise de l'écoute et historique à l'accueil
-- [ ] B7 Mauvaise vidéo : l'utilisateur colle le bon lien, retenu ensuite
-- [ ] B8 Lire l'histoire de l'artiste sur place, texte complet, source et licence citées
+- [x] B7 Mauvaise vidéo : l'utilisateur colle le bon lien, retenu ensuite — *tests ; adresse vérifiée par le serveur*
+- [x] B8 Lire l'histoire de l'artiste sur place, texte complet, source et licence citées — *article de Portishead lu en entier*
 
 ## C. Parcours
 
@@ -42,18 +42,34 @@ Un point est coché seulement après vérification en conditions réelles. La pr
 
 ## E. Prêt pour la production
 
-- [ ] E1 Politique de sécurité ouverte au strict nécessaire pour les lecteurs
+- [x] E1 Politique de sécurité ouverte au strict nécessaire pour les lecteurs — *tests des en-têtes, console sans erreur*
 - [ ] E2 Pages « Confidentialité » et « Mentions légales » à jour avec les lecteurs tiers
-- [ ] E3 SEO et partage : titres, descriptions, image de partage, robots, plan du site
-- [ ] E4 README et variables d'environnement à jour
+- [x] E3 SEO et partage : titres, descriptions, image de partage, robots, plan du site — *balises, robots.txt et plan du site produits à la construction*
+- [x] E4 README et variables d'environnement à jour — *relu*
 
 ## F. Performance et stabilité
 
 - [ ] F1 0 erreur en console, build propre, taille initiale stable
-- [ ] F2 Tests automatiques : recherche, liens vidéo, lecteur entier, relais, file
+- [x] F2 Tests automatiques : recherche, liens vidéo, lecteur entier, relais, file — *198 tests serveur, 78 tests d’interface*
 
 ## G. Audits indépendants
 
 - [ ] G1 QA : plus aucun défaut critique ou majeur
 - [ ] G2 Produit et UX : idem
 - [ ] G3 Code et sécurité : idem
+
+## H. Trouvé par les audits, à corriger
+
+Session arrêtée par la limite d'utilisation. L'audit QA (G1) a été interrompu, et la seconde passe d'audits n'a pas eu lieu.
+
+- [x] H0 Code et sécurité : cycle de vie des lecteurs (M2 à M6), quota YouTube (M7), fenêtre de playlist devant la vidéo (M8), positions et fins tardives — *tests de non-régression*
+- [x] H1 Écoute continue coupée par un aperçu ou une demande d'accord — *navigateur et tests*
+- [ ] H2 Mots « Proche », « Éloigné » à recalibrer : les scores ont baissé avec les nouveaux poids
+- [ ] H3 Plusieurs titres de départ : la note mélange les liens, le texte ne décrit que le meilleur ; onde et radar limités au premier titre
+- [ ] H4 Lecteur qui recouvre environ 50 px du texte de l'article à 1440 px, et la moitié de l'écran sur mobile
+- [ ] H5 Extrait et titre entier difficiles à distinguer sans infobulle
+- [ ] H6 Reprise : la file n'est pas retenue, et des titres refusés entrent dans l'historique
+- [ ] H7 « Chercher plus loin » : progression loin du bouton, nouveaux titres sans repère
+- [ ] H8 Raisons affichées qui ne suivent pas toujours les critères les plus lourds
+- [ ] H9 Contact absent des pages légales ; textes à préciser (extraits analysés par le serveur, hébergeurs, conditions de YouTube)
+- [ ] H10 Mineurs du rapport produit (libellés, menus, nettoyage des articles)

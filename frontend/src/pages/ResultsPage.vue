@@ -71,7 +71,8 @@ const origin = computed(() => sources.value.map((s) => s.title).join(' + '))
 function listenFull(track?: Track) {
   const list = ranked.value.map((r) => r.track)
   const first = track ?? list[0]
-  if (first) void full.listen(first, list)
+  // « Tout écouter » commence au premier titre écoutable en entier.
+  if (first) void full.listen(first, list, 0, track ? 0 : 1)
 }
 
 const row = (id: number | null) => (id ? list.value?.querySelector<HTMLElement>(`[data-track="${id}"]`) : null)

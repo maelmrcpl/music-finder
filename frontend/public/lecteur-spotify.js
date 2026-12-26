@@ -1,4 +1,5 @@
 // Page à part pour le lecteur officiel de Spotify : son script a besoin d'« eval », que le reste du site interdit.
+// Elle garde la même origine que le site : ce script est donc digne de la même confiance que celui de YouTube.
 // Elle n'échange avec le site que des ordres simples : ouvrir, lire, mettre en pause.
 (() => {
   if (window.parent === window) return
@@ -6,14 +7,15 @@
   let api = null
   let controller = null
   let ready = false
-  let wanted = ''
+  let wanted = null // { id, at } : titre et seconde de départ
+  let held = false // pause demandée avant que le lecteur soit prêt
 
   const open = () => {
     if (!api || !wanted) return
-    const uri = `spotify:track:${wanted}`
+    const uri = `spotify:track:${wanted.id}`
     if (controller) {
       if (!ready) return
-      controller.loadUri(uri)
+      controller.loadUri(uri, false, wanted.at)
       controller.play()
       return
     }
@@ -23,11 +25,12 @@
       created.addListener('ready', () => {
         if (ready) return
         ready = true
-        if (wanted === first) created.play()
+        if (held) return
+        if (wanted === first && !wanted.at) created.play()
         else open()
       })
       created.addListener('playback_update', ({ data }) =>
-        tell({ type: 'state', paused: !!data.isPaused, position: Number(data.position) || 0, duration: Number(data.duration) || 0 }),
+        tell({ type: 'state', id: String(data.playingURI || '').split(':').pop() || wanted.id, paused: !!data.isPaused, position: Number(data.position) || 0, duration: Number(data.duration) || 0 }),
       )
     })
   }
@@ -35,11 +38,18 @@
   window.addEventListener('message', ({ source, origin, data }) => {
     if (source !== window.parent || origin !== location.origin || !data) return
     if (data.type === 'open' && /^[A-Za-z0-9]{22}$/.test(data.id)) {
-      wanted = data.id
+      wanted = { id: data.id, at: Math.max(0, Math.floor(Number(data.at) || 0)) }
+      held = false
       open()
     }
-    if (data.type === 'play') controller?.resume()
-    if (data.type === 'pause') controller?.pause()
+    if (data.type === 'play') {
+      held = false
+      controller?.resume()
+    }
+    if (data.type === 'pause') {
+      held = true
+      controller?.pause()
+    }
   })
 
   window.onSpotifyIframeApiReady = (loaded) => {

@@ -12,6 +12,7 @@ import html
 import logging
 import re
 import time
+from collections import Counter
 from collections.abc import Coroutine
 from typing import Any
 
@@ -31,7 +32,8 @@ log = logging.getLogger("music-finder")
 MAX_VIDEOS = 3
 KEEP = 30 * DAY  # durée maximale permise par YouTube pour des données de son API
 RETRY = 3 * DAY  # vidéo introuvable : on la recherche de nouveau après ce délai
-PATIENCE = 5.0  # secondes laissées à chaque source : quelqu'un attend devant le lecteur
+PATIENCE = 6.0  # secondes avant de répondre sans vidéo : quelqu'un attend devant le lecteur
+SHARE = 25  # recherches YouTube par visiteur et par jour, sur les 100 du site
 PAUSE = 3600  # quota de YouTube épuisé : inutile de redemander avant une heure
 
 
@@ -46,14 +48,21 @@ class FullTracks:
         self.youtube_key, self.store = youtube_key, store
         self._paused_until = 0.0
         self._warming: set[asyncio.Task] = set()
+        self._searching: dict[str, asyncio.Task] = {}
+        self._asking_musicbrainz = 0
+        self._searches: Counter[tuple[int, str]] = Counter()  # (jour, visiteur) -> recherches YouTube
 
-    async def find(self, track_id: int) -> dict[str, Any] | None:
-        """Identifiants du titre chez YouTube, Spotify et Deezer. None si le titre n'existe pas."""
+    async def find(self, track_id: int, who: str = "") -> dict[str, Any] | None:
+        """Identifiants du titre chez YouTube, Spotify et Deezer. None si le titre n'existe pas.
+
+        `who` : visiteur, pour partager équitablement les recherches YouTube. `complete` : faux si
+        une source tardait encore.
+        """
         track = await self.deezer.track(track_id, direct=True)
         if track is None:
             return None
-        youtube, spotify = await asyncio.gather(self._youtube(track), self._spotify(track))
-        return {"youtube": youtube, "spotify": spotify, "deezer": track_id}
+        (youtube, complete), spotify = await asyncio.gather(self._youtube(track, who), self._spotify(track))
+        return {"youtube": youtube, "spotify": spotify, "deezer": track_id, "complete": complete}
 
     def prepare(self, artist_ids: list[int]) -> None:
         """Demande d'avance les vidéos des artistes affichés : l'écoute partira sans attendre."""
@@ -74,39 +83,50 @@ class FullTracks:
         return task
 
     async def close(self) -> None:
-        for task in self._warming:
+        tasks = list(self._warming)
+        for task in tasks:
             task.cancel()
-        await asyncio.gather(*self._warming, return_exceptions=True)
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     # ------------------------------------------------------------------ YouTube
 
-    async def _youtube(self, track: dict[str, Any]) -> list[str]:
+    async def _youtube(self, track: dict[str, Any], who: str) -> tuple[list[str], bool]:
+        """Vidéos du titre, et faux si la recherche n'est pas finie : elle continue, et servira la prochaine fois."""
         # La clé change ce que l'on peut trouver : l'activer relance les recherches sans résultat.
         key = f"{int(bool(self.youtube_key))}|{track['id']}"
         saved = self.cache.get("full_youtube", key)
         if saved is not MISSING:
-            return saved
+            return saved, True
+        task = self._searching.get(key)  # une seule recherche par titre, même demandée plusieurs fois
+        if task is None:
+            task = self._searching[key] = self._spawn(self._search(track, key, who))
+            task.add_done_callback(lambda _: self._searching.pop(key, None))
+        if not (await asyncio.wait({task}, timeout=PATIENCE))[0]:
+            return [], False
+        return task.result()
+
+    async def _search(self, track: dict[str, Any], key: str, who: str) -> tuple[list[str], bool]:
         kept = await self._recall(key)
         if kept is not None:
-            self.cache.set("full_youtube", key, kept, DAY)
-            return kept
+            videos, seconds = kept
+            self.cache.set("full_youtube", key, videos, min(seconds, DAY))
+            return videos, True
         complete = True  # faux si une source n'a pas répondu : on ne conclut pas à une absence
         found: list[str] = []
-        for search in (self._from_wikidata, self._from_musicbrainz, self._from_youtube):
+        for search in (self._from_wikidata, self._from_musicbrainz, lambda t: self._from_youtube(t, who)):
             try:
-                task = self._spawn(search(track))
-                if not (await asyncio.wait({task}, timeout=PATIENCE))[0]:
-                    raise SourceError(search.__name__, "trop lent")
-                found = await self._checked(track, task.result())
-            except SourceError:
+                found, sure = await self._checked(track, await search(track))
+                complete &= sure
+            except SourceError as exc:
+                log.info("Vidéo de %s : %s", track["id"], exc)
                 complete = False
             if found:
                 break
         ttl = KEEP if found else RETRY if complete else 3600
         self.cache.set("full_youtube", key, found, ttl)
-        if found:
-            await self._keep(key, found)
-        return found
+        if found or (complete and self.youtube_key):  # une absence aussi a coûté une recherche
+            self._spawn(self._keep(key, found, ttl))
+        return found, complete
 
     async def _from_wikidata(self, track: dict[str, Any]) -> list[str]:
         if not track["artist_id"]:
@@ -115,15 +135,28 @@ class FullTracks:
         return self.wikidata.pick(songs, track["title"])
 
     async def _from_musicbrainz(self, track: dict[str, Any]) -> list[str]:
-        links = await self.musicbrainz.links_by_isrc(track["isrc"]) if track["isrc"] else []
+        if not track["isrc"]:
+            return []
+        # Un appel par seconde, partagé avec la recherche de titres : on ne s'y met pas en file.
+        if self._asking_musicbrainz >= 2:
+            raise SourceError("musicbrainz", "trop sollicité")
+        self._asking_musicbrainz += 1
+        try:
+            links = await self.musicbrainz.links_by_isrc(track["isrc"])
+        finally:
+            self._asking_musicbrainz -= 1
         parsed = (parse_link(link) for link in links)
         return [p[1] for p in parsed if p and p[0] == "youtube"]
 
-    async def _from_youtube(self, track: dict[str, Any]) -> list[str]:
-        if not self.youtube_key or time.time() < self._paused_until:
-            if self.youtube_key:
-                raise SourceError("youtube", "quota atteint")
+    async def _from_youtube(self, track: dict[str, Any], who: str) -> list[str]:
+        if not self.youtube_key:
             return []
+        today = int(time.time() // DAY)
+        if time.time() < self._paused_until or self._searches[today, who] >= SHARE:
+            raise SourceError("youtube", "quota atteint")
+        if any(day != today for day, _ in self._searches):
+            self._searches.clear()
+        self._searches[today, who] += 1
         try:
             data = await self.http.json("youtube", "https://www.googleapis.com/youtube/v3/search", params={
                 "part": "snippet", "type": "video", "videoCategoryId": "10", "videoEmbeddable": "true",
@@ -141,13 +174,17 @@ class FullTracks:
                 and versions(html.unescape(item["snippet"]["title"])) == versions(track["title"])
             ][:MAX_VIDEOS]
 
-    async def _checked(self, track: dict[str, Any], videos: list[str]) -> list[str]:
-        """Ne garde que les vidéos lisibles ici, et du bon enregistrement."""
-        details = await asyncio.gather(*(self.video(v) for v in videos[:MAX_VIDEOS]))
-        return [
+    async def _checked(self, track: dict[str, Any], videos: list[str]) -> tuple[list[str], bool]:
+        """Vidéos lisibles ici et du bon enregistrement. Faux si l'une d'elles n'a pas pu être vérifiée."""
+        details = await asyncio.gather(*(self.video(v) for v in videos[:MAX_VIDEOS]), return_exceptions=True)
+        for info in details:
+            if isinstance(info, BaseException) and not isinstance(info, SourceError):
+                raise info
+        good = [
             v for v, info in zip(videos, details)
-            if info and not (versions(info["title"]) - versions(track["title"]))
+            if isinstance(info, dict) and not (versions(info["title"]) - versions(track["title"]))
         ]
+        return good, not any(isinstance(info, SourceError) for info in details)
 
     async def video(self, video_id: str) -> dict[str, str] | None:
         """Titre et chaîne d'une vidéo, ou None si elle n'existe plus ou refuse d'être intégrée."""
@@ -166,18 +203,19 @@ class FullTracks:
 
     # Une recherche YouTube coûte cher (100 par jour) : son résultat survit à l'instance quand une base existe.
 
-    async def _recall(self, key: str) -> list[str] | None:
+    async def _recall(self, key: str) -> tuple[list[str], float] | None:
+        """Vidéos gardées par la base, et secondes qui leur restent. Une base lente ne fait pas attendre."""
         if not self.store:
             return None
         try:
-            return await asyncio.to_thread(self.store.recall, f"youtube|{key}")
-        except StoreError:
+            return await asyncio.wait_for(asyncio.to_thread(self.store.recall, f"youtube|{key}"), 1.5)
+        except (StoreError, TimeoutError):
             return None
 
-    async def _keep(self, key: str, videos: list[str]) -> None:
+    async def _keep(self, key: str, videos: list[str], seconds: float) -> None:
         if self.store:
             try:
-                await asyncio.to_thread(self.store.keep, f"youtube|{key}", videos, KEEP)
+                await asyncio.to_thread(self.store.keep, f"youtube|{key}", videos, seconds)
             except StoreError:
                 pass
 

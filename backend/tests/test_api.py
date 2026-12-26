@@ -13,9 +13,10 @@ from backend.tests.test_pipeline import OTHERS, final, make, run  # noqa: F401
 
 
 @pytest.fixture
-def client(make):  # noqa: F811
+def client(make, monkeypatch):  # noqa: F811
     finder, internet = make()
     main.app.state.finder = finder
+    monkeypatch.setattr(main, "SEARCHES", main.Throttle(1000))
     test_client = TestClient(main.app, base_url="http://localhost", follow_redirects=False)
     test_client.internet = internet
     return test_client

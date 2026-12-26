@@ -1,84 +1,80 @@
 # Rapport de réveil
 
-Music Finder est terminé et tourne. Tu donnes un titre ou un lien, il trouve des morceaux vraiment proches et explique chaque rapprochement.
+**La nuit n'est pas allée au bout.** La limite d'utilisation a été atteinte pendant les corrections. Le projet se construit et tous les tests passent (198 côté serveur, 78 côté interface), mais neuf points des audits restent ouverts et la seconde passe d'audits n'a pas eu lieu. Je déconseille la mise en ligne avant H2, H3, H4 et H9 de [OVERNIGHT_CHECKLIST.md](OVERNIGHT_CHECKLIST.md).
 
-## Lancer
+Tout est sur la branche `overnight-ecoute-integrale`. `main` n'a pas bougé, rien n'a été mis en ligne.
+
+## Lancer et tester
 
 ```bash
-./run.sh
+git switch overnight-ecoute-integrale && ./run.sh
 ```
-
-Le navigateur s'ouvre sur <http://localhost:8000>. Installation complète depuis un clone neuf vérifiée cette nuit.
-
-Tests :
-
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest -q
 ```
 ```bash
 cd frontend && npm test
 ```
 
-Tout est sur la branche `overnight-polish`. `main` contient la version stable d'avant la nuit. Rien n'a été publié ni envoyé en ligne. Pour adopter le résultat :
+À essayer : « Teardrop », puis « Tout écouter ».
 
-```bash
-git switch main && git merge overnight-polish
-```
+## Fonction principale
 
-## Ce qui a été construit
+| | Avant | Maintenant |
+|---|---|---|
+| Titre de départ affiché | 0,6 à 2,7 s | 0,1 à 0,2 s |
+| Recherche neuve terminée | 11 à 14,5 s | 9,6 à 9,9 s |
+| Poids par défaut | choisis à l'intuition | fondés sur 565 titres et 12 recherches |
+| Titres de départ | un seul | un à trois |
+| Nombre de résultats | 60 | 60, puis « Chercher plus loin » |
 
-**Le moteur.** Entre 200 et 400 candidats par recherche, 60 écoutés en détail, cinq critères notés : tempo, tonalité, ambiance, texture sonore, affinités. Sur une recherche neuve, les premiers résultats arrivent en 5 à 7 s et tout est fini en 13 à 20 s. Une recherche déjà faite s'affiche tout de suite.
+Les durées portent sur 3 recherches avant et 3 après, pas toutes sur les mêmes titres.
 
-**L'interface.** Curseurs et préréglages qui reclassent en direct, détail de chaque résultat (raisons, radar, formes d'onde), lecteur d'extraits, thèmes clair et sombre, mobile.
+Le tempo, la tonalité et l'ambiance pesaient 60 % du score, alors que seuls ils ne reconnaissent pas mieux que le hasard les titres écoutés ensemble (0,50). La texture (0,61) et les affinités (0,69) y arrivent : elles pèsent maintenant 70 %. L'effet global reste modeste (0,554 à 0,605), mais 11 recherches sur 12 s'améliorent. L'audit produit juge le classement nettement meilleur sur 2 titres, un peu meilleur sur 1, toujours mauvais sur « Formidable ».
 
-**Ajouté pendant la nuit :**
+## Écoute entière sur le site
 
-- Comparaison A/B : passer du titre trouvé au titre de départ au même instant, à volume égalisé.
-- Sélection de titres gardée dans le navigateur, exportable en texte et en CSV pour en faire une playlist.
-- Filtres : popularité, tempo assez proche pour mixer, tonalité compatible, titres par artiste.
-- Écoute à la chaîne, raccourcis clavier, recherches récentes, page « Comment ça marche ».
+Le serveur ne copie ni ne relaie aucun titre entier. Il donne un identifiant, et le lecteur officiel du service joue dans la page : YouTube d'abord, puis Spotify, puis Deezer. La vidéo vient de Wikidata, de MusicBrainz, puis de l'API YouTube si une clé existe. L'utilisateur peut aussi coller le bon lien.
 
-## Ce que les audits ont trouvé
+- **Cas gérés :** vidéo supprimée ou refusée, service muet, réponses en retard, lecteur réduit, extrait lancé en même temps, serveur en panne.
+- **Enchaînement :** les titres sans vidéo entière sont passés par défaut (case « Vidéos entières seulement »).
+- **Article de l'artiste :** texte complet de Wikipédia, lisible pendant l'écoute.
+- **Limite principale :** sans clé YouTube, environ 30 % des titres ont une vidéo (238 sur 791). Ailleurs, Spotify et Deezer ne jouent que 30 secondes à qui n'est pas connecté chez eux.
 
-Trois sous-agents indépendants (QA, produit et design, code et sécurité) ont relu et testé le projet, en deux ou trois passes chacun. La dernière passe ne relève plus aucun défaut critique ou majeur. Les 22 défauts majeurs de la première passe et le seul de la deuxième sont corrigés. Les plus importants :
+## Audits
 
-| Problème | Correction |
+| Audit | État |
 |---|---|
-| Abandonner une recherche pouvait couper celle d'un autre titre | Chaque calcul partagé a sa propre tâche |
-| Une panne partielle d'une source était gardée 7 jours sans avertissement | Avertissement conservé, bouton pour relancer, cache d'une heure |
-| Des liens YouTube donnaient le mauvais titre | Le titre et l'artiste trouvés doivent figurer dans la vidéo |
-| Versions traduites et reprises en tête des résultats | Repérées par leur durée, leur tempo et leur texture |
-| La liste sautait à la fin de l'écoute | Un seul reclassement, la ligne suivie ne bouge pas |
-| Vocabulaire de spécialiste (Camelot, half-time) | Textes réécrits, critères expliqués |
+| Code et sécurité | Terminé : aucun critique, 8 majeurs. 7 corrigés, 1 accepté (ci-dessous) |
+| Produit et UX | Terminé : 2 critiques, corrigés pour l'enchaînement ; 9 majeurs, dont 8 ouverts |
+| QA | Interrompu, sans résultat |
 
-État final : 133 tests côté serveur et 36 côté interface, tous au vert. Aucune erreur en console en usage normal.
+**Risque accepté :** le script de Spotify exige `eval`. Il vit dans une page à part, mais de même origine que le site : il faut lui faire confiance comme à celui de YouTube. L'isoler vraiment demande un second domaine.
 
 ## Décisions prises sans toi
 
-- **Git** : le dossier n'était pas un dépôt, je l'ai initialisé.
-- **ListenBrainz Labs** au lieu de l'API principale, bloquée par une vérification anti-robot que je n'ai pas contournée. C'est un service expérimental : s'il ferme, l'outil continue avec moins de candidats et le signale.
-- **Recommandations de ReccoBeats écartées** : elles étaient hors sujet.
-- **Texture à 80 % par le modèle Discogs-EffNet** : sur 573 titres, il regroupe les styles bien mieux que les descripteurs classiques (AUC 0,90 contre 0,74).
-- **Accueil** : le titre promettait des morceaux « qui sonnent vraiment pareil », c'était exagéré. Il promet maintenant « les plus proches ».
-- **Pas d'appel venant d'un autre site** et écoute sur ta machine seulement, pour protéger tes quotas.
-
-## Ressources externes
-
-| Ressource | Licence | Usage |
-|---|---|---|
-| Modèle [Discogs-EffNet](https://essentia.upf.edu/models.html) (MTG, UPF) | CC BY-NC-SA 4.0 | Texture sonore |
-| Police [Archivo](https://github.com/Omnibus-Type/Archivo) | SIL OFL 1.1 | Interface |
-
-Icônes, logo, graphiques et formes d'onde sont dessinés pour le projet. Extraits et pochettes viennent de Deezer et ne sont jamais enregistrés.
+- **Lecteurs officiels** plutôt qu'aspirer YouTube, ce que ses règles interdisent.
+- **Paroles de chansons écartées** : elles sont protégées, et aucune source gratuite trouvée ne les licencie.
+- **Accord demandé** avant de charger YouTube, Spotify ou Deezer, à cause de leurs cookies.
+- **Limites par visiteur**, pour protéger tes quotas.
 
 ## Ce qui dépend de toi
 
-- **Clé Last.fm** (gratuite, facultative) : à mettre dans `.env`, modèle dans `.env.example`. Sans elle, cette partie n'est testée qu'avec des réponses simulées.
-- **Usage commercial impossible en l'état** : la licence du modèle l'interdit. Les conditions de Deezer sont à vérifier avant toute mise en ligne publique.
+1. **Clé YouTube** : à créer dans ton projet Google, puis `YOUTUBE_API_KEY` dans `.env` et sur Vercel. C'est ce qui changera le plus l'écoute. Elle permet 100 nouveaux titres par jour.
+2. **Adresse de contact** : `VITE_CONTACT`, pour les mentions légales.
+3. **Avant toute publicité ou offre payante :** remplacer le modèle audio ou obtenir sa licence commerciale, obtenir l'accord de Deezer, passer aux offres payantes de Vercel et MetaBrainz, publier ton identité d'éditeur. YouTube interdit de faire payer l'accès à son lecteur.
 
-## Limites connues
+## Ressources externes
 
-- Tonalité mesurée sur ta machine : exacte dans 42 % des cas, compatible dans 73 %. Elle ne sert que si ReccoBeats ne connaît pas le titre, et pèse alors moins.
-- Un titre lent peut afficher un BPM doublé (160 au lieu de 80). Le score n'en souffre pas : les deux sont traités comme équivalents.
-- Un titre très peu écouté a peu de candidats.
-- Non testé : Safari, Firefox, un vrai lecteur d'écran, le jugement du son à l'oreille.
+| Ressource | Licence |
+|---|---|
+| Wikidata, MusicBrainz (liens vidéo) | CC0 |
+| Articles de Wikipédia | CC BY-SA 4.0 |
+| Modèle Discogs-EffNet, déjà présent | CC BY-NC-SA 4.0, non commercial |
+| Police Archivo, déjà présente | SIL OFL 1.1 |
+
+L'image de partage et les nouvelles icônes ont été dessinées pour le projet.
+
+## Non testé
+
+Lecture avec un vrai compte Spotify ou Deezer, recherche avec une vraie clé YouTube, comportement sur Vercel, Safari et Firefox.

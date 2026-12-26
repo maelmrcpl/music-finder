@@ -1,7 +1,7 @@
 import { computed, nextTick, reactive, readonly, ref, watch } from 'vue'
 import { ApiError, fetchFull, type FullSources } from './api'
 import { deezer } from './full/deezer'
-import type { Driver, Listener } from './full/driver'
+import { within, type Driver, type Listener } from './full/driver'
 import { spotify } from './full/spotify'
 import { youtube } from './full/youtube'
 import { load, save } from './storage'
@@ -12,7 +12,7 @@ import { usePlayer } from './usePlayer'
 export const SERVICES = {
   youtube: { name: 'YouTube', create: youtube },
   spotify: { name: 'Spotify', create: spotify },
-  deezer: { name: 'Deezer', create: deezer as (host: HTMLElement, listener: Listener) => Promise<Driver> },
+  deezer: { name: 'Deezer', create: deezer },
 } as const
 export type Service = keyof typeof SERVICES
 const ORDER: Service[] = ['youtube', 'spotify', 'deezer']
@@ -39,7 +39,7 @@ const preferred = ref<Service | null>(load('ecoute-service', (v): v is Service |
 const history = ref<Listened[]>(load('ecoutes', isHistory, []))
 const ownVideos = ref(new Map(load('ecoute-videos', isVideos, [])))
 /** Écoute continue sans aperçus : les titres sans vidéo entière sont passés. */
-const onlyWhole = ref(load('ecoute-entiers', (v): v is boolean => typeof v === 'boolean', false))
+const onlyWhole = ref(load('ecoute-entiers', (v): v is boolean => typeof v === 'boolean', true))
 watch(onlyWhole, (value) => save('ecoute-entiers', value))
 watch(accepted, (value) => save('ecoute-accord', value))
 watch(preferred, (value) => save('ecoute-service', value))
@@ -65,10 +65,22 @@ const next = computed(() => (index.value >= 0 ? (state.queue[index.value + 1] ??
 const previous = computed(() => state.queue[index.value - 1] ?? null)
 
 let host: HTMLElement | null = null // fourni par le composant FullPlayer
-let driver: Driver | null = null
-let driving: Service | null = null
+/** Lecteur en place, ou en cours de création. Un seul à la fois, dans son propre cadre. */
+interface Slot {
+  service: Service
+  box: HTMLElement
+  created: Promise<Driver>
+  driver: Driver | null
+}
+let slot: Slot | null = null
+const driver = () => slot?.driver
+let opened = 0 // demande dont le titre a été ouvert dans le lecteur
+let awaiting = false // titre ouvert, pas encore démarré : ce qui arrive concerne le précédent
+let watchdog: ReturnType<typeof setTimeout> | undefined
+const SILENCE = 12 // secondes sans nouvelles avant de passer à un autre service
 let run = 0 // une demande plus récente rend caduques les réponses des précédentes
 let resumeAt = 0
+let chained: 1 | -1 | 0 = 0 // titre arrivé par enchaînement, et non choisi
 const tried = ref(new Set<string>()) // vidéos qui ont échoué pour ce titre
 const found = new Map<number, Promise<FullSources>>()
 
@@ -87,7 +99,8 @@ function lookup(id: number): Promise<FullSources> {
   if (known) return known
   const asked = fetchFull(id)
   found.set(id, asked)
-  asked.catch(() => found.delete(id))
+  // Réponse partielle ou en échec : elle sera redemandée.
+  asked.then((sources) => sources.complete === false && found.delete(id), () => found.delete(id))
   return asked
 }
 
@@ -108,9 +121,10 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   remember() // où en était le titre que l'on quitte
   const mine = ++run
   if (excerpts.state.track) excerpts.close()
-  driver?.pause()
+  driver()?.pause()
   tried.value = new Set()
   resumeAt = at
+  chained = following
   Object.assign(state, {
     track,
     queue: list.some((t) => t.id === track.id) ? [...list] : [track, ...list],
@@ -120,9 +134,12 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     const sources = await lookup(track.id)
     if (mine !== run) return
     state.sources = sources
-    if (following && onlyWhole.value && !video()) {
+    // Pendant un enchaînement, on passe ce qui couperait l'écoute : un aperçu, ou une demande d'accord.
+    const service = preferred.value && idFor(preferred.value) ? preferred.value : available.value[0]
+    const asks = accepted.value.length > 0 && !accepted.value.includes(service)
+    if (following && ((onlyWhole.value && !video()) || asks)) {
       if (following > 0 ? next.value : previous.value) return step(following)
-      return fail('Aucun autre titre de la liste n’a de vidéo entière.')
+      return fail('Aucun autre titre de la liste ne peut s’écouter en entier ici.')
     }
   } catch (error) {
     if (mine !== run) return
@@ -133,67 +150,88 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
 }
 
 /** Choisit le service : celui que l'utilisateur préfère, sinon le premier qui a le titre. */
-function start(wanted: Service | null = preferred.value) {
+function start(wanted: Service | null = preferred.value, message = '') {
   const service = wanted && idFor(wanted) ? wanted : available.value[0]
   if (!service) return fail('Ce titre n’est disponible en entier sur aucun service.')
   state.service = service
   if (!accepted.value.includes(service)) {
-    driver?.pause()
-    state.phase = 'asking'
+    driver()?.pause()
+    Object.assign(state, { phase: 'asking', message, playing: false })
     return
   }
-  void drive(service)
+  void drive(service, message)
 }
 
-async function drive(service: Service) {
+/** Ouvre le titre courant chez un service. Replié, le titre attend : il partira quand on le rouvrira. */
+async function drive(service: Service, message = '') {
   const mine = run
+  Object.assign(state, { phase: 'playing', message })
   await nextTick() // le composant vient peut-être d'apparaître
-  const id = idFor(service)
-  if (!host || !id || mine !== run) return
-  Object.assign(state, { phase: 'playing', message: '', folded: false })
-  try {
-    if (driving !== service) {
-      release()
-      driving = service
-      const created = await SERVICES[service].create(host, listener(service))
-      if (driving !== service) return created.destroy()
-      driver = created
-      if (mine !== run || state.service !== service) return // le titre suivant s'en chargera
-    }
-    driver?.open(id, resumeAt)
-    remember()
-    prepareNext()
-  } catch {
-    if (driving === service) release()
-    if (mine === run) fallback(service)
+  if (!host || mine !== run || state.folded) return
+  if (slot?.service !== service) {
+    release()
+    const box = host.appendChild(document.createElement('div'))
+    const fresh: Slot = { service, box, driver: null, created: within(SERVICES[service].create(box, listener(box)), SILENCE) }
+    fresh.created.then((made) => {
+      if (slot === fresh) fresh.driver = made
+      else made.destroy() // remplacé pendant sa création
+    }, () => undefined)
+    slot = fresh
   }
+  const current = slot
+  try {
+    await current.created
+  } catch {
+    if (slot === current) release()
+    if (mine === run && state.service === service) fallback(service)
+    return
+  }
+  // Pendant la création, on a pu changer de titre, de service, ou replier.
+  const id = idFor(service)
+  if (slot !== current || mine !== run || state.service !== service || state.phase !== 'playing' || state.folded || !id) return
+  opened = run
+  awaiting = true
+  clearTimeout(watchdog)
+  watchdog = setTimeout(() => slot === current && fallback(service), SILENCE * 1000)
+  current.driver?.open(id, resumeAt)
+  remember()
+  prepareNext()
 }
 
-const listener = (service: Service): Listener => {
-  const current = () => driving === service && !!state.track
+/** `box` désigne le lecteur : un lecteur remplacé n'est plus écouté. */
+const listener = (box: HTMLElement): Listener => {
+  const heard = () => {
+    if (slot?.box !== box || !state.track) return false
+    clearTimeout(watchdog)
+    return true
+  }
   return {
+    alive: () => void heard(),
     playing(on) {
-      if (!current()) return
+      if (!heard()) return
+      // Replié, en erreur ou en recherche : le lecteur est masqué, il n'a pas le droit de jouer.
+      if (on && (state.folded || state.phase !== 'playing' || opened !== run)) return driver()?.pause()
+      if (on) awaiting = false
+      if (awaiting) return
       state.playing = on
       if (on && excerpts.state.playing) excerpts.resume()
-      if (on && state.folded) driver?.pause()
       if (!on) remember()
     },
     progress(time, duration) {
-      if (!current()) return
+      if (!heard() || awaiting || opened !== run) return
       const before = state.time
       Object.assign(state, { time, duration })
       if (Math.floor(time / 15) !== Math.floor(before / 15)) remember()
     },
     ended() {
-      if (!current()) return
+      if (!heard() || awaiting || opened !== run) return
       state.playing = false
       state.time = 0
       remember()
       step(1)
     },
     failed() {
-      if (current()) fallback(service)
+      if (heard() && opened === run) fallback(slot!.service)
     },
   }
 }
@@ -206,20 +244,24 @@ function fallback(service: Service) {
     if (video()) return void drive('youtube')
   }
   const other = ORDER.find((s) => s !== service && !!idFor(s))
+  // Vidéo refusée pendant un enchaînement : le titre suivant plutôt qu'un aperçu ou une demande d'accord.
+  const beyond = chained < 0 ? previous.value : next.value
+  if (chained && beyond && (onlyWhole.value || (other && !accepted.value.includes(other)))) return step(chained)
   if (!other) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
-  start(other)
-  state.message = `${SERVICES[service].name} ne peut pas lire ce titre ici : voici ${SERVICES[other].name}.`
+  start(other, `${SERVICES[service].name} ne peut pas lire ce titre ici : voici ${SERVICES[other].name}.`)
 }
 
 function fail(message: string) {
-  driver?.pause()
+  driver()?.pause()
   Object.assign(state, { phase: 'failed', message, playing: false })
 }
 
 function release() {
-  driver?.destroy()
-  driver = null
-  driving = null
+  clearTimeout(watchdog)
+  const old = slot
+  slot = null // d'abord : ce que dit un lecteur qui se ferme ne compte plus
+  old?.driver?.destroy()
+  old?.box.remove()
 }
 
 function accept() {
@@ -258,21 +300,23 @@ function prepareNext() {
 }
 
 function fold() {
-  driver?.pause()
+  driver()?.pause()
   Object.assign(state, { folded: true, playing: false })
   remember()
 }
 function unfold() {
   if (excerpts.state.track) excerpts.close()
   state.folded = false
-  if (state.phase === 'playing') driver?.play()
+  if (state.phase !== 'playing' || !state.service) return
+  if (opened === run) driver()?.play()
+  else void drive(state.service) // replié avant d'avoir démarré
 }
 /** Lecture ou pause du titre entier. */
 function toggle() {
   if (!state.track) return
   if (state.folded) unfold()
-  else if (state.playing) driver?.pause()
-  else driver?.play()
+  else if (state.playing) driver()?.pause()
+  else driver()?.play()
 }
 
 function close() {
@@ -312,7 +356,7 @@ function withdraw() {
 export const useFull = () => ({
   state: readonly(state),
   next, previous, available, history, accepted, onlyWhole,
-  listen, start, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, accept, choose, useVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

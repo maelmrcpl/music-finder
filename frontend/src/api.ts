@@ -43,6 +43,8 @@ export interface FullSources {
   youtube: string[]
   spotify: string | null
   deezer: number
+  /** Faux quand une source tardait : redemander donnera peut-être mieux. */
+  complete?: boolean
 }
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal })

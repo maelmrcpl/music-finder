@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
+import time
+from collections import deque
 
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -26,12 +30,14 @@ HEADERS = {
     "Content-Security-Policy": POLICY,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
+    # YouTube refuse de jouer sans savoir quel site l'intègre : le référent se limite au nom du site.
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Cross-Origin-Opener-Policy": "same-origin",
 }
 
-# Le script de Spotify a besoin d'« eval » : il vit dans une page à part, seule à l'autoriser, sans aucune donnée.
+# Le script de Spotify a besoin d'« eval » : il vit dans une page à part, seule à l'autoriser.
+# De même origine que le site : ce script reçoit donc la même confiance que celui de YouTube.
 SPOTIFY_PAGE = "/lecteur-spotify.html"
 SPOTIFY_HEADERS = HEADERS | {
     "Content-Security-Policy": "; ".join([
@@ -47,9 +53,31 @@ SPOTIFY_HEADERS = HEADERS | {
     "X-Frame-Options": "SAMEORIGIN",
 }
 
-# YouTube refuse de jouer sans savoir quel site l'intègre : le référent se limite au nom du site.
-
 CALLBACK = re.compile(r"/api/connect/\w+/callback")
+
+
+class Throttle:
+    """Nombre de demandes par visiteur sur une minute. Propre à chaque instance : un garde-fou, pas un mur."""
+
+    def __init__(self, calls: int, period: float = 60.0):
+        self.calls, self.period = calls, period
+        self._seen: dict[str, deque[float]] = {}
+
+    def allows(self, who: str) -> bool:
+        now = time.monotonic()
+        if len(self._seen) > 5000:
+            self._seen = {k: v for k, v in self._seen.items() if now - v[-1] < self.period}
+        stamps = self._seen.setdefault(who, deque(maxlen=self.calls))
+        if len(stamps) == self.calls and now - stamps[0] < self.period:
+            return False
+        stamps.append(now)
+        return True
+
+
+def visitor(request: Request) -> str:
+    """Adresse du visiteur. Sur Vercel, celle que l'hébergeur a vue : l'en-tête n'y est pas falsifiable."""
+    seen = request.headers.get("x-real-ip") if os.environ.get("VERCEL") else None
+    return seen or (request.client.host if request.client else "")
 
 
 class SecurityHeaders:

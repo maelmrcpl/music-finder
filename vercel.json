@@ -21,7 +21,7 @@
   ],
   "headers": [
     {
-      "source": "/((?!api/|lecteur-spotify\\.html).*)",
+      "source": "/((?!api/|lecteur-spotify\\.html$).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",

@@ -1,6 +1,8 @@
 """Écoute intégrale : recherche des vidéos, contrôles, relais entre sources et article de l'artiste."""
 
 
+import asyncio
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +11,7 @@ from backend.app import fulltracks, main
 from backend.app.accounts import Store
 from backend.app.cache import Cache
 from backend.app.fulltracks import FullTracks
-from backend.app.http import Http
+from backend.app.http import Http, SourceError
 from backend.app.sources.deezer import Deezer
 from backend.app.sources.musicbrainz import MusicBrainz
 from backend.app.sources.reccobeats import ReccoBeats
@@ -88,7 +90,7 @@ def build(monkeypatch):
 
 async def test_video_officielle_trouvee_et_gardee(build):
     full, web = build(wikidata=[("Chanson", OFFICIAL)])
-    expected = {"youtube": [OFFICIAL], "spotify": "a" * 22, "deezer": 7}
+    expected = {"youtube": [OFFICIAL], "spotify": "a" * 22, "deezer": 7, "complete": True}
     assert await full.find(7) == expected
     assert "musicbrainz.org" not in web.calls, "inutile de chercher plus loin"
     before = len(web.calls)
@@ -138,31 +140,71 @@ async def test_panne_gardee_moins_longtemps_qu_une_absence(build):
     assert await seconds(down=["musicbrainz.org"]) == 3600 < await seconds()
 
 
-async def test_source_trop_lente_abandonnee_mais_menee_a_terme(build, monkeypatch):
-    import asyncio
-
-    full, _ = build(musicbrainz=[f"https://youtu.be/{OFFICIAL}"])
+async def test_recherche_trop_lente_menee_a_terme(build, monkeypatch):
+    """On répond sans vidéo, mais la recherche déjà payée n'est pas perdue."""
+    full, web = build(key="cle", search=[(FOUND, VIDEOS[FOUND])])
     monkeypatch.setattr(fulltracks, "PATIENCE", 0.01)
-    release, ended = asyncio.Event(), []
+    release, real = asyncio.Event(), full._from_youtube
 
-    async def slow(_):
+    async def slow(track, who):
         await release.wait()
-        ended.append(True)
-        return []
+        return await real(track, who)
 
-    monkeypatch.setattr(full, "_from_wikidata", slow)
-    assert (await full.find(7))["youtube"] == [OFFICIAL]
+    monkeypatch.setattr(full, "_from_youtube", slow)
+    first = await full.find(7)
+    assert first["youtube"] == [] and not first["complete"]
     release.set()
     await asyncio.gather(*full._warming)
-    assert ended
+    assert (await full.find(7))["youtube"] == [FOUND]
+    assert web.calls.count("www.googleapis.com") == 1
+
+
+async def test_une_seule_recherche_pour_des_demandes_simultanees(build):
+    full, web = build(key="cle", search=[(FOUND, VIDEOS[FOUND])])
+    found = await asyncio.gather(*(full.find(7) for _ in range(5)))
+    assert all(f["youtube"] == [FOUND] for f in found) and web.calls.count("www.googleapis.com") == 1
+
+
+async def test_absence_partagee_entre_instances(build, tmp_path):
+    store = Store(str(tmp_path / "comptes.sqlite"))
+    full, _ = build(key="cle", store=store)
+    assert (await full.find(7))["youtube"] == []
+    await asyncio.gather(*full._warming)
+    other, web = build(key="cle", store=store)
+    assert (await other.find(7))["youtube"] == [] and "www.googleapis.com" not in web.calls
+    store.close()
+
+
+async def test_part_de_recherches_par_visiteur(build, monkeypatch):
+    monkeypatch.setattr(fulltracks, "SHARE", 1)
+    full, web = build(key="cle")
+    for who in ("a", "a", "b"):
+        full.cache.set("full_youtube", "1|7", None, -1)
+        await full.find(7, who)
+    assert web.calls.count("www.googleapis.com") == 2
+
+
+async def test_verification_en_panne_ne_perd_pas_les_autres_videos(build, monkeypatch):
+    full, _ = build(wikidata=[("Chanson", BLOCKED), ("Chanson", OFFICIAL)])
+    real = full.video
+
+    async def flaky(video):
+        if video == BLOCKED:
+            raise SourceError("youtube", "panne")
+        return await real(video)
+
+    monkeypatch.setattr(full, "video", flaky)
+    assert (await full.find(7))["youtube"] == [OFFICIAL]
 
 
 async def test_resultats_partages_par_la_base(build, tmp_path):
     store = Store(str(tmp_path / "comptes.sqlite"))
     full, _ = build(wikidata=[("Chanson", OFFICIAL)], store=store)
     await full.find(7)
+    await asyncio.gather(*full._warming)
     other, web = build(store=store)  # autre instance, cache vide
     assert (await other.find(7))["youtube"] == [OFFICIAL] and "query.wikidata.org" not in web.calls
+    await asyncio.gather(*other._warming)
     store.keep("vieux", 1, -1)
     assert store.recall("vieux") is None
     store.close()
@@ -230,3 +272,16 @@ def test_api_article(make, monkeypatch):  # noqa: F811
     body = TestClient(main.app, base_url="http://localhost").get("/api/artist/7").json()
     assert (body["title"], body["lang"], len(body["sections"])) == ("Groupe", "fr", 4)
     assert body["url"] == "https://fr.wikipedia.org/wiki/Groupe_%28fr%29"
+
+
+def test_robot_ralenti(make, monkeypatch):  # noqa: F811
+    from backend.app.security import Throttle
+
+    main.app.state.finder, _ = make()
+    monkeypatch.setattr(main, "LOOKUPS", Throttle(2))
+    monkeypatch.setattr(main, "SEARCHES", Throttle(1))
+    client = TestClient(main.app, base_url="http://localhost")
+    codes = [client.get("/api/video", params={"url": "https://exemple.fr"}).status_code for _ in range(3)]
+    assert codes == [422, 422, 429]
+    assert "done" in client.get("/api/similar/stream?track_id=1").text
+    assert "Trop de recherches" in client.get("/api/similar/stream?track_id=1").text

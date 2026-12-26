@@ -139,6 +139,14 @@ class Cache:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
+    def purge(self) -> None:
+        """Efface ce qui a expiré : certaines données ne doivent pas être gardées plus longtemps que prévu."""
+        try:
+            with self._lock, self._db:
+                self._db.execute("DELETE FROM entries WHERE expires < ?", (time.time(),))
+        except sqlite3.Error as exc:
+            log.warning("Cache non nettoyé : %s", exc)
+
     def size(self) -> int:
         """Place réellement occupée, en octets."""
         with self._lock:
