@@ -4,6 +4,8 @@ STATUT : PRET
 
 Mael, voilà ce que je te propose. Tout est à prendre ou à laisser, c'est ton projet. Les idées sont dans l'ordre où je les ferais. Fais-les dans une branche à part, une par commit, sans toucher à `main` ni à la mise en ligne.
 
+Le dossier `essais/` contient des brouillons pour les idées 2, 3, 4 et 6. Si tu as déjà commencé une de ces idées, garde ta version et ignore le brouillon.
+
 ## 1. Le nouveau moteur (le plus important)
 
 J'ai testé une autre façon de trouver les titres, et elle marche mieux que Deezer et ListenBrainz sur les morceaux de niche. Le code est dans la branche `moteur-radios`, à relire et à reprendre dans ton travail de la nuit.
@@ -73,7 +75,7 @@ Fini quand : je pars d'un titre, je donne cinq avis, et les titres suivants chan
 ## 6. Partir d'une playlist entière
 
 - Coller un lien de playlist YouTube, Deezer ou Spotify, ou une liste de titres.
-- Aujourd'hui c'est trois titres au maximum. Avec trente titres, il ne faut pas faire une moyenne : elle mélange des styles différents. Mieux vaut repérer les groupes qu'il y a dedans, en comparant les radios des titres, et servir chacun à son tour. J'ai un essai qui marche avec treize titres, il n'est pas dans la branche : demande-le-moi si tu le veux.
+- Aujourd'hui c'est trois titres au maximum. Avec trente titres, il ne faut pas faire une moyenne : elle mélange des styles différents. Mieux vaut repérer les groupes qu'il y a dedans, en comparant les radios des titres, et servir chacun à son tour. J'ai un essai qui marche avec treize titres, dans `essais/liste.py`.
 - Montrer les titres reconnus, avec la possibilité d'enlever ceux qui sont faux.
 
 ## 7. Petit lecteur toujours visible
