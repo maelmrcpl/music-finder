@@ -78,6 +78,21 @@ export async function fetchRadio(session: object): Promise<RadioTrack[]> {
   return (await response.json()).tracks
 }
 
+export interface Playlist {
+  name: string
+  tracks: (Pick<RadioTrack, 'id' | 'title' | 'artist' | 'cover' | 'duration' | 'has_preview'> & { video?: string; asked: string })[]
+  /** Lignes non reconnues. */
+  missing: string[]
+  /** Titres laissés de côté, au-delà du maximum. */
+  left: number
+}
+/** Titres d'une playlist, d'après son lien ou une liste collée. */
+export async function readPlaylist(text: string): Promise<Playlist> {
+  const response = await fetch('/api/playlist', send('POST', { text }))
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>
   get<{ id: string; title: string; channel: string }>(`/api/video?url=${encodeURIComponent(link)}`)

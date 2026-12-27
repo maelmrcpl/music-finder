@@ -38,6 +38,11 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (code: number, body: object) => ({ ok: code < 400, status: code, json: async () => body })
     if (url.startsWith('/api/full/')) return reply(200, { youtube: [], spotify: null, deezer: 5 })
+    if (url === '/api/playlist') {
+      if (!String(init?.body).includes('Artiste')) return reply(404, { detail: 'Aucun titre reconnu.' })
+      const tracks = [1, 2, 3].map((id) => ({ id, title: `Liste ${id}`, artist: 'L', cover: '', duration: 180, has_preview: true, video: null, asked: '' }))
+      return reply(200, { name: 'Ma liste', tracks, missing: ['ligne étrange'], left: 0 })
+    }
     if (url !== '/api/radio') return reply(200, url === '/api/me' ? { available: false, user: null } : {})
     asked.push(JSON.parse(String(init?.body)))
     if (status) return reply(status, { detail: 'YouTube Music ne répond pas.' })
@@ -211,6 +216,24 @@ test('créer, renommer, supprimer un profil', async () => {
   expect(tab('Révisions')).toBeUndefined()
   await wrapper.find('.toast button').trigger('click')
   expect(tab('Révisions').attributes('aria-pressed')).toBe('true')
+})
+
+test('partir d’une playlist : titres montrés, faux retirés, puis lancés', async () => {
+  const form = wrapper.find('.import form')
+  await form.find('textarea').setValue('n’importe quoi')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('.import .error').text()).toBe('Aucun titre reconnu.')
+  await form.find('textarea').setValue('Artiste - Liste 1')
+  await form.trigger('submit')
+  await flushPromises()
+  expect(wrapper.find('.import').text()).toContain('3 titres reconnus dans « Ma liste »')
+  expect(wrapper.find('.import').text()).toContain('ligne étrange')
+  await wrapper.find('.import [aria-label="Retirer Liste 2"]').trigger('click')
+  await wrapper.find('.import .primary').trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)!.judged.map((o) => o.title)).toEqual(['Liste 1', 'Liste 3'])
+  expect(useRadio().state.on).toBe(true)
 })
 
 test('avis au clavier, d’après la place des touches', async () => {

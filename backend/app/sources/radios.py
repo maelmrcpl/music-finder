@@ -12,7 +12,7 @@ import re
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -33,7 +33,10 @@ PATIENCE = 12  # secondes pour une série de radios : on fait avec celles qui so
 PARALLEL = 16  # appels simultanés
 NEAR = 12  # premiers titres cités, dont on suit aussi la radio
 WIDTH = 45  # titres dont on compare la radio à celle du départ
+ALIKE = 0.07  # recoupement moyen à partir duquel des titres forment un même groupe
 FULL = 0.45  # recoupement à partir duquel deux titres ont à peu près le même public
+
+_DATE = re.compile(r"\d{1,2}(?:er)? [^\W\d]+\.? \d{4}|il y a .+|(?:diffusé|première).*|\d.*\bvues?", re.I)
 
 
 def key(video: Video) -> str:
@@ -130,6 +133,23 @@ class Radios:
             return [v for v in await self._call(self._radio, video_id) if v["id"] != video_id]
 
         return await self.cache.remember("yt_radio", video_id, KEEP, produce, discovery=True)
+
+    def _playlist(self, playlist_id: str) -> list[dict[str, Any]]:
+        found = self._open().get_playlist(playlist_id, limit=100)
+        return [{"playlist": found.get("title") or ""}, *found["tracks"]]
+
+    async def playlist(self, playlist_id: str, most: int) -> tuple[str, list[Video]]:
+        """Nom et titres d'une playlist publique, sans la garder : elle peut changer."""
+        async with self._slots:
+            try:
+                head, *rows = await asyncio.to_thread(self._playlist, playlist_id)
+            except Exception as exc:  # la librairie lève des erreurs variées quand la playlist est privée ou absente
+                raise SourceError("youtube", f"playlist illisible ({type(exc).__name__})", 404) from None
+        videos = [v for row in rows if (v := _slim(row))]
+        for video in videos:
+            if _DATE.fullmatch(video["artist"]):
+                video["artist"] = ""  # vidéo ordinaire : la librairie prend sa date de mise en ligne pour un artiste
+        return head["playlist"], videos
 
     async def _several(self, ids: list[str]) -> dict[str, list[Video]]:
         """Quelques radios absentes ne gênent pas. S'il en manque plus de la moitié, la source est en panne."""
@@ -229,12 +249,8 @@ class Radios:
             )
             for _, video in zip(range(math.ceil(width / len(known))), usable):
                 videos.setdefault(video["id"], video)
-        vectors = {i: _vector(radio) for i, radio in (await self._several(list(videos))).items() if radio}
-        for i, vector in vectors.items():
-            vector[key(videos[i])] = 1.0  # un titre fait partie de ce qu'on écoute avec lui
-        counts = Counter(song for vector in vectors.values() for song in vector)
-        size = len(vectors) + 1
-        rarity = defaultdict(lambda: math.log(1 + size), {s: math.log(1 + size / (1 + n)) for s, n in counts.items()})
+        vectors = await self.vectors(list(videos.values()))
+        counts, rarity = _rarity(vectors.values())
         kept = [i for i in vectors if not _is_filler(videos[i], counts)]
 
         near: dict[str, dict[int, float]] = {i: {} for i in kept}
@@ -282,16 +298,49 @@ class Radios:
             theirs = await self._several(others)
         except SourceError:
             theirs = {}
-        mine = await self._several([v["id"] for v in videos])
-        vectors = {v["id"]: _vector(mine.get(v["id"], [])) | {key(v): 1.0} for v in videos}
+        vectors = await self.vectors(videos)
         compared = {i: _vector(radio) for i, radio in theirs.items()}
-        counts = Counter(song for vector in vectors.values() for song in vector)
-        size = len(vectors) + 1
-        rarity = defaultdict(lambda: math.log(1 + size), {s: math.log(1 + size / (1 + n)) for s, n in counts.items()})
+        _, rarity = _rarity(vectors.values())
         return {
-            i: [math.tanh(_cosine(compared[o], vector, rarity) / FULL) if o in compared else 0.0 for o in others]
-            for i, vector in vectors.items()
+            v["id"]: [
+                math.tanh(_cosine(compared[o], vectors[v["id"]], rarity) / FULL) if o in compared and v["id"] in vectors else 0.0
+                for o in others
+            ]
+            for v in videos
         }
+
+    # ------------------------------------------------------------ longues listes
+
+    async def vectors(self, videos: list[Video]) -> dict[str, dict[str, float]]:
+        """Ce qu'on écoute avec chacun. Un titre fait partie de ce qu'on écoute avec lui."""
+        radios = await self._several([v["id"] for v in videos])
+        return {v["id"]: _vector(radios[v["id"]]) | {key(v): 1.0} for v in videos if radios.get(v["id"])}
+
+    async def like_group(
+        self, group: list[Video], accepts: Callable[[Video], bool], width: int
+    ) -> list[tuple[Video, list[float]]]:
+        """Titres que citent les radios d'un groupe, avec leur proximité (0 à 1) à chacun de ses titres."""
+        radios = await self._several([v["id"] for v in group])
+        starts = [song_name(v["title"]) for v in group]
+        cited: Counter[str] = Counter()
+        videos: dict[str, Video] = {}
+        for radio in radios.values():
+            for place, video in enumerate(radio):
+                videos.setdefault(video["id"], video)
+                cited[video["id"]] += 1 / math.log2(place + 3)
+        chosen: list[Video] = []
+        for i, _ in cited.most_common():
+            if accepts(videos[i]) and not any(same_song(song_name(videos[i]["title"]), s) for s in starts):
+                chosen.append(videos[i])
+                if len(chosen) == width:
+                    break
+        vectors = await self.vectors(chosen)
+        own = {i: _vector(radio) | {key(v): 1.0} for v in group if (radio := radios.get(i := v["id"]))}
+        counts, rarity = _rarity([*vectors.values(), *own.values()])
+        return [
+            (v, [math.tanh(_cosine(own[g["id"]], vectors[v["id"]], rarity) / FULL) if g["id"] in own else 0.0 for g in group])
+            for v in chosen if v["id"] in vectors and not _is_filler(v, counts)
+        ]
 
 
 def _slim(row: dict[str, Any]) -> Video | None:
@@ -314,6 +363,36 @@ def _vector(radio: list[Video]) -> dict[str, float]:
     for place, video in enumerate(radio):
         vector.setdefault(key(video), 1 / math.log2(place + 3))
     return vector
+
+
+def _rarity(vectors: Iterable[dict[str, float]]) -> tuple[Counter[str], dict[str, float]]:
+    """Dans combien de radios passe chaque chanson, et ce qu'elle pèse : un tube présent partout ne dit rien."""
+    vectors = list(vectors)
+    counts = Counter(song for vector in vectors for song in vector)
+    size = len(vectors) + 1
+    return counts, defaultdict(lambda: math.log(1 + size), {s: math.log(1 + size / (1 + n)) for s, n in counts.items()})
+
+
+def tastes(vectors: list[dict[str, float]]) -> list[int]:
+    """Numéro du groupe de chaque titre : deux titres vont ensemble quand leurs radios se recoupent.
+
+    On réunit les deux groupes les plus proches en moyenne, tant qu'ils ont assez en commun. Moins de trois titres : un groupe.
+    """
+    if len(vectors) < 3:
+        return [0] * len(vectors)
+    _, rarity = _rarity(vectors)
+    near = [[_cosine(a, b, rarity) for b in vectors] for a in vectors]
+    groups = [[n] for n in range(len(vectors))]
+    while len(groups) > 1:
+        shared, a, b = max(
+            (sum(near[i][j] for i in p for j in q) / (len(p) * len(q)), a, b)
+            for a, p in enumerate(groups) for b, q in enumerate(groups) if a < b
+        )
+        if shared < ALIKE:
+            break
+        groups[a] += groups.pop(b)
+    groups.sort(key=lambda g: (-len(g), min(g)))
+    return [next(n for n, group in enumerate(groups) if i in group) for i in range(len(vectors))]
 
 
 def _cosine(a: dict[str, float], b: dict[str, float], rarity: dict[str, float]) -> float:

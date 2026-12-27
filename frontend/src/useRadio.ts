@@ -116,9 +116,11 @@ function begin(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>)[]
   return start()
 }
 
-function addSeed(track: Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>) {
-  if (station.value.seeds.some((t) => t.id === track.id) || station.value.seeds.length >= MAX_SEEDS) return
-  station.value.seeds.push(song(track))
+function addSeeds(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>)[]) {
+  const here = new Set(station.value.seeds.map((t) => t.id))
+  const added = tracks.filter((t) => !here.has(t.id)).slice(0, MAX_SEEDS - here.size)
+  if (!added.length) return
+  station.value.seeds.push(...added.map(song))
   if (state.on) void follow()
 }
 function removeSeed(id: number) {
@@ -220,5 +222,5 @@ watch(
 
 export const useRadio = () => ({
   station, state: readonly(state), current, verdict, coming,
-  start, stop, begin, addSeed, removeSeed, set, judge, tire, choose, forget, restart, retry: follow,
+  start, stop, begin, addSeeds, removeSeed, set, judge, tire, choose, forget, restart, retry: follow,
 })

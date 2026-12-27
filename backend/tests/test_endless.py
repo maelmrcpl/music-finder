@@ -78,8 +78,8 @@ async def test_passer_pese_moins_que_refuser(endless):
     engine = endless()
 
     async def best_rock(verdict):
-        ranked = await engine._ranked(Session([judged(START, "depart"), judged(ROCK[0], verdict)]))
-        return max(p.score for p in ranked if p.video["id"].startswith("r"))
+        ranked = await engine.ranked(Session([judged(START, "depart"), judged(ROCK[0], verdict)]), 8)
+        return max(p.score for p in ranked.picks if p.video["id"].startswith("r"))
 
     assert await best_rock("pas") < await best_rock("passe") < await best_rock("fini") < await best_rock("aime")
 
@@ -124,10 +124,10 @@ async def test_une_decouverte_aimee_ouvre_sa_direction_passee_ne_coute_rien(endl
     async def best(verdict, discovery):
         opinion = judged(ROCK[3], verdict)
         opinion.discovery = discovery
-        ranked = await engine._ranked(Session([judged(START, "depart"), opinion]))
-        return max(p.score for p in ranked if p.video["id"].startswith("r"))
+        ranked = await engine.ranked(Session([judged(START, "depart"), opinion]), 8)
+        return max(p.score for p in ranked.picks if p.video["id"].startswith("r"))
 
-    nothing = max(p.score for p in await engine._ranked(Session([judged(START, "depart")])) if p.video["id"].startswith("r"))
+    nothing = max(p.score for p in (await engine.ranked(Session([judged(START, "depart")]), 8)).picks if p.video["id"].startswith("r"))
     assert await best("passe", True) == pytest.approx(nothing, rel=0.05) and await best("passe", False) < await best("passe", True)
 
     liked = judged(ROCK[3], "aime")

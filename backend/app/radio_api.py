@@ -8,9 +8,11 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, StringConstraints
 
 from .endless import Judged, Session, Unknown
+from .playlists import Unreadable, read_playlist
 from .security import Throttle, visitor
 
 router = APIRouter(prefix="/api")
+PASTED = Throttle(8)  # jusqu'à cinquante titres à reconnaître par demande
 ASKED = Throttle(40)  # un avis, une demande : on peut en donner plusieurs à la suite
 
 # Titres ralentis ou accélérés : comme les titres de départ, permis, ou remplacés par la version normale.
@@ -43,6 +45,21 @@ class RadioRequest(BaseModel):
     intensity: Intensity = "libre"
     fresh: bool = False
     count: int = Field(6, ge=1, le=12)
+
+
+class Pasted(BaseModel):
+    text: Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
+
+
+@router.post("/playlist")
+async def playlist(request: Request, sent: Pasted) -> dict[str, Any]:
+    """Titres d'une playlist, d'après son lien ou une liste collée."""
+    if not PASTED.allows(visitor(request)):
+        raise HTTPException(429, "Trop de playlists à la suite. Réessaie dans une minute.", {"Retry-After": "60"})
+    try:
+        return await read_playlist(request.app.state.finder, sent.text)
+    except Unreadable as exc:
+        raise HTTPException(404, str(exc)) from None
 
 
 @router.post("/radio")

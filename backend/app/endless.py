@@ -13,12 +13,17 @@ from typing import Any
 
 from . import text
 from .http import SourceError
-from .sources.radios import WIDTH, Radios, Video, Zone
+from .sources.radios import WIDTH, Radios, Video, Zone, tastes
 
 # Un titre adoré compte autant qu'un titre de départ. Passer un titre dit peu de chose : on peut l'aimer et l'avoir trop
 # entendu. Le laisser finir aussi : on n'a pas toujours les mains libres.
 VERDICTS = {"depart": 1.0, "adore": 1.0, "aime": 0.4, "fini": 0.1, "passe": -0.2, "pas": -1.0}
-ANCHORS = 6  # titres dont on suit les voisins : au-delà, les plus anciens ne font plus que départager
+PRECISE = 6  # titres de départ que l'on étudie un par un ; au-delà, on compare seulement leurs radios
+ANCHORS = 60  # titres de départ et adorés suivis au plus
+BROAD = 120  # titres comparés pour une longue liste, tous groupes confondus
+PER_GROUP = (15, 35)
+FAMILIAR = 0.6  # longue liste : ce qu'il reste du score d'un artiste qui y est déjà
+OTHER_SPEED = 0.6
 SUPPORT = 0.5  # poids des liens suivants, à côté du plus fort
 AGAINST = 0.6  # poids de ce qui a déplu
 APART = 4  # titres entre deux passages d'un même artiste
@@ -59,7 +64,18 @@ class Pick:
     video: Video
     score: float
     near: str  # titre de départ ou adoré dont il est le plus proche
+    group: int = 0  # goût auquel il se rattache, parmi ceux des titres de départ
     discovery: bool = False
+
+
+# Un titre trouvé, ses liens pondérés avec les titres de départ, et son groupe.
+Found = tuple[Video, list[tuple[float, Judged]], int]
+
+
+@dataclass
+class Ranking:
+    picks: list[Pick]  # du plus au moins prometteur
+    turns: list[int]  # groupe à servir à chacune des prochaines places
 
 
 class Unknown(Exception):
@@ -72,43 +88,102 @@ class Endless:
 
     async def next(self, session: Session, count: int) -> list[Pick]:
         """Les `count` prochains titres, dans l'ordre."""
-        return self.sequence(session, await self.ranked(session, 5 * count), count)
+        return self.sequence(session, await self.ranked(session, count), count)
 
-    async def ranked(self, session: Session, width: int) -> list[Pick]:
-        """Titres pas encore entendus, du plus au moins prometteur."""
-        ranked = await self._ranked(session)
+    async def ranked(self, session: Session, count: int, width: int | None = None) -> Ranking:
+        """Titres pas encore entendus. `width` : seulement les mieux placés."""
+        anchors = _anchors(session.judged)
+        ranking = await self._ranked(session, anchors, count)
+        if len(ranking.picks) < count:
+            # Le voisinage est épuisé : on repart aussi de ce qui a été écouté sans déplaire.
+            more = [j for j in session.judged if j not in anchors and j.verdict != "pas"][-2 * PRECISE:]
+            if more:
+                ranking = await self._ranked(session, [*anchors, *more], count)
+        if session.fresh:
+            _prefer_new(ranking.picks, session)
+        ranking.picks.sort(key=lambda p: -p.score)
         if session.slowed == "non":
             # Une recherche par titre à remplacer : seuls les mieux placés ont une chance d'être joués.
-            ranked = ranked[:width]
-            normal = await self.radios.unaltered([p.video for p in ranked])
-            ranked = [replace(p, video=video) for p, video in zip(ranked, normal) if video]
-        return ranked
+            picks = _best(ranking.picks, width or 5 * count)
+            normal = await self.radios.unaltered([p.video for p in picks])
+            ranking.picks = [replace(p, video=video) for p, video in zip(picks, normal) if video]
+        elif width:
+            ranking.picks = _best(ranking.picks, width)
+        return ranking
 
     # --------------------------------------------------------------- classement
 
-    async def _ranked(self, session: Session) -> list[Pick]:
-        anchors = _anchors(session.judged)
-        zones = await self._zones(anchors)
-        if not any(zones):
-            raise Unknown
-        anchors, zones = zip(*((a, z) for a, z in zip(anchors, zones) if z))
-        found = await self.radios.compare(list(zones), self._accepts(session), WIDTH * len(zones), same_speed=session.slowed == "pareil")
+    async def _ranked(self, session: Session, anchors: list[Judged], count: int) -> Ranking:
+        work = self._one_by_one if len(anchors) <= PRECISE else self._by_groups
+        found, turns = await work(session, anchors, count)
         others = [j for j in session.judged if j not in anchors and j.video]
-        likeness = await self.radios.likeness([v for v, _ in found], [j.video for j in others])
-
+        likeness = await self.radios.likeness([video for video, _, _ in found], [j.video for j in others])
         picks = []
-        for video, near in found:
-            # Les proximités affichées sont adoucies par une racine : le carré rend les écarts comparables.
-            links = {n: _weight(anchors[n]) * value**2 for n, value in near.items()}
+        for video, links, group in found:
             likes = [_weight(j) * value for j, value in zip(others, likeness[video["id"]])]
             # Le lien le plus fort d'abord : une moyenne mélangerait des goûts différents.
-            good = sorted([*links.values(), *(x for x in likes if x > 0)], reverse=True)
+            good = sorted([*(value for value, _ in links), *(x for x in likes if x > 0)], reverse=True)
             bad = max((-x for x in likes if x < 0), default=0.0)
             score = good[0] + SUPPORT * sum(good[1:4]) / 3 - AGAINST * bad
-            picks.append(Pick(video, score, anchors[max(links, key=links.get)].title))
-        if session.fresh:
-            _prefer_new(picks, session)
-        return sorted(picks, key=lambda p: -p.score)
+            picks.append(Pick(video, score, max(links, key=lambda link: link[0])[1].title, group))
+        return Ranking(picks, turns)
+
+    async def _one_by_one(self, session: Session, anchors: list[Judged], count: int) -> tuple[list[Found], list[int]]:
+        """Peu de titres de départ : chacun est étudié avec les radios de ses voisins."""
+        found = await self._zones(anchors)
+        if not any(found):
+            raise Unknown
+        kept = [(a, z) for a, z in zip(anchors, found) if z]
+        zones = [z for _, z in kept]
+        groups = tastes([z.listened for z in zones])
+        near = await self.radios.compare(
+            zones, self._accepts(session), WIDTH * len(zones), same_speed=session.slowed == "pareil"
+        )
+        result = []
+        for video, links in near:
+            # Les proximités affichées sont adoucies par une racine : le carré rend les écarts comparables.
+            weighed = {n: _weight(kept[n][0]) * value**2 for n, value in links.items()}
+            best = max(weighed, key=weighed.get)
+            result.append((video, [(value, kept[n][0]) for n, value in weighed.items()], groups[best]))
+        return result, _turns([a for a, _ in kept], groups, len(session.played), count)
+
+    async def _by_groups(self, session: Session, anchors: list[Judged], count: int) -> tuple[list[Found], list[int]]:
+        """Longue liste : on repère les goûts qu'elle réunit, puis on cherche autour de chacun."""
+        located = await asyncio.gather(*(self._video(a) for a in anchors))
+        vectors = await self.radios.vectors([v for v in located if v])
+        kept = [(a, v) for a, v in zip(anchors, located) if v and v["id"] in vectors]
+        if not kept:
+            raise Unknown
+        groups = tastes([vectors[v["id"]] for _, v in kept])
+        turns = _turns([a for a, _ in kept], groups, len(session.played), count)
+        served = sorted(set(turns))  # les autres groupes attendent leur tour
+        width = min(PER_GROUP[1], max(PER_GROUP[0], BROAD // len(served)))
+        accepts = self._accepts(session)
+        lists = await asyncio.gather(*(
+            self.radios.like_group([v for (_, v), g in zip(kept, groups) if g == group], accepts, width) for group in served
+        ))
+        familiar = {name for a in anchors if a.verdict == "depart" for name in text.artist_names(a.artist)[:1]}
+        result: dict[str, Found] = {}
+        for group, found in zip(served, lists):
+            members = [a for (a, _), g in zip(kept, groups) if g == group]
+            speeds = {text.speed_change(a.title) for a in members}
+            for video, near in found:
+                share = FAMILIAR if text.artist_names(video["artist"])[0] in familiar else 1.0
+                if session.slowed == "pareil" and text.speed_change(video["title"]) not in speeds:
+                    share *= OTHER_SPEED
+                links = [(share * _weight(a) * value, a) for a, value in zip(members, near)]
+                known = result.get(video["id"])
+                if known is None or max(v for v, _ in links) > max(v for v, _ in known[1]):
+                    result[video["id"]] = (video, links, group)
+        return list(result.values()), turns
+
+    async def _video(self, judged: Judged) -> Video | None:
+        if judged.video:
+            return {"id": judged.video, "title": judged.title, "artist": judged.artist, "duration": judged.duration}
+        try:
+            return await self.radios.locate(judged.artist, judged.title, judged.duration)
+        except SourceError:
+            return None
 
     async def _zones(self, anchors: list[Judged]) -> list[Zone | None]:
         """Ce qu'on écoute avec chacun. Un titre dont la radio manque n'arrête pas les autres."""
@@ -136,19 +211,24 @@ class Endless:
 
     # -------------------------------------------------------------------- ordre
 
-    def sequence(self, session: Session, ranked: list[Pick], count: int) -> list[Pick]:
-        """Une version par chanson, et jamais deux fois le même artiste de près."""
+    def sequence(self, session: Session, ranking: Ranking, count: int) -> list[Pick]:
+        """Une version par chanson, jamais deux fois le même artiste de près, et chaque goût à son tour."""
         chosen: list[Pick] = []
         every = FURTHER[session.discovery]
         # Le deuxième quart du classement : encore des voisins, mais pas les plus évidents.
-        further = {p.video["id"] for p in ranked[len(ranked) // 4 : len(ranked) // 2]}
+        further = set()
+        for group in {p.group for p in ranking.picks}:
+            mine = [p.video["id"] for p in ranking.picks if p.group == group]
+            further.update(mine[len(mine) // 4 : len(mine) // 2])
         # On vient d'écouter les artistes de départ : ils ne reviennent pas tout de suite.
         starts = [j.artist for j in session.judged if j.verdict == "depart"]
         artists = [text.artist_names(artist) for artist in (*starts, *(artist for artist, _ in session.played))]
-        rest = list(ranked)
+        rest = list(ranking.picks)
         while rest and len(chosen) < count:
             recent = {name for names in artists[-APART:] for name in names}
             apart = [p for p in rest if recent.isdisjoint(text.artist_names(p.video["artist"]))] or rest[:1]
+            turn = ranking.turns[min(len(chosen), len(ranking.turns) - 1)]
+            apart = [p for p in apart if p.group == turn] or apart
             # Compté depuis le début de l'écoute : recalculer la suite ne déplace pas la découverte à venir.
             due = every and (len(session.played) + len(chosen) + 1) % every == 0
             surprise = next((p for p in apart if p.video["id"] in further), None) if due else None
@@ -161,7 +241,7 @@ class Endless:
         return chosen
 
 
-def by_energy(ranked: list[Pick], energies: list[float | None], intensity: str) -> list[Pick]:
+def by_energy(picks: list[Pick], energies: list[float | None], intensity: str) -> list[Pick]:
     """Reclasse d'après l'intensité voulue : plus un titre en est loin, plus il recule."""
     low, high = INTENSITY[intensity]
 
@@ -170,7 +250,7 @@ def by_energy(ranked: list[Pick], energies: list[float | None], intensity: str) 
             return UNMEASURED
         return max(0.1, 1 - 2.5 * max(low - energy, energy - high, 0.0))
 
-    return sorted((replace(p, score=p.score * fit(e)) for p, e in zip(ranked, energies)), key=lambda p: -p.score)
+    return sorted((replace(p, score=p.score * fit(e)) for p, e in zip(picks, energies)), key=lambda p: -p.score)
 
 
 def _weight(judged: Judged) -> float:
@@ -190,12 +270,31 @@ def _prefer_new(picks: list[Pick], session: Session) -> None:
 
 def _anchors(judged: list[Judged]) -> list[Judged]:
     """Titres dont on suit les voisins : ceux de départ, puis les derniers adorés."""
-    starts = [j for j in judged if j.verdict == "depart"]
+    starts = [j for j in judged if j.verdict == "depart"][:ANCHORS]
     # Une découverte aimée ouvre sa direction.
     loved = [j for j in judged if j.verdict == "adore" or (j.discovery and j.verdict == "aime")]
-    room = max(ANCHORS // 2, ANCHORS - len(starts))
-    kept = starts[: ANCHORS - min(room, len(loved))] + loved[-room:]
-    return kept or judged[-ANCHORS:]
+    return [*starts, *loved[max(0, len(starts) + len(loved) - ANCHORS):]] or judged[-PRECISE:]
+
+
+def _turns(anchors: list[Judged], groups: list[int], start: int, count: int) -> list[int]:
+    """Groupe servi à chaque place à venir, à proportion de sa taille. `start` : titres déjà joués."""
+    shares = [0.0] * (max(groups) + 1)
+    for anchor, group in zip(anchors, groups):
+        shares[group] += max(0.1, _weight(anchor))
+    credit, turns = [0.0] * len(shares), []
+    for _ in range(start + count):
+        credit = [c + share / sum(shares) for c, share in zip(credit, shares)]
+        turn = credit.index(max(credit))
+        credit[turn] -= 1
+        turns.append(turn)
+    return turns[start:]
+
+
+def _best(picks: list[Pick], width: int) -> list[Pick]:
+    """Les mieux placés, autant dans chaque groupe."""
+    groups = {p.group for p in picks}
+    kept = {p.video["id"] for g in groups for p in [p for p in picks if p.group == g][: -(-width // len(groups))]}
+    return [p for p in picks if p.video["id"] in kept]
 
 
 def present(pick: Pick, track: dict[str, Any]) -> dict[str, Any]:

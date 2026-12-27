@@ -44,6 +44,8 @@ Réglage slowed, commun au mode infini et à la recherche : **Pareil que ma musi
 
 Profils : Tous les jours, Jeu, Muscu, Voiture, Soirée, et ceux qu'on crée. Chacun garde ses titres de départ, ses avis, ce qu'il a joué et ses réglages ; seuls les titres « Trop entendue » valent partout. Ils restent dans le navigateur, et rejoignent le compte de qui se connecte : pour chaque profil, la version la plus récente gagne. L'**intensité** (de Tranquille à À fond) compare l'énergie mesurée par ReccoBeats, sans analyse de l'audio ; un titre sans mesure recule un peu.
 
+Départ d'une playlist : un lien public YouTube, Deezer ou Spotify, ou une liste collée (50 titres au plus). On montre les titres reconnus, à corriger avant de lancer. Pas de moyenne entre des styles différents : à partir de trois titres, ceux dont les radios se recoupent forment un groupe, et chaque groupe passe à son tour, à proportion de sa taille. Jusqu'à six titres de départ, chacun est étudié comme dans la recherche ; au-delà, on compare seulement les radios. Spotify : les titres sont lus dans son lecteur à intégrer, qui montre les 100 premiers au plus.
+
 Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le calcul ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
 
 ## Comment ça marche

@@ -2552,6 +2552,61 @@ kbd {
 .onair .verdicts {
   grid-column: 1 / -1;
 }
+/* Longue liste : elle défile dans son cadre, les réglages restent proches. */
+.songs.long {
+  max-height: 340px;
+  overflow-y: auto;
+}
+.import {
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.import summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.import[open] .chevron {
+  transform: rotate(180deg);
+}
+.import > form,
+.import > div {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 14px;
+}
+.import label {
+  display: grid;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+.import textarea {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.import .error {
+  color: var(--alert);
+  font-size: 0.875rem;
+}
+.import .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
 /* Titre pris un peu plus loin que d'habitude. */
 .further {
   margin-right: 8px;

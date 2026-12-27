@@ -337,12 +337,13 @@ class Finder:
         if session.intensity == "libre":
             picks = await self.endless.next(session, count + SPARE)
         else:
-            ranked = (await self.endless.ranked(session, MEASURED))[:MEASURED]
-            measured = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in ranked]
+            ranking = await self.endless.ranked(session, count + SPARE, MEASURED)
+            measured = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in ranking.picks]
             await self._identify(measured, [])
             energy = await self._soft(self.recco.features([c.isrc for c in measured if c.isrc]), {}, [])
             energies = [(energy.get(c.isrc) or {}).get("energy") for c in measured]
-            picks = self.endless.sequence(session, by_energy(ranked, energies, session.intensity), count + SPARE)
+            ranking.picks = by_energy(ranking.picks, energies, session.intensity)
+            picks = self.endless.sequence(session, ranking, count + SPARE)
         candidates = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in picks]
         await self._identify(candidates, [])
         self.full.learn({c.deezer["id"]: c.video["id"] for c in candidates})
