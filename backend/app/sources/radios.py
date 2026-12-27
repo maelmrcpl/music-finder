@@ -253,6 +253,25 @@ class Radios:
         found = [(videos[i], links) for i, links in near.items() if links]
         return sorted(found, key=lambda f: -sum(f[1].values()))
 
+    async def likeness(self, videos: list[Video], others: list[str]) -> dict[str, list[float]]:
+        """À quel point chaque vidéo partage son public (0 à 1) avec chacune des `others`. Sans radio, 0."""
+        if not videos or not others:
+            return {v["id"]: [] for v in videos}
+        try:
+            theirs = await self._several(others)
+        except SourceError:
+            theirs = {}
+        mine = await self._several([v["id"] for v in videos])
+        vectors = {v["id"]: _vector(mine.get(v["id"], [])) | {key(v): 1.0} for v in videos}
+        compared = {i: _vector(radio) for i, radio in theirs.items()}
+        counts = Counter(song for vector in vectors.values() for song in vector)
+        size = len(vectors) + 1
+        rarity = defaultdict(lambda: math.log(1 + size), {s: math.log(1 + size / (1 + n)) for s, n in counts.items()})
+        return {
+            i: [math.tanh(_cosine(compared[o], vector, rarity) / FULL) if o in compared else 0.0 for o in others]
+            for i, vector in vectors.items()
+        }
+
 
 def _slim(row: dict[str, Any]) -> Video | None:
     artists = ", ".join(a["name"].strip() for a in row.get("artists") or [] if (a.get("name") or "").strip())

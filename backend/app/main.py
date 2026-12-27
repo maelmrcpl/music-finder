@@ -27,6 +27,7 @@ from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, Tra
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
 from .text import clean_title, is_imitation, original_artist, same_artist
+from .radio_api import router as radio_router
 from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
@@ -57,6 +58,7 @@ app = FastAPI(title="Music Finder", lifespan=lifespan, docs_url=None, redoc_url=
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 app.add_middleware(SecurityHeaders)
 app.include_router(user_router)
+app.include_router(radio_router)
 
 
 MAX_ID = 10**15

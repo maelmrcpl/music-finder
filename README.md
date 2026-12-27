@@ -25,6 +25,21 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 - Création de playlists Spotify, YouTube et SoundCloud, depuis les résultats ou la sélection. Pour Deezer et Apple Music, l'outil guide vers un service de transfert. Export en texte et en CSV.
 - Tout au clavier : la touche `?` affiche les raccourcis.
 
+### Mode infini
+
+Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Après chaque avis, la suite est recalculée sans couper le titre en cours (`backend/app/endless.py`) :
+
+| Avis | Poids | Effet |
+| --- | --- | --- |
+| J'adore (touche 1) | 1 | Le titre devient un point de départ, autant que ceux du début |
+| J'aime (2) | 0,4 | Rapproche de ce qui lui ressemble |
+| Pas pour moi (3) | −1 | Retire le titre et éloigne ce qui lui ressemble |
+| Trop entendue (4) | aucun | Retire le titre quatre semaines, sans juger son style |
+| Écouté en entier | 0,1 | |
+| Passé (N) | −0,2 | |
+
+Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le serveur ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
+
 ## Comment ça marche
 
 1. **Résolution** : un texte ou un lien Deezer, Spotify ou YouTube devient un titre Deezer avec son ISRC.

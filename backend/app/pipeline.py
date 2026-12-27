@@ -19,6 +19,7 @@ from .broadcast import Broadcast
 from .cache import MISSING, Cache, refreshing
 from .accounts import Store
 from .config import AUDIO_ANALYSIS, CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST_SIZE, YOUTUBE_API_KEY, YOUTUBE_RADIOS
+from .endless import Endless, Session, present
 from .fulltracks import FullTracks
 from .http import Http, SourceError
 from .scoring import camelot
@@ -51,6 +52,7 @@ FIRST = 15  # titres montrés avant toute mesure
 TOP, PER_ARTIST = 20, 2  # deux titres d'un même artiste au plus dans les vingt premiers
 EARLY = 36  # extraits écoutés d'avance, pendant que les mesures arrivent
 NICHE_RANK = 400_000  # sur 1 000 000 : environ un candidat sur cinq est en dessous
+SPARE = 2  # titres demandés en plus : une vidéo peut refuser d'être lue ici
 MAX_PREVIEW_BYTES = 5_000_000  # un extrait de 30 s pèse environ 0,5 Mo
 MAX_SEARCHES = 6  # recherches menées en même temps
 SOURCE_NAMES = {
@@ -138,6 +140,7 @@ class Finder:
             youtube_key=YOUTUBE_API_KEY, store=store, radios=self.radios,
         )
         self.wikipedia = Wikipedia(http, cache)
+        self.endless = Endless(self.radios)
         self._running: dict[tuple[tuple[int, ...], bool, int], Broadcast] = {}
 
     # ---------------------------------------------------------------- recherche
@@ -323,6 +326,18 @@ class Finder:
         for c in candidates[:count]:
             if c.key not in early and c.deezer and c.deezer["preview"]:
                 early[c.key] = asyncio.create_task(self._audio(c))
+
+    # ------------------------------------------------------------- mode infini
+
+    async def upcoming(self, session: Session, count: int) -> list[dict[str, Any]]:
+        """Prochains titres du mode infini, avec leur pochette et une vidéo lisible ici."""
+        picks = await self.endless.next(session, count + SPARE)
+        candidates = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in picks]
+        await self._identify(candidates, [])
+        self.full.learn({c.deezer["id"]: c.video["id"] for c in candidates})
+        videos = await asyncio.gather(*(self.full.known_videos(c.deezer["id"]) for c in candidates))
+        tracks = [present(p, c.deezer) | {"video": v[0]} for p, c, v in zip(picks, candidates, videos) if v]
+        return tracks[:count]
 
     # --------------------------------------------------------------- candidats
 

@@ -5,6 +5,7 @@ export type Route =
   | { name: 'results'; ids: number[] }
   | { name: 'artist'; id: number }
   | { name: 'selection' }
+  | { name: 'radio' }
   | { name: 'about' }
   | { name: 'account' }
   | { name: 'privacy' }
@@ -14,7 +15,7 @@ export type Route =
 export const MAX_SOURCES = 3
 /** Pages sans paramètre, par leur nom dans l'adresse. */
 const PAGES = {
-  selection: 'selection', 'a-propos': 'about', compte: 'account', confidentialite: 'privacy', 'mentions-legales': 'legal',
+  selection: 'selection', infini: 'radio', 'a-propos': 'about', compte: 'account', confidentialite: 'privacy', 'mentions-legales': 'legal',
 } as const
 const isId = (id: number) => Number.isSafeInteger(id) && id > 0 && id < 1e15
 

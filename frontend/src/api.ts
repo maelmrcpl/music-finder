@@ -57,6 +57,24 @@ export const fetchFull = (id: number) => get<FullSources>(`/api/full/${id}`)
 export const fetchVideos = (ids: number[]) =>
   get<Record<string, string[]>>(`/api/videos?${new URLSearchParams(ids.map((id) => ['track_id', String(id)]))}`)
 
+export interface RadioTrack {
+  id: number
+  title: string
+  artist: string
+  cover: string
+  duration: number
+  has_preview: boolean
+  video: string
+  /** Titre de départ ou adoré dont il est le plus proche. */
+  near: string
+}
+/** Suite du mode infini, d'après les titres de départ et les avis. */
+export async function fetchRadio(session: object): Promise<RadioTrack[]> {
+  const response = await fetch('/api/radio', send('POST', session))
+  if (!response.ok) throw await failure(response)
+  return (await response.json()).tracks
+}
+
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>
   get<{ id: string; title: string; channel: string }>(`/api/video?url=${encodeURIComponent(link)}`)

@@ -1,0 +1,162 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Driver, Listener } from './full/driver'
+import { navigate } from './route'
+
+const fake = vi.hoisted(() => ({ opened: [] as string[], listener: null as unknown }))
+vi.mock('./full/youtube', () => ({
+  youtube: async (_: HTMLElement, listener: unknown) => {
+    fake.listener = listener
+    return { open: (id: string) => void fake.opened.push(id), play() {}, pause() {}, destroy() {} } satisfies Driver
+  },
+}))
+const { default: App } = await import('./App.vue')
+const { useFull } = await import('./useFull')
+const { emptyStation, useRadio } = await import('./useRadio')
+
+interface Sent {
+  judged: { title: string; verdict: string }[]
+  played: { title: string }[]
+  avoid: { title: string }[]
+}
+const player = () => fake.listener as Listener
+const video = (n: number) => `video${String(n).padStart(6, '0')}`
+const seed = { id: 9, title: 'Départ', artist: 'Source' }
+let wrapper: ReturnType<typeof mount>
+let asked: Sent[]
+let batch: number // chaque réponse apporte des titres neufs
+let status: number
+
+beforeEach(async () => {
+  asked = []
+  batch = status = 0
+  fake.opened.length = 0
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const reply = (code: number, body: object) => ({ ok: code < 400, status: code, json: async () => body })
+    if (url.startsWith('/api/full/')) return reply(200, { youtube: [], spotify: null, deezer: 5 })
+    if (url !== '/api/radio') return reply(200, url === '/api/me' ? { available: false, user: null } : {})
+    asked.push(JSON.parse(String(init?.body)))
+    if (status) return reply(status, { detail: 'YouTube Music ne répond pas.' })
+    batch++
+    return reply(200, {
+      tracks: Array.from({ length: 6 }, (_, n) => {
+        const id = batch * 100 + n
+        return { id, title: `Titre ${id}`, artist: `Artiste ${id}`, cover: '', duration: 200, has_preview: true, video: video(id), near: 'Départ' }
+      }),
+    })
+  })
+  navigate({ name: 'radio' })
+  wrapper = mount(App, { attachTo: document.body })
+  useFull().accepted.value = ['youtube']
+  await flushPromises()
+})
+afterEach(() => {
+  useFull().withdraw()
+  useRadio().stop()
+  useRadio().station.value = emptyStation()
+  useRadio().tired.value = []
+  wrapper.unmount()
+})
+const begin = async () => {
+  await useRadio().begin([seed])
+  await flushPromises()
+  player().playing(true)
+  await flushPromises()
+}
+const button = (text: string) => wrapper.findAll('.onair button, .full button').find((b) => b.text().includes(text))!
+const playing = () => useFull().state.track?.id
+
+test('part d’un titre, et l’avis change la suite sans couper le titre en cours', async () => {
+  await begin()
+  expect(asked[0].judged).toMatchObject([{ title: 'Départ', verdict: 'depart' }])
+  expect(playing()).toBe(100)
+  await button('J’adore').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(fake.opened).toEqual([video(100)]) // jamais rouvert
+  expect(asked.at(-1)!.judged.at(-1)).toMatchObject({ title: 'Titre 100', verdict: 'adore' })
+  expect(asked.at(-1)!.played.map((t) => t.title)).toContain('Titre 100')
+  expect(useFull().state.queue.map((t) => t.id)).toEqual([100, 200, 201, 202, 203, 204, 205])
+  expect(button('J’adore').attributes('aria-pressed')).toBe('true')
+})
+
+test('« Pas pour moi » passe au suivant, sans le compter comme passé, et s’annule', async () => {
+  await begin()
+  await button('Pas pour moi').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(101)
+  expect(useRadio().station.value.opinions).toMatchObject([{ track: { id: 100 }, verdict: 'pas' }])
+  await wrapper.find('.toast button').trigger('click')
+  await flushPromises()
+  expect(useRadio().station.value.opinions).toEqual([])
+})
+
+test('passer et finir comptent un peu, un avis donné reste', async () => {
+  await begin()
+  await button('Passer').trigger('click')
+  await flushPromises()
+  player().playing(true)
+  await button('J’aime').trigger('click')
+  await flushPromises()
+  player().ended()
+  await flushPromises()
+  const { opinions } = useRadio().station.value
+  expect(opinions.map((o) => [o.track.id, o.verdict])).toEqual([[100, 'passe'], [101, 'aime']])
+  player().playing(true)
+  player().ended()
+  await flushPromises()
+  expect(useRadio().station.value.opinions.at(-1)!.verdict).toBe('fini')
+})
+
+test('trop entendue : retirée quelques semaines, sans avis sur son style', async () => {
+  await begin()
+  await button('Trop entendue').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(101)
+  expect(useRadio().station.value.opinions).toEqual([])
+  expect(asked.at(-1)!.avoid).toMatchObject([{ title: 'Titre 100' }])
+  expect(wrapper.text()).toContain('De retour le')
+})
+
+test('la suite est redemandée avant d’en manquer, et l’écoute repart après une panne', async () => {
+  await begin()
+  for (let n = 0; n < 3; n++) {
+    player().playing(true)
+    player().ended()
+    await flushPromises()
+  }
+  expect(asked.length).toBe(2)
+  expect(useRadio().coming.value.length).toBe(6)
+  status = 502
+  for (let n = 0; n < 7; n++) {
+    player().playing(true)
+    player().ended()
+    await flushPromises()
+  }
+  expect(wrapper.find('.notice').text()).toContain('YouTube Music ne répond pas')
+  const stuck = playing()
+  status = 0
+  await wrapper.find('.notice button').trigger('click')
+  await flushPromises()
+  expect(playing()).not.toBe(stuck)
+})
+
+test('autre chose lancé : le mode infini s’arrête, puis reprend là où il en était', async () => {
+  await begin()
+  void useFull().listen({ id: 5, title: 'Ailleurs', artist: 'X', cover: '', has_preview: false, loudness: null, waveform: null })
+  await flushPromises()
+  expect(useRadio().state.on).toBe(false)
+  expect(wrapper.find('.onair').exists()).toBe(false)
+  await wrapper.findAll('button').find((b) => b.text() === 'Reprendre')!.trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Titre 100'])
+})
+
+test('avis au clavier, d’après la place des touches', async () => {
+  await begin()
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '&', code: 'Digit1', bubbles: true }))
+  expect(useRadio().verdict.value).toBe('adore')
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', bubbles: true }))
+  await flushPromises()
+  expect(playing()).not.toBe(100)
+})

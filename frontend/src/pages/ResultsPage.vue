@@ -17,7 +17,7 @@ import { usePlayer } from '../usePlayer'
 const PAGE = 20
 const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
-const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
+const emit = defineEmits<{ endless: [tracks: Track[]]; source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
 const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, balanced, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
@@ -283,6 +283,9 @@ defineExpose({ move, listen, save, queue, whole })
         </p>
         <div v-if="!silent && ranked.length" class="make">
           <button type="button" class="button primary" @click="listenFull()"><Icon name="full" :size="18" />Tout écouter</button>
+          <button type="button" class="button" aria-label="Mode infini" title="Enchaîner sans fin, en suivant tes avis" @click="emit('endless', sources)">
+            <Icon name="infinite" :size="20" /><span class="long">Mode infini</span><span class="short">Infini</span>
+          </button>
           <button v-if="!busy" type="button" class="button" aria-label="Créer une playlist" @click="makePlaylist">
             <Icon name="playlist" :size="18" /><span class="long">Créer une playlist</span><span class="short">Playlist</span>
           </button>

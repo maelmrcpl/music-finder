@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import Icon from '../components/Icon.vue'
+import SearchBox from '../components/SearchBox.vue'
+import VerdictButtons from '../components/VerdictButtons.vue'
+import { useFull } from '../useFull'
+import { MAX_SEEDS, useRadio, VERDICTS } from '../useRadio'
+
+const { station, tired, state, current, coming, start, addSeed, removeSeed, forget, rested, restart, retry } = useRadio()
+const full = useFull()
+const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
+const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'numeric', month: 'long' })
+</script>
+
+<template>
+  <section class="page radio">
+    <h1 tabindex="-1">Mode infini</h1>
+    <p class="intro">
+      Pars d’un ou plusieurs titres : la musique s’enchaîne sans s’arrêter. Tes avis changent la suite, sans couper le titre en cours.
+    </p>
+
+    <section v-if="current" class="onair" aria-label="Titre en cours">
+      <img v-if="current.cover" :src="current.cover" alt="" width="96" height="96" /><span v-else class="blank" />
+      <div>
+        <h2>{{ current.title }}</h2>
+        <p>{{ current.artist }}</p>
+        <p v-if="current.near" class="hint">Proche de {{ current.near }}</p>
+      </div>
+      <button type="button" class="button" :disabled="!coming.length" @click="full.step(1)"><Icon name="next" :size="18" />Passer</button>
+      <!-- Déplié, le lecteur les montre déjà. -->
+      <VerdictButtons v-if="full.state.folded" />
+    </section>
+
+    <div v-if="state.problem" class="notice" role="alert">
+      <p>{{ state.problem }}</p>
+      <button v-if="station.seeds.length" type="button" class="text-button" @click="state.on ? retry() : start()"><Icon name="refresh" :size="16" />Réessayer</button>
+    </div>
+
+    <div class="columns">
+      <section aria-labelledby="departs">
+        <div class="heading"><h2 id="departs">Titres de départ</h2></div>
+        <ul v-if="station.seeds.length" class="songs">
+          <li v-for="track in station.seeds" :key="track.id">
+            <img v-if="track.cover" :src="track.cover" alt="" width="40" height="40" /><span v-else class="blank" />
+            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}</span></span>
+            <button type="button" class="icon" :aria-label="`Retirer ${track.title} du départ`" title="Retirer" @click="removeSeed(track.id)"><Icon name="close" :size="16" /></button>
+          </li>
+        </ul>
+        <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeed" />
+        <button v-if="!state.on" type="button" class="button primary" :disabled="!station.seeds.length || state.loading" @click="start">
+          <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
+        </button>
+      </section>
+
+      <section v-if="state.on" aria-labelledby="suite">
+        <div class="heading">
+          <h2 id="suite">Ensuite</h2>
+          <p v-if="state.loading" class="progress" role="status">Mise à jour de la suite</p>
+        </div>
+        <ol class="songs" :class="{ waiting: state.loading }">
+          <li v-for="track in coming" :key="track.id">
+            <img v-if="track.cover" :src="track.cover" alt="" width="40" height="40" /><span v-else class="blank" />
+            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}</span></span>
+          </li>
+        </ol>
+      </section>
+
+      <section v-if="given.length" aria-labelledby="avis">
+        <div class="heading">
+          <h2 id="avis">Tes avis</h2>
+          <button type="button" class="text-button" @click="restart">Tout effacer</button>
+        </div>
+        <ul class="songs">
+          <li v-for="{ track, verdict } in given" :key="track.id">
+            <Icon :name="verdict === 'adore' ? 'heart' : verdict === 'aime' ? 'like' : 'dislike'" :size="20" :filled="verdict === 'adore'" />
+            <span class="names"><strong>{{ track.title }}</strong><span>{{ VERDICTS[verdict] }}, {{ track.artist }}</span></span>
+            <button type="button" class="icon" :aria-label="`Retirer mon avis sur ${track.title}`" title="Retirer cet avis" @click="forget(track.id)"><Icon name="close" :size="16" /></button>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="tired.length" aria-labelledby="repos">
+        <div class="heading"><h2 id="repos">Trop entendues</h2></div>
+        <ul class="songs">
+          <li v-for="{ track, until } in tired" :key="track.id">
+            <Icon name="clock" :size="20" />
+            <span class="names"><strong>{{ track.title }}</strong><span>De retour le {{ day(until) }}</span></span>
+            <button type="button" class="icon" :aria-label="`Laisser revenir ${track.title}`" title="La laisser revenir" @click="rested(track.id)"><Icon name="close" :size="16" /></button>
+          </li>
+        </ul>
+      </section>
+    </div>
+  </section>
+</template>

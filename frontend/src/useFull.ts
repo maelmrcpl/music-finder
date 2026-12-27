@@ -307,6 +307,7 @@ const listener = (box: HTMLElement): Listener => {
       if (onlyWhole.value && isPreview()) return
       state.time = 0
       remember()
+      if (state.track) leaving(state.track.id, 'fini')
       step(1)
     },
     failed(gone) {
@@ -414,6 +415,31 @@ function forgetVideo() {
   start()
 }
 
+/** Ce que l'on fait d'un titre en le quittant : laissé jusqu'au bout, ou passé. Le mode infini s'en sert. */
+type Leaving = (id: number, how: 'fini' | 'passe') => void
+let leaving: Leaving = () => undefined
+
+/** Remplace ce qui suit le titre en cours, sans le couper. */
+function replaceNext(tracks: Playable[]) {
+  if (!state.track) return
+  const known = new Set(tracks.map((t) => t.id))
+  const before = state.queue.slice(Math.max(0, index.value - MAX_QUEUE / 2), index.value).filter((t) => !known.has(t.id))
+  state.queue = [...before, state.track, ...tracks.filter((t) => t.id !== state.track?.id)]
+  prepareNext()
+}
+/** Vidéo déjà connue d'un titre : elle n'aura pas à être cherchée. */
+function provide(id: number, video: string) {
+  known.set(id, [video])
+  withoutVideo.delete(id)
+  passed.delete(id)
+  if (!found.has(id)) found.set(id, Promise.resolve({ youtube: [video], spotify: null, deezer: null }))
+}
+/** Changement de titre demandé par l'utilisateur. */
+function move(direction: 1 | -1) {
+  if (direction > 0 && state.track) leaving(state.track.id, 'passe')
+  step(direction)
+}
+
 function step(direction: 1 | -1) {
   const target = direction > 0 ? next.value : previous.value
   if (target) void listen(target, state.queue, 0, direction)
@@ -502,7 +528,8 @@ function withdraw() {
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole,
-  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  onLeave: (callback: Leaving) => (leaving = callback),
   attach: (element: HTMLElement | null) => {
     host = element
     if (!element) release()

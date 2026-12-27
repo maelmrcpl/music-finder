@@ -6,10 +6,10 @@ import { asCsv, asText, download } from '../exports'
 import type { ExportRequest } from '../pendingExport'
 import { useAccount } from '../useAccount'
 import { useFull } from '../useFull'
-import { useLibrary } from '../useLibrary'
+import { useLibrary, type Saved } from '../useLibrary'
 import { useToast } from '../useToast'
 
-defineEmits<{ explore: [id: number]; home: []; account: []; export: [request: ExportRequest] }>()
+defineEmits<{ endless: [tracks: Saved[]]; explore: [id: number]; home: []; account: []; export: [request: ExportRequest] }>()
 const { available, user } = useAccount()
 const { selection, toggleSaved, clearSelection } = useLibrary()
 const { show } = useToast()
@@ -38,6 +38,9 @@ async function copy() {
       <div v-if="selection.length" class="actions">
         <button type="button" class="button primary" @click="listen(selection[0], selection, 0, 1)">
           <Icon name="full" :size="18" />Tout écouter
+        </button>
+        <button type="button" class="button" title="Enchaîner sans fin des titres proches de ta sélection" @click="$emit('endless', selection)">
+          <Icon name="infinite" :size="20" />Mode infini
         </button>
         <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
           <Icon name="playlist" :size="18" />Créer une playlist
