@@ -4,13 +4,18 @@ import { deezer } from './full/deezer'
 import { within, type Driver, type Listener } from './full/driver'
 import { spotify } from './full/spotify'
 import { youtube } from './full/youtube'
+import { youtubeFrame } from './full/youtube-frame'
 import { load, save } from './storage'
 import type { Playable } from './types'
 import { usePlayer } from './usePlayer'
 
 /** Écoute des titres en entier, dans le lecteur officiel d'un service. */
 export const SERVICES = {
-  youtube: { name: 'YouTube', create: youtube },
+  youtube: {
+    name: 'YouTube',
+    // La petite fenêtre a son propre document : le lecteur y vit dans une page à lui.
+    create: (host: HTMLElement, listener: Listener) => (host.ownerDocument === document ? youtube : youtubeFrame)(host, listener),
+  },
   spotify: { name: 'Spotify', create: spotify },
   deezer: { name: 'Deezer', create: deezer },
 } as const
@@ -480,6 +485,29 @@ function close() {
   })
 }
 
+/** Donne au lecteur l'endroit où s'afficher. S'il jouait ailleurs, il reprend ici où il en était. */
+function attach(element: HTMLElement) {
+  if (host === element) return
+  host = element
+  if (slot) resumeAt = state.time
+  else if (!moved) return
+  release()
+  moved = false
+  if (state.phase !== 'playing' || !state.service || state.folded) return
+  void drive(state.service)
+}
+let moved = false // le lecteur vient de perdre sa place alors qu'il jouait
+function detach(element: HTMLElement) {
+  if (host !== element) return // déjà installé ailleurs
+  host = null
+  if (slot) {
+    moved = true
+    resumeAt = state.time // l'autre lecteur partira d'ici
+  }
+  release()
+  opened = 0
+}
+
 const slim = ({ id, title, artist, cover, has_preview, loudness }: Playable): Playable => ({
   id, title, artist, cover, has_preview, loudness, waveform: null,
 })
@@ -530,8 +558,5 @@ export const useFull = () => ({
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole,
   listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
   onLeave: (callback: Leaving) => (leaving = callback),
-  attach: (element: HTMLElement | null) => {
-    host = element
-    if (!element) release()
-  },
+  attach, detach,
 })

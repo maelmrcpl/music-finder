@@ -82,7 +82,9 @@ Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant
 
 Presque tous les titres ont ainsi une vidéo, sans clé. Sans les radios (`YOUTUBE_RADIOS=0`), environ un titre sur trois. Pour couvrir le reste, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
 
-Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser. Cette page garde la même origine que le site : le script de Spotify reçoit donc la même confiance que celui de YouTube.
+Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Petite fenêtre toujours au premier plan (`frontend/src/useMini.ts`) : Chrome et Edge sur ordinateur, Firefox depuis la version 151 ; ailleurs, le bouton n'apparaît pas. La vidéo est dans la petite fenêtre, donc toujours visible, avec les avis et leurs raccourcis. Fermée alors que la page est cachée, elle s'arrête. YouTube refuse de jouer sans adresse de site : le lecteur y vit dans une page à part (`frontend/lecteur-youtube.html`). Un jeu en plein écran exclusif passe devant : le mettre en fenêtré sans bordure.
+
+Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser. Cette page garde la même origine que le site : le script de Spotify reçoit donc la même confiance que celui de YouTube.
 
 ## Sources
 

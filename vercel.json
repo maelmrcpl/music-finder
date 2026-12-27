@@ -21,7 +21,7 @@
   ],
   "headers": [
     {
-      "source": "/((?!api/|lecteur-spotify\\.html$).*)",
+      "source": "/((?!api/|lecteur-(?:spotify|youtube)\\.html$).*)",
       "headers": [
         {
           "key": "Content-Security-Policy",
@@ -55,6 +55,35 @@
         {
           "key": "Content-Security-Policy",
           "value": "default-src 'none'; script-src 'self' 'unsafe-eval' https://open.spotify.com/embed/iframe-api/ https://embed-cdn.spotifycdn.com/_next/static/; style-src 'self'; style-src-attr 'unsafe-inline'; frame-src https://open.spotify.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=()"
+        },
+        {
+          "key": "Cross-Origin-Opener-Policy",
+          "value": "same-origin"
+        }
+      ]
+    },
+    {
+      "source": "/lecteur-youtube.html",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/; style-src 'self'; style-src-attr 'unsafe-inline'; frame-src https://www.youtube-nocookie.com https://www.youtube.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
         },
         {
           "key": "X-Content-Type-Options",

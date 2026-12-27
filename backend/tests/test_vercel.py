@@ -11,7 +11,7 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from backend.app.config import ROOT
-from backend.app.security import HEADERS, SPOTIFY_HEADERS, SPOTIFY_PAGE
+from backend.app.security import HEADERS, PAGES
 
 START = """
 from fastapi.testclient import TestClient
@@ -60,13 +60,14 @@ def test_les_copies_des_fichiers_pyi_sont_a_jour():
 def test_l_interface_garde_les_memes_en_tetes_de_securite():
     rules = json.loads((ROOT / "vercel.json").read_text())["headers"]
     by_source = {r["source"]: {h["key"]: h["value"] for h in r["headers"]} for r in rules}
-    assert by_source["/((?!api/|lecteur-spotify\\.html$).*)"] == HEADERS
-    assert by_source[SPOTIFY_PAGE] == SPOTIFY_HEADERS
-    # Aucune adresse ne doit échapper aux deux règles.
-    general = re.compile("/((?!api/|lecteur-spotify\\.html$).*)")
+    source = "/((?!api/|lecteur-(?:spotify|youtube)\\.html$).*)"
+    assert by_source[source] == HEADERS
+    assert {page: by_source[page] for page in PAGES} == PAGES
+    # Aucune adresse ne doit échapper à ces règles.
+    general = re.compile(source)
     for path in ("/", "/inconnue", "/lecteur-spotify.htmlx", "/lecteur-spotify.html/x", "/lecteur-spotify.js"):
         assert general.fullmatch(path), path
-    assert not general.fullmatch(SPOTIFY_PAGE)
+    assert not any(general.fullmatch(page) for page in PAGES)
 
 
 def test_aucune_dependance_oubliee():

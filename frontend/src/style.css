@@ -2461,6 +2461,39 @@ kbd {
   justify-self: start;
 }
 
+/* Petite fenêtre au premier plan */
+.mini-window {
+  margin: 0;
+  background: var(--page);
+}
+.mini {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+.mini .stage {
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+}
+.mini .stage iframe {
+  height: 100%;
+}
+.mini .cover-stage {
+  min-height: 213px;
+}
+.mini .line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 12px;
+}
+.mini .now {
+  flex: 1;
+}
+.mini .verdicts {
+  padding: 0 12px;
+}
+
 /* Mode infini */
 .profiles {
   display: grid;
