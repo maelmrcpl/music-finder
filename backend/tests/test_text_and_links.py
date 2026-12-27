@@ -144,3 +144,16 @@ def test_motifs_rapides_sur_entree_hostile():
         text.clean_title(hostile), text.versions(hostile), text.norm(hostile), text.artist_names(hostile)
         video_queries(hostile, hostile)
     assert time.perf_counter() - start < 0.5
+
+
+def test_chanson_reconnue_dans_un_mashup():
+    from backend.app.text import same_song, song_name
+
+    def same(a, b):
+        return same_song(song_name(a), song_name(b))
+
+    assert same("Basic Minimum", "iPhone Kupi x Bare Minimum")
+    assert same("Titanium × Roses (Slowed)", "Roses x Papaoutai")
+    assert not same("Basic Minimum", "Bare Necessities")
+    assert not same("Malcolm X", "X Gon' Give It To Ya")
+    assert not same("Believer x Thunder", "Demons x Natural")

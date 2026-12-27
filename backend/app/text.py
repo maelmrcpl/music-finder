@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from functools import lru_cache
 
 MAX_LENGTH = 300  # au-delà, ce n'est plus un titre, et les motifs deviendraient lents
@@ -47,6 +48,7 @@ _EXTRAS = re.compile(
     r"cover|bootleg|flip|rework|mashup|epic|orchestral|piano)\b",
     re.I,
 )
+_MASHUP = re.compile(r" (?:x|vs) ")
 _FAKE_ARTIST = re.compile(
     r"\bkaraok[eé]\b|\btribute\b|\bcover(?:s| band| version)\b|\bhits? (?:factory|crew|masters)\b|"
     r"\blullab(?:y|ies)\b|\brockabye baby\b|\b8[- ]?bit\b|\bpiano dreamers\b|\bvitamin string\b|\bringtone|\bmusic box\b|\bparty tyme\b|\bameritz\b|\bzzang\b|\bsing2piano\b|\borgel\b|オルゴール|カラオケ|歌っちゃ王",
@@ -149,7 +151,7 @@ def is_remake(title: str) -> bool:
 @lru_cache(maxsize=20_000)
 def song_name(title: str) -> str:
     """Nom de la chanson, le même pour toutes ses versions : « PRAYER IN C (Hardtekk Slowed) » donne « prayer in c »."""
-    title = _GUESTS.sub(" ", _tidy(title))
+    title = _GUESTS.sub(" ", _tidy(title)).replace("×", " x ")
     for base in (_FEAT.sub("", _BRACKETS.sub(" ", title)), title):
         name = _EXTRAS.sub(" ", base)
         if any(c.isalnum() for c in name):
@@ -162,7 +164,22 @@ def same_song(a: str, b: str) -> bool:
     if a == b or min(len(a), len(b)) > 7 and (title_within(a, b) or title_within(b, a)):
         return True
     x, y = set(a.split()), set(b.split())
-    return min(len(x), len(y)) > 1 and len(x & y) / len(x | y) >= 0.75
+    if min(len(x), len(y)) > 1 and len(x & y) / len(x | y) >= 0.75:
+        return True
+    halves = _halves(a), _halves(b)
+    return max(map(len, halves)) > 1 and any(_alike(p, q) for p in halves[0] for q in halves[1])
+
+
+def _halves(name: str) -> list[str]:
+    """Les chansons d'un mashup : « iphone kupi x bare minimum » en réunit deux."""
+    return [part for part in _MASHUP.split(name) if part]
+
+
+def _alike(a: str, b: str) -> bool:
+    """La même chanson, au besoin déformée : un mashup écrit « Bare Minimum » pour « Basic Minimum »."""
+    if a == b:
+        return len(a) >= 5
+    return min(len(a), len(b)) >= 10 and " " in a and " " in b and SequenceMatcher(None, a, b).ratio() >= 0.8
 
 
 def is_imitation(artist: str, title: str, *, speed_allowed: bool = False) -> bool:

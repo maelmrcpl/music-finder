@@ -38,7 +38,8 @@ const publicAddress: Plugin = {
 }
 
 export default defineConfig({
-  plugins: [vue(), publicAddress],
+  // Les tests n'ont pas besoin du fichier : sous Windows, son adresse sans disque les empêche de démarrer.
+  plugins: [vue({ template: { transformAssetUrls: !process.env.VITEST } }), publicAddress],
   test: { environment: 'happy-dom', setupFiles: './src/testing.ts' },
   server: { proxy: { '/api': api } },
 })

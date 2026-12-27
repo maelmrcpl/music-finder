@@ -290,7 +290,7 @@ class Frontend(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
-            if exc.status_code != 404 or path.startswith("assets/"):
+            if exc.status_code != 404 or path.replace("\\", "/").startswith("assets/"):  # Windows sépare par « \\ »
                 raise
             return FileResponse(FRONTEND_DIST / "index.html", status_code=404)
 
