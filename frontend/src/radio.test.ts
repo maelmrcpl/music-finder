@@ -18,6 +18,9 @@ interface Sent {
   judged: { title: string; verdict: string }[]
   played: { title: string }[]
   avoid: { title: string }[]
+  known: { title: string }[]
+  discovery: string
+  fresh: boolean
 }
 const player = () => fake.listener as Listener
 const video = (n: number) => `video${String(n).padStart(6, '0')}`
@@ -41,7 +44,7 @@ beforeEach(async () => {
     return reply(200, {
       tracks: Array.from({ length: 6 }, (_, n) => {
         const id = batch * 100 + n
-        return { id, title: `Titre ${id}`, artist: `Artiste ${id}`, cover: '', duration: 200, has_preview: true, video: video(id), near: 'Départ' }
+        return { id, title: `Titre ${id}`, artist: `Artiste ${id}`, cover: '', duration: 200, has_preview: true, video: video(id), near: 'Départ', discovery: n === 3 }
       }),
     })
   })
@@ -150,6 +153,24 @@ test('autre chose lancé : le mode infini s’arrête, puis reprend là où il e
   await wrapper.findAll('button').find((b) => b.text() === 'Reprendre')!.trigger('click')
   await flushPromises()
   expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Titre 100'])
+})
+
+test('réglage de découverte, et ses titres signalés', async () => {
+  await begin()
+  expect(asked[0]).toMatchObject({ discovery: 'equilibre', fresh: false, known: [] })
+  expect(wrapper.findAll('ol.songs .further').length).toBe(1)
+  await wrapper.findAll('.options button').find((b) => b.text() === 'Découverte')!.trigger('click')
+  await wrapper.find<HTMLInputElement>('.options input').setValue(true)
+  await flushPromises()
+  expect(asked.at(-1)).toMatchObject({ discovery: 'decouverte', fresh: true })
+  expect(asked.at(-1)!.known.map((t) => t.title)).toContain('Titre 100')
+  for (let n = 0; n < 12 && !useRadio().current.value?.discovery; n++) {
+    useFull().step(1)
+    await flushPromises()
+  }
+  expect(wrapper.find('.onair .further').exists()).toBe(true)
+  useFull().step(1)
+  expect(useRadio().station.value.opinions.at(-1)).toMatchObject({ verdict: 'passe', track: { discovery: true } })
 })
 
 test('avis au clavier, d’après la place des touches', async () => {

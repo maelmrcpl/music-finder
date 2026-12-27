@@ -25,12 +25,16 @@ class Opinion(Heard):
     verdict: Literal["depart", "adore", "aime", "fini", "passe", "pas"]
     duration: int = Field(0, ge=0, le=100_000)
     video: Annotated[str, StringConstraints(pattern=r"^[\w-]{11}$")] | None = None
+    discovery: bool = False
 
 
 class RadioRequest(BaseModel):
     judged: list[Opinion] = Field(min_length=1, max_length=120)
     played: list[Heard] = Field([], max_length=300)
     avoid: list[Heard] = Field([], max_length=300)
+    known: list[Heard] = Field([], max_length=600)
+    discovery: Literal["proche", "equilibre", "decouverte"] = "equilibre"
+    fresh: bool = False
     count: int = Field(6, ge=1, le=12)
 
 
@@ -46,6 +50,9 @@ async def radio(request: Request, sent: RadioRequest) -> dict[str, Any]:
         [Judged(**o.model_dump()) for o in sent.judged],
         [(t.artist, t.title) for t in sent.played],
         [(t.artist, t.title) for t in sent.avoid],
+        [(t.artist, t.title) for t in sent.known],
+        sent.discovery,
+        sent.fresh,
     )
     try:
         tracks = await finder.upcoming(session, sent.count)

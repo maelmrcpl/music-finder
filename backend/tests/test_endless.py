@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.cache import Cache
-from backend.app.endless import APART, Endless, Judged, Session, Unknown
+from backend.app.endless import APART, Endless, Judged, Session, Unknown, _anchors
 from backend.app.http import Http
 from backend.app.sources.radios import Radios
 from backend.app.text import artist_names, song_name
@@ -103,6 +103,48 @@ async def test_la_suite_ne_s_arrete_pas(endless):
         for pick in await engine.next(session, 6):
             session.played.append((pick.video["artist"], pick.video["title"]))
     assert len({title for _, title in session.played}) == 48
+
+
+async def test_un_titre_sur_sept_va_plus_loin(endless):
+    engine = endless()
+
+    async def places(discovery, played=()):
+        picks = await engine.next(Session([judged(START, "depart")], list(played), discovery=discovery), 8)
+        return [n for n, p in enumerate(picks, 1) if p.discovery]
+
+    assert await places("proche") == []
+    assert await places("equilibre") == [7]
+    assert await places("decouverte") == [3, 6]
+    assert await places("equilibre", [("a", "un titre"), ("b", "deux titres")]) == [5], "la place compte depuis le début"
+
+
+async def test_une_decouverte_aimee_ouvre_sa_direction_passee_ne_coute_rien(endless):
+    engine = endless()
+
+    async def best(verdict, discovery):
+        opinion = judged(ROCK[3], verdict)
+        opinion.discovery = discovery
+        ranked = await engine._ranked(Session([judged(START, "depart"), opinion]))
+        return max(p.score for p in ranked if p.video["id"].startswith("r"))
+
+    nothing = max(p.score for p in await engine._ranked(Session([judged(START, "depart")])) if p.video["id"].startswith("r"))
+    assert await best("passe", True) == pytest.approx(nothing, rel=0.05) and await best("passe", False) < await best("passe", True)
+
+    liked = judged(ROCK[3], "aime")
+    assert liked not in _anchors([judged(START, "depart"), liked])
+    liked.discovery = True
+    assert liked in _anchors([judged(START, "depart"), liked])
+
+
+async def test_surtout_du_nouveau(endless):
+    known = [(r["artists"][0]["name"], r["title"]) for r in (*ROCK[:4], *JAZZ[:4])]
+    engine = endless()
+    usual, fresh = [
+        {p.video["title"] for p in await engine.next(Session([judged(START, "depart")], known=known, discovery="proche", fresh=f), 6)}
+        for f in (False, True)
+    ]
+    titles = {title for _, title in known}
+    assert usual & titles and not fresh & titles
 
 
 async def test_titres_de_depart_inconnus(endless):

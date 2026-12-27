@@ -4,11 +4,16 @@ import Icon from '../components/Icon.vue'
 import SearchBox from '../components/SearchBox.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
-import { MAX_SEEDS, useRadio, VERDICTS } from '../useRadio'
+import { DISCOVERY, MAX_SEEDS, useRadio, VERDICTS } from '../useRadio'
 
-const { station, tired, state, current, coming, start, addSeed, removeSeed, forget, rested, restart, retry } = useRadio()
+const { station, tired, state, current, coming, start, set, addSeed, removeSeed, forget, rested, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
+const explained = {
+  proche: 'Toujours au plus près de ce que tu aimes.',
+  equilibre: 'Un titre sur sept va voir un peu plus loin.',
+  decouverte: 'Un titre sur trois va voir un peu plus loin.',
+}
 const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'numeric', month: 'long' })
 </script>
 
@@ -24,7 +29,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
       <div>
         <h2>{{ current.title }}</h2>
         <p>{{ current.artist }}</p>
-        <p v-if="current.near" class="hint">Proche de {{ current.near }}</p>
+        <p v-if="current.near" class="hint"><span v-if="current.discovery" class="further">Découverte</span>Proche de {{ current.near }}</p>
       </div>
       <button type="button" class="button" :disabled="!coming.length" @click="full.step(1)"><Icon name="next" :size="18" />Passer</button>
       <!-- Déplié, le lecteur les montre déjà. -->
@@ -47,7 +52,18 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           </li>
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeed" />
-        <button v-if="!state.on" type="button" class="button primary" :disabled="!station.seeds.length || state.loading" @click="start">
+        <fieldset class="options">
+          <legend><h3>Découverte</h3></legend>
+          <div class="presets">
+            <button v-for="(label, name) in DISCOVERY" :key="name" type="button" :aria-pressed="station.settings.discovery === name" @click="set({ discovery: name })">{{ label }}</button>
+          </div>
+          <p class="hint">{{ explained[station.settings.discovery] }}</p>
+          <label class="check">
+            <input type="checkbox" :checked="station.settings.fresh" @change="set({ fresh: ($event.target as HTMLInputElement).checked })" />
+            Surtout du nouveau
+          </label>
+        </fieldset>
+        <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
         </button>
       </section>
@@ -61,6 +77,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           <li v-for="track in coming" :key="track.id">
             <img v-if="track.cover" :src="track.cover" alt="" width="40" height="40" /><span v-else class="blank" />
             <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}</span></span>
+            <span v-if="track.discovery" class="further">Découverte</span>
           </li>
         </ol>
       </section>

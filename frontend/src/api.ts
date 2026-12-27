@@ -67,6 +67,8 @@ export interface RadioTrack {
   video: string
   /** Titre de départ ou adoré dont il est le plus proche. */
   near: string
+  /** Proposé pour voir plus loin que d'habitude. */
+  discovery: boolean
 }
 /** Suite du mode infini, d'après les titres de départ et les avis. */
 export async function fetchRadio(session: object): Promise<RadioTrack[]> {

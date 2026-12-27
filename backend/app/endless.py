@@ -22,6 +22,9 @@ ANCHORS = 6  # titres dont on suit les voisins : au-delà, les plus anciens ne f
 SUPPORT = 0.5  # poids des liens suivants, à côté du plus fort
 AGAINST = 0.6  # poids de ce qui a déplu
 APART = 4  # titres entre deux passages d'un même artiste
+# Un titre sur combien va voir un peu plus loin que d'habitude.
+FURTHER = {"proche": 0, "equilibre": 7, "decouverte": 3}
+KNOWN_SONG, KNOWN_ARTIST = 0.3, 0.6  # « Surtout du nouveau » : ce qu'il reste du score de ce qu'on connaît déjà
 
 
 @dataclass
@@ -33,6 +36,7 @@ class Judged:
     verdict: str
     duration: int = 0
     video: str | None = None
+    discovery: bool = False  # proposé pour voir plus loin
 
 
 @dataclass
@@ -40,6 +44,9 @@ class Session:
     judged: list[Judged]
     played: list[tuple[str, str]] = field(default_factory=list)  # (artiste, titre), du plus ancien au plus récent
     avoid: list[tuple[str, str]] = field(default_factory=list)  # trop entendus en ce moment
+    known: list[tuple[str, str]] = field(default_factory=list)  # déjà eus ou entendus ailleurs
+    discovery: str = "equilibre"
+    fresh: bool = False  # d'abord les titres et les artistes jamais croisés
 
 
 @dataclass
@@ -47,6 +54,7 @@ class Pick:
     video: Video
     score: float
     near: str  # titre de départ ou adoré dont il est le plus proche
+    discovery: bool = False
 
 
 class Unknown(Exception):
@@ -77,13 +85,15 @@ class Endless:
         picks = []
         for video, near in found:
             # Les proximités affichées sont adoucies par une racine : le carré rend les écarts comparables.
-            links = {n: VERDICTS[anchors[n].verdict] * value**2 for n, value in near.items()}
-            likes = [VERDICTS[j.verdict] * value for j, value in zip(others, likeness[video["id"]])]
+            links = {n: _weight(anchors[n]) * value**2 for n, value in near.items()}
+            likes = [_weight(j) * value for j, value in zip(others, likeness[video["id"]])]
             # Le lien le plus fort d'abord : une moyenne mélangerait des goûts différents.
             good = sorted([*links.values(), *(x for x in likes if x > 0)], reverse=True)
             bad = max((-x for x in likes if x < 0), default=0.0)
             score = good[0] + SUPPORT * sum(good[1:4]) / 3 - AGAINST * bad
             picks.append(Pick(video, score, anchors[max(links, key=links.get)].title))
+        if session.fresh:
+            _prefer_new(picks, session)
         return sorted(picks, key=lambda p: -p.score)
 
     async def _zones(self, anchors: list[Judged]) -> list[Zone | None]:
@@ -115,13 +125,21 @@ class Endless:
     def _sequence(self, session: Session, ranked: list[Pick], count: int) -> list[Pick]:
         """Une version par chanson, et jamais deux fois le même artiste de près."""
         chosen: list[Pick] = []
+        every = FURTHER[session.discovery]
+        # Le deuxième quart du classement : encore des voisins, mais pas les plus évidents.
+        further = {p.video["id"] for p in ranked[len(ranked) // 4 : len(ranked) // 2]}
         # On vient d'écouter les artistes de départ : ils ne reviennent pas tout de suite.
         starts = [j.artist for j in session.judged if j.verdict == "depart"]
         artists = [text.artist_names(artist) for artist in (*starts, *(artist for artist, _ in session.played))]
         rest = list(ranked)
         while rest and len(chosen) < count:
             recent = {name for names in artists[-APART:] for name in names}
-            pick = next((p for p in rest if recent.isdisjoint(text.artist_names(p.video["artist"]))), rest[0])
+            apart = [p for p in rest if recent.isdisjoint(text.artist_names(p.video["artist"]))] or rest[:1]
+            # Compté depuis le début de l'écoute : recalculer la suite ne déplace pas la découverte à venir.
+            due = every and (len(session.played) + len(chosen) + 1) % every == 0
+            surprise = next((p for p in apart if p.video["id"] in further), None) if due else None
+            pick = surprise or apart[0]
+            pick.discovery = surprise is not None
             chosen.append(pick)
             artists.append(text.artist_names(pick.video["artist"]))
             name = text.song_name(pick.video["title"])
@@ -129,10 +147,26 @@ class Endless:
         return chosen
 
 
+def _weight(judged: Judged) -> float:
+    """Une découverte passée ne dit rien du reste : on l'avait proposée pour voir."""
+    return 0.0 if judged.discovery and judged.verdict == "passe" else VERDICTS[judged.verdict]
+
+
+def _prefer_new(picks: list[Pick], session: Session) -> None:
+    """Fait reculer ce que la personne connaît déjà."""
+    met = [*session.known, *session.played, *((j.artist, j.title) for j in session.judged)]
+    artists = {name for artist, _ in met for name in text.artist_names(artist)}
+    songs = {text.song_name(title) for _, title in session.known}
+    for pick in picks:
+        if not artists.isdisjoint(text.artist_names(pick.video["artist"])):
+            pick.score *= KNOWN_SONG if text.song_name(pick.video["title"]) in songs else KNOWN_ARTIST
+
+
 def _anchors(judged: list[Judged]) -> list[Judged]:
     """Titres dont on suit les voisins : ceux de départ, puis les derniers adorés."""
     starts = [j for j in judged if j.verdict == "depart"]
-    loved = [j for j in judged if j.verdict == "adore"]
+    # Une découverte aimée ouvre sa direction.
+    loved = [j for j in judged if j.verdict == "adore" or (j.discovery and j.verdict == "aime")]
     room = max(ANCHORS // 2, ANCHORS - len(starts))
     kept = starts[: ANCHORS - min(room, len(loved))] + loved[-room:]
     return kept or judged[-ANCHORS:]
@@ -144,4 +178,5 @@ def present(pick: Pick, track: dict[str, Any]) -> dict[str, Any]:
         "id": track["id"], "title": track["title"], "artist": track["artist"], "album": track["album"],
         "cover": track["cover"], "link": track["link"], "duration": track["duration"], "isrc": track["isrc"],
         "has_preview": bool(track["preview"]), "video": pick.video["id"], "near": pick.near,
+        "discovery": pick.discovery,
     }

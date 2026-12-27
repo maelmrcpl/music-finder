@@ -38,6 +38,8 @@ Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Après chaque
 | Écouté en entier | 0,1 | |
 | Passé (N) | −0,2 | |
 
+Réglage de découverte : **Proche** ne sort pas des plus proches voisins, **Équilibré** va un peu plus loin un titre sur sept, **Découverte** un sur trois. Ces titres viennent du deuxième quart du classement et portent la mention « Découverte ». Aimé, un tel titre devient un point de départ ; passé, il ne pénalise rien. **Surtout du nouveau** fait reculer les titres déjà entendus et les artistes déjà croisés.
+
 Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le serveur ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
 
 ## Comment ça marche

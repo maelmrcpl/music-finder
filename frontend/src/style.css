@@ -2536,6 +2536,22 @@ kbd {
 .onair .verdicts {
   grid-column: 1 / -1;
 }
+/* Titre pris un peu plus loin que d'habitude. */
+.further {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 550;
+}
+.radio .options {
+  margin-top: 4px;
+}
+.radio .presets {
+  margin: 0;
+}
 .songs {
   display: grid;
   gap: 2px;
