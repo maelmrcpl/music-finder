@@ -31,7 +31,9 @@ async function open() {
   made.addEventListener('pagehide', () => {
     if (pane.value !== made) return
     // La vidéo revient dans la page. Si on ne la voit pas, elle s'arrête : YouTube interdit de jouer caché.
-    if (document.visibilityState === 'hidden') full.fold()
+    // En pause, elle y reste : revenir dans la page la relancerait.
+    const paused = full.state.phase === 'playing' && !full.state.playing
+    if (paused || document.visibilityState === 'hidden') full.fold()
     pane.value = null
   })
   pane.value = made

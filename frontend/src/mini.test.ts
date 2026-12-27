@@ -92,6 +92,15 @@ test('fermée alors que la page est cachée : rien ne joue sans être vu', async
   expect(fake.calls.at(-1)).toBe('page:open:video1:60')
 })
 
+test('fermée en pause : la musique ne se relance pas', async () => {
+  says('mini').playing(true)
+  says('mini').playing(false)
+  pane.close()
+  await flushPromises()
+  expect(full.state.folded).toBe(true)
+  expect(fake.calls.at(-1)).toBe('mini:destroy')
+})
+
 test('lecteur fermé : la petite fenêtre se ferme avec lui', async () => {
   const closed = vi.spyOn(pane, 'close')
   full.close()
