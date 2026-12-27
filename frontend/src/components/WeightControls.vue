@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PRESETS, shares } from '../scoring'
+import { PRESETS, sameWeights, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
 
 // `settings` est l'objet réactif partagé de useFinder : le modifier ici met le classement à jour.
 // `weights` : les mêmes, sans la texture quand le serveur n'écoute pas les extraits (`listening`).
-const props = defineProps<{ settings: Settings; weights: Weights; listening: boolean; sourceArtist: string }>()
+const props = defineProps<{ settings: Settings; weights: Weights; listening: boolean; balanced: Weights; sourceArtist: string }>()
 const settings = props.settings
 
 const share = computed(() => shares(props.weights))
-const presets = computed(() => PRESETS.filter((p) => props.listening || p.id !== 'texture'))
-const criteria = computed(() => CRITERIA.filter((c) => props.listening || c !== 'texture'))
-const preset = computed(
-  () => PRESETS.find((p) => CRITERIA.every((c) => p.weights[c] === settings.weights[c]))?.id,
+const presets = computed(() =>
+  PRESETS.filter((p) => props.listening || p.id !== 'texture').map((p) => (p.id === 'balanced' ? { ...p, weights: props.balanced } : p)),
 )
+const criteria = computed(() => CRITERIA.filter((c) => props.listening || c !== 'texture'))
+const preset = computed(() => presets.value.find((p) => sameWeights(p.weights, settings.weights))?.id)
 const apply = (weights: Weights) => Object.assign(settings.weights, weights)
 </script>
 

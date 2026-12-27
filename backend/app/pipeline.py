@@ -22,7 +22,7 @@ from .config import AUDIO_ANALYSIS, CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST
 from .fulltracks import FullTracks
 from .http import Http, SourceError
 from .scoring import camelot
-from .scoring.engine import CRITERIA, DEFAULT_WEIGHTS, Profile, blend, build_profile, compare, total
+from .scoring.engine import CLASSIC_WEIGHTS, CRITERIA, DEFAULT_WEIGHTS, Profile, blend, build_profile, compare, total
 from .scoring.tags import TagSpace, clean
 from .sources.deezer import Deezer, preview_is_allowed, preview_is_fresh
 from .sources.itunes import ITunes
@@ -132,6 +132,7 @@ class Finder:
         self.itunes = ITunes(http, cache)
         self.links = LinkResolver(http, self.deezer, self.recco)
         self.radios = Radios(http, cache, YOUTUBE_RADIOS)
+        self.deezer.store = store
         self.full = FullTracks(
             http, cache, self.deezer, self.recco, self.musicbrainz,
             youtube_key=YOUTUBE_API_KEY, store=store, radios=self.radios,
@@ -164,6 +165,15 @@ class Finder:
         async for event in shared.listen():
             yield event
 
+    @property
+    def weights(self) -> dict[str, float]:
+        """Importance de chaque critère tant que l'utilisateur n'y touche pas."""
+        return DEFAULT_WEIGHTS if self.radios.enabled else CLASSIC_WEIGHTS
+
+    def _origin(self, tracks: list[dict[str, Any]]) -> Event:
+        """Titres de départ. `track` : le premier, pour qui n'en attend qu'un. `listening` : les extraits seront écoutés."""
+        return {"type": "source", "track": tracks[0], "tracks": tracks, "listening": AUDIO_ANALYSIS, "weights": self.weights}
+
     def stop_searches(self) -> list[asyncio.Task]:
         return [broadcast.stop() for broadcast in list(self._running.values())]
 
@@ -181,7 +191,7 @@ class Finder:
         options = "".join(str(int(on)) for on in (self.lastfm.enabled, self.radios.enabled, AUDIO_ANALYSIS))
         cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{options}|{'+'.join(map(str, ids))}"
         if not refresh and (saved := self.cache.get("results", cache_key)) is not MISSING:
-            yield _origin(saved["sources"])
+            yield self._origin(saved["sources"])
             yield {"type": "results", "tracks": saved["tracks"]}
             yield {"type": "done", "cached": True, "stats": saved["stats"], "warnings": saved["warnings"]}
             return
@@ -195,7 +205,7 @@ class Finder:
             raise TrackNotFound("Ce titre n’existe pas sur Deezer." if len(ids) == 1 else "Un des titres de départ n’existe pas sur Deezer.")
         sources = [Candidate(t["artist"], t["title"], isrc=t["isrc"], deezer=t) for t in found]
         # Pochette et nom tout de suite : les mesures suivent.
-        yield _origin([self._present(s) for s in sources])
+        yield self._origin([self._present(s) for s in sources])
 
         early: dict[str, asyncio.Task] = {}  # extraits déjà en cours d'écoute, par titre
         background: list[asyncio.Future] = [asyncio.create_task(self._describe(s, warnings)) for s in sources]
@@ -214,7 +224,7 @@ class Finder:
                 candidates = _completed(candidates, _united(sources, groups))
             if not candidates:
                 await asyncio.gather(*background)
-                yield _origin([self._present(s) for s in sources])
+                yield self._origin([self._present(s) for s in sources])
                 yield {"type": "results", "tracks": []}
                 yield {"type": "done", "cached": False, "stats": {"candidates": 0}, "warnings": _unique(warnings)}
                 return
@@ -238,7 +248,7 @@ class Finder:
                 c.compare(sources, space)
 
             selected = self._shortlist([c for c in candidates if not _is_cover(sources, c)], size)
-            yield _origin([self._present(s) for s in sources])
+            yield self._origin([self._present(s) for s in sources])
             # Les titres déjà connus de Deezer s'affichent sans attendre les autres.
             ready = [c for c in selected if c.deezer and (c.deezer["preview"] or c.video)]
             yield {"type": "results", "tracks": [self._present(c) for c in ready]}
@@ -267,7 +277,7 @@ class Finder:
 
         listened = shortlist
         # La texture révèle des versions que les titres ne montraient pas.
-        shortlist = sorted(shortlist, key=lambda c: -total(c.criteria))
+        shortlist = sorted(shortlist, key=lambda c: -total(c.criteria, self.weights))
         for source in sources:
             shortlist = _without_versions(source, shortlist)
         shortlist = _spread(_one_per_song(shortlist))
@@ -355,6 +365,7 @@ class Finder:
             c.isrc = c.deezer["isrc"]
 
         await asyncio.gather(*(one(c, rank < SECOND_TRY) for rank, c in enumerate(candidates) if c.video and not c.deezer))
+        self.full.spawn(self.deezer.save_adopted())
 
     async def _gather_candidates(
         self, source: Candidate, mbids: list[str], warnings: list[str], *, share: int = 1, altered: bool = False
@@ -543,7 +554,7 @@ class Finder:
         """
         target = round(size * 1.25)  # marge pour les titres absents de Deezer
         usable = [c for c in candidates if c.recco or c.deezer or c.bond > 0]
-        ranking = sorted(usable, key=lambda c: -total(c.criteria))
+        ranking = sorted(usable, key=lambda c: -total(c.criteria, self.weights))
         per_artist: Counter[str] = Counter()
         chosen: dict[str, Candidate] = {}
 
@@ -563,7 +574,7 @@ class Finder:
         queues = {
             name: iter(sorted(
                 usable,
-                key=lambda c, n=name: -(0.75 * c.criteria[n]["score"] * c.criteria[n]["confidence"] + 0.25 * total(c.criteria)),
+                key=lambda c, n=name: -(0.75 * c.criteria[n]["score"] * c.criteria[n]["confidence"] + 0.25 * total(c.criteria, self.weights)),
             ))
             for name in measured
         }
@@ -578,7 +589,7 @@ class Finder:
                     del queues[name]
                 if len(chosen) >= target:
                     break
-        return sorted(chosen.values(), key=lambda c: -total(c.criteria))
+        return sorted(chosen.values(), key=lambda c: -total(c.criteria, self.weights))
 
     async def _resolve(
         self, sources: list[Candidate], shortlist: list[Candidate], warnings: list[str]
@@ -725,7 +736,7 @@ class Finder:
             result["criteria"] = c.criteria
             if len(c.pairs) > 1:
                 result["versus"] = c.pairs  # face à chaque titre de départ, dans leur ordre
-            result["score"] = round(total(c.criteria, DEFAULT_WEIGHTS), 4)
+            result["score"] = round(total(c.criteria, self.weights), 4)
         return result
 
 
@@ -842,11 +853,6 @@ def _scaled(rows: list[dict[str, Any]], build: Any) -> list[Candidate]:
         candidate.listening = round(max(0.15, 1 + math.log10(max(ratio, 1e-3)) / 1.6), 3)
         candidates.append(candidate)
     return candidates
-
-
-def _origin(tracks: list[dict[str, Any]]) -> Event:
-    """Titres de départ. `track` : le premier, pour qui n'en attend qu'un. `listening` : les extraits seront écoutés."""
-    return {"type": "source", "track": tracks[0], "tracks": tracks, "listening": AUDIO_ANALYSIS}
 
 
 def _progress(stage: str, message: str, done: int = 0, count: int = 0) -> Event:

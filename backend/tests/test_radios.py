@@ -224,3 +224,26 @@ async def test_titre_de_depart_inconnu_des_radios(listen):
 
 def test_cle_d_une_chanson():
     assert key({"artist": "Dakeyz, X", "title": "Around The World (La La La La) [Super Slowed]"}) == "dakeyz|around the world"
+
+
+async def test_sans_radios_l_ancien_moteur_revient_avec_ses_poids(make, listen):  # noqa: F811
+    from backend.app.scoring.engine import CLASSIC_WEIGHTS, DEFAULT_WEIGHTS
+
+    old, _ = make()
+    new, _ = listen(FakeMusic())
+    assert (old.weights, new.weights) == (CLASSIC_WEIGHTS, DEFAULT_WEIGHTS)
+    assert (await run(old))[1]["weights"] == CLASSIC_WEIGHTS
+
+
+async def test_titre_absent_de_deezer_garde_en_base(listen, tmp_path):
+    from backend.app.accounts import Store
+
+    finder, _ = listen(FakeMusic(), catalogue=[])
+    finder.deezer.store = finder.full.store = Store(str(tmp_path / "base.sqlite"))
+    track = next(iter(final(await run(finder)).values()))
+    await finder.deezer.save_adopted()
+    elsewhere, _ = listen(FakeMusic())  # autre instance : son cache est vide
+    assert await elsewhere.deezer.track(track["id"]) is None
+    elsewhere.deezer.store = finder.deezer.store
+    assert (await elsewhere.deezer.track(track["id"]))["title"] == track["title"]
+    assert await elsewhere.full._from_radios(await elsewhere.deezer.track(track["id"])) == ["proche00000"]

@@ -64,8 +64,8 @@ export interface Suggestion {
 
 export type StreamEvent =
   | { type: 'progress'; stage: string; message: string; done: number; total: number }
-  /** `listening` : faux si le serveur n'écoute pas les extraits, donc sans texture ni formes d'onde. */
-  | { type: 'source'; track: Track; tracks?: Track[]; listening?: boolean }
+  /** `listening` : faux si le serveur n'écoute pas les extraits, donc sans texture ni formes d'onde. `weights` : son réglage équilibré. */
+  | { type: 'source'; track: Track; tracks?: Track[]; listening?: boolean; weights?: Weights }
   /** `unmeasured` : premiers titres liés, montrés avant toute mesure. */
   | { type: 'results'; tracks: Match[]; unmeasured?: boolean }
   | { type: 'update'; tracks: Match[] }

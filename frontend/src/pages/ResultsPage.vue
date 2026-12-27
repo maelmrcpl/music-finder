@@ -6,7 +6,6 @@ import ResultRow from '../components/ResultRow.vue'
 import SearchBox from '../components/SearchBox.vue'
 import WeightControls from '../components/WeightControls.vue'
 import { CRITERIA, type Track } from '../types'
-import { DEFAULT_WEIGHTS } from '../scoring'
 import type { ExportRequest } from '../pendingExport'
 import { MAX_SOURCES, positionToRestore } from '../route'
 import { useFinder, views } from '../useFinder'
@@ -20,7 +19,7 @@ const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
 const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, balanced, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
@@ -269,7 +268,7 @@ defineExpose({ move, listen, save, queue, whole })
           <span v-if="filters" class="count">{{ filters }} filtre{{ filters > 1 ? 's' : '' }}</span>
           <Icon name="chevron" class="chevron" :size="18" />
         </summary>
-        <WeightControls :settings="settings" :weights="weights" :listening="listening" :source-artist="[...new Set(sources.map((s) => s.artist))].join(' et ') || 'l’artiste de départ'" />
+        <WeightControls :settings="settings" :weights="weights" :listening="listening" :balanced="balanced" :source-artist="[...new Set(sources.map((s) => s.artist))].join(' et ') || 'l’artiste de départ'" />
       </details>
     </aside>
 
@@ -323,7 +322,7 @@ defineExpose({ move, listen, save, queue, whole })
       </ol>
       <div v-else-if="silent" class="message" role="status">
         <p>Tous les critères sont à zéro : rien ne permet de classer les titres.</p>
-        <button type="button" class="button" @click="Object.assign(settings.weights, DEFAULT_WEIGHTS)">
+        <button type="button" class="button" @click="Object.assign(settings.weights, balanced)">
           Revenir au réglage équilibré
         </button>
       </div>

@@ -473,3 +473,22 @@ test('plusieurs titres de départ : lien avec chacun, détail face à un seul', 
   await wrapper.findAll('.against button')[1].trigger('click')
   expect(wrapper.find('.criteria').text()).toContain('Loin tempo')
 })
+
+test('serveur sans radios : son réglage équilibré remplace celui par défaut, pas un choix personnel', async () => {
+  const weights = { tempo: 10, harmony: 5, mood: 15, texture: 40, culture: 30 }
+  const read = () => Number((wrapper.find('#weight-texture').element as HTMLInputElement).value)
+  const open = async () => {
+    navigate({ name: 'home' })
+    await flushPromises()
+    navigate({ name: 'results', ids: [source.id] })
+    await flushPromises()
+    FakeEventSource.last.send({ type: 'source', track: source, tracks: [source], listening: true, weights })
+    await flushPromises()
+  }
+  await open()
+  expect(read()).toBe(40)
+  expect(wrapper.find('.presets [aria-pressed="true"]').text()).toBe('Équilibré')
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":0,"harmony":0,"mood":50,"texture":10,"culture":40}}')
+  await open()
+  expect(read()).toBe(10)
+})

@@ -17,6 +17,8 @@ CRITERIA = ("tempo", "harmony", "mood", "texture", "culture")
 # qu'avec la texture (0,517, à 0,04 près). Le reste ne départage que des titres au public voisin.
 # Mêmes valeurs que DEFAULT_WEIGHTS dans frontend/src/scoring.ts ; tests/scoring-cases.json vérifie les deux.
 DEFAULT_WEIGHTS = {"tempo": 0, "harmony": 0, "mood": 5, "texture": 10, "culture": 85}
+# Sans les radios (YOUTUBE_RADIOS=0), réglage de l'ancien moteur : le son compte alors le plus.
+CLASSIC_WEIGHTS = {"tempo": 10, "harmony": 5, "mood": 15, "texture": 40, "culture": 30}
 
 TEMPO_SIGMA = 0.06  # écart-type en octaves : environ 4 % d'écart de BPM
 OCTAVE_CEILING = 0.92  # 75 contre 150 BPM : équivalent, mais pas identique

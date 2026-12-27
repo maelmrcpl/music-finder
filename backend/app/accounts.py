@@ -168,11 +168,15 @@ class Store:
         return (json.loads(row[0]), row[1] - now) if row else None
 
     def keep(self, key: str, value: Any, seconds: float) -> None:
+        self.keep_many({key: value}, seconds)
+
+    def keep_many(self, values: dict[str, Any], seconds: float) -> None:
         def work(run: Callable[..., Any]) -> None:
             now = time.time()
-            run(
-                "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
-                key, json.dumps(value), now + seconds,
-            )
+            for key, value in values.items():
+                run(
+                    "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
+                    key, json.dumps(value), now + seconds,
+                )
 
         self._do(work)

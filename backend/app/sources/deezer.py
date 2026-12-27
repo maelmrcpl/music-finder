@@ -9,6 +9,7 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
+from ..accounts import Store, StoreError
 from ..cache import MISSING, Cache
 from ..config import DAY
 from ..http import Http, SourceError, expecting
@@ -16,6 +17,7 @@ from ..text import clean_title, norm, same_artist, same_song, song_name, speed_c
 
 API = "https://api.deezer.com"
 TRACKS = "dz_track2"
+YEAR = 365 * DAY
 ELSEWHERE = 5 * 10**14  # à partir d'ici, nos propres identifiants : des titres absents de Deezer
 
 
@@ -61,6 +63,8 @@ def preview_is_fresh(url: str) -> bool:
 class Deezer:
     def __init__(self, http: Http, cache: Cache):
         self.http, self.cache = http, cache
+        self.store: Store | None = None
+        self._adopted: list[dict[str, Any]] = []  # titres absents de Deezer, pas encore gardés en base
 
     async def _get(self, path: str, *, direct: bool = False, **params: Any) -> dict[str, Any]:
         # Deezer signale ses erreurs dans le corps, avec un statut HTTP 200.
@@ -97,8 +101,31 @@ class Deezer:
             "id": ELSEWHERE + number, "title": video["title"], "artist": {"name": video["artist"]},
             "duration": video["duration"], "link": f"https://www.youtube.com/watch?v={video['id']}",
         })
+        if self.store and self.cache.get(TRACKS, str(track["id"])) is MISSING:
+            self._adopted.append(track)
         self.cache.set(TRACKS, str(track["id"]), track, 30 * DAY)
         return track
+
+    async def save_adopted(self) -> None:
+        """Garde en base les titres que Deezer n'a pas : le cache d'un hébergeur disparaît avec l'instance."""
+        tracks, self._adopted = self._adopted, []
+        if self.store and tracks:
+            try:
+                await asyncio.to_thread(self.store.keep_many, {f"titre|{t['id']}": t for t in tracks}, YEAR)
+            except StoreError:
+                pass
+
+    async def _recall(self, track_id: int) -> dict[str, Any] | None:
+        if not self.store:
+            return None
+        try:
+            kept = await asyncio.to_thread(self.store.recall, f"titre|{track_id}")
+        except StoreError:
+            return None
+        if kept is None:
+            return None
+        self.cache.set(TRACKS, str(track_id), kept[0], 30 * DAY)
+        return kept[0]
 
     async def track(
         self, track_id: int, *, fresh_preview: bool = False, direct: bool = False
@@ -106,7 +133,7 @@ class Deezer:
         key = str(track_id)
         cached = self.cache.get(TRACKS, key)
         if track_id >= ELSEWHERE:
-            return None if cached is MISSING else cached
+            return await self._recall(track_id) if cached is MISSING else cached
         if cached is not MISSING and (not fresh_preview or preview_is_fresh(cached["preview"])):
             return cached
         data = await self._get(f"/track/{track_id}", direct=direct)

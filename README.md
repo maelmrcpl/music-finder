@@ -43,7 +43,7 @@ Sous 30 titres trouvés, ou si YouTube Music ne répond pas, les autres sources 
 | Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 10 %, si les extraits sont écoutés |
 | Affinités | Recoupement des radios ; à défaut, tags TF-IDF, co-écoutes et playlists | 85 % |
 
-Ces poids viennent de 27 titres de départ comparés à des playlists humaines. Accord avec les radios seules : 0,512. En ajoutant la texture : 0,517, un écart bien plus petit que l'erreur de mesure (0,04). L'écoute des extraits est donc coupée par défaut : ni carte graphique ni gros serveur, environ une seconde de processeur par recherche. `AUDIO_ANALYSIS=1` la rallume, avec les formes d'onde.
+Ces poids viennent de 27 titres de départ comparés à des playlists humaines. Accord avec les radios seules : 0,512. En ajoutant la texture : 0,517, un écart bien plus petit que l'erreur de mesure (0,04). L'écoute des extraits est donc coupée par défaut : ni carte graphique ni gros serveur, environ une seconde de processeur par recherche. `AUDIO_ANALYSIS=1` la rallume, avec les formes d'onde. `YOUTUBE_RADIOS=0` revient à l'ancien moteur en entier : ses sources, l'écoute des extraits et ses poids.
 
 Avec plusieurs titres de départ, chaque critère vaut 60 % de la moyenne et 40 % du lien le plus faible : la copie d'un seul des titres ne passe pas devant.
 
@@ -158,4 +158,4 @@ Recalibrer le score de texture sur un nouvel échantillon :
 - La tonalité estimée localement est exacte dans 42 % des cas et compatible dans 73 % (160 titres comparés à ReccoBeats). C'est pourquoi elle pèse peu.
 - Les titres très peu écoutés ont peu de candidats, et YouTube complète alors leur radio avec des tubes du moment.
 - L'accès aux radios de YouTube Music n'est pas documenté par YouTube : il peut changer ou être refusé à un hébergeur. La recherche revient alors aux autres sources, avec un avertissement.
-- Un titre absent de Deezer a un identifiant propre à ce serveur, gardé 30 jours dans le cache : au-delà, ou si le cache est effacé, il ne se relit plus depuis une sélection.
+- Un titre absent de Deezer a un identifiant propre à Music Finder, gardé un an dans la base. Sans base, il disparaît avec le cache.

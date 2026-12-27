@@ -95,9 +95,9 @@ class FullTracks:
     def prepare(self, artist_ids: list[int]) -> None:
         """Demande d'avance les vidéos des artistes affichés : l'écoute partira sans attendre."""
 
-        self._spawn(self.wikidata.videos(artist_ids))
+        self.spawn(self.wikidata.videos(artist_ids))
 
-    def _spawn(self, work: Coroutine[Any, Any, Any]) -> asyncio.Task:
+    def spawn(self, work: Coroutine[Any, Any, Any]) -> asyncio.Task:
         """Travail mené jusqu'au bout même si plus personne ne l'attend : son résultat va dans le cache."""
 
         def finished(task: asyncio.Task) -> None:
@@ -131,7 +131,7 @@ class FullTracks:
         slot = key if who is not None else f"{key}|libre"
         task = self._searching.get(slot)  # une seule recherche par titre, même demandée plusieurs fois
         if task is None:
-            task = self._searching[slot] = self._spawn(self._search(track, key, who))
+            task = self._searching[slot] = self.spawn(self._search(track, key, who))
             task.add_done_callback(lambda _: self._searching.pop(slot, None))
         if not (await asyncio.wait({task}, timeout=PATIENCE))[0]:
             return [], False
@@ -165,12 +165,14 @@ class FullTracks:
         ttl = KEEP if found else RETRY if complete else OUTAGE
         self.cache.set("full_videos", key, {"videos": found, "complete": complete or bool(found)}, ttl)
         if found or (complete and self.youtube_key):  # une absence aussi a coûté une recherche
-            self._spawn(self._keep(key, found, ttl))
+            self.spawn(self._keep(key, found, ttl))
         return found, complete or bool(found)
 
     async def _from_radios(self, track: dict[str, Any]) -> list[str]:
         if video := self.learned(track["id"]):
             return [video]
+        if track["id"] >= ELSEWHERE:  # absent de Deezer : sa vidéo est son adresse
+            return [parse_link(track["link"])[1]]
         if not self.radios or not self.radios.enabled:
             return []
         found = await self.radios.locate(track["artist"], track["title"], track["duration"])
