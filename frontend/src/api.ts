@@ -95,12 +95,13 @@ export const previewUrl = (id: number) => `/api/preview/${id}`
 /** Ouvre le flux de résultats. Renvoie une fonction pour l'interrompre. */
 export function streamSimilar(
   ids: number[],
-  { refresh = false, depth = 1 },
+  { refresh = false, depth = 1, slowed = 'pareil' },
   onEvent: (event: StreamEvent) => void,
 ): () => void {
   const query = new URLSearchParams(ids.map((id) => ['track_id', String(id)]))
   if (refresh) query.set('refresh', 'true')
   if (depth > 1) query.set('depth', String(depth))
+  if (slowed !== 'pareil') query.set('slowed', slowed)
   const source = new EventSource(`/api/similar/stream?${query}`)
   source.onmessage = (message) => {
     const event = JSON.parse(message.data) as StreamEvent

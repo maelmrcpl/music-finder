@@ -141,20 +141,21 @@ class Finder:
         )
         self.wikipedia = Wikipedia(http, cache)
         self.endless = Endless(self.radios)
-        self._running: dict[tuple[tuple[int, ...], bool, int], Broadcast] = {}
+        self._running: dict[tuple[tuple[int, ...], bool, int, str], Broadcast] = {}
 
     # ---------------------------------------------------------------- recherche
 
     async def similar(
-        self, *track_ids: int, refresh: bool = False, depth: int = 1
+        self, *track_ids: int, refresh: bool = False, depth: int = 1, slowed: str = "pareil"
     ) -> AsyncIterator[Event]:
         """Événements successifs : progress, source, results, update, done.
 
         Avec plusieurs titres de départ, cherche ce qui est proche de tous. `depth` : 2 ou 3 pour
         écouter deux ou trois fois plus de titres. Deux demandes simultanées partagent une recherche.
+        `slowed` : titres ralentis ou accélérés, « pareil » que le départ, « oui » ou « non » (version normale à la place).
         """
         ids = tuple(dict.fromkeys(track_ids))[:MAX_SOURCES]
-        key = (ids, refresh, depth)
+        key = (ids, refresh, depth, slowed)
         shared = self._running.get(key)
         if shared is None:
             if len(self._running) >= MAX_SEARCHES:
@@ -164,7 +165,7 @@ class Finder:
                 if self._running.get(key) is shared:
                     del self._running[key]
 
-            shared = self._running[key] = Broadcast(lambda: self._search(ids, refresh, depth), forget)
+            shared = self._running[key] = Broadcast(lambda: self._search(ids, refresh, depth, slowed), forget)
         async for event in shared.listen():
             yield event
 
@@ -186,12 +187,13 @@ class Finder:
         await self.full.close()
         await self.cache.cancel_pending()
 
-    async def _search(self, ids: tuple[int, ...], refresh: bool, depth: int) -> AsyncIterator[Event]:
+    async def _search(self, ids: tuple[int, ...], refresh: bool, depth: int, slowed: str) -> AsyncIterator[Event]:
         started = time.monotonic()
         refreshing.set(refresh)
         size = SHORTLIST_SIZE * depth
         # Ces réglages changent les résultats : ils font partie de l'identité du cache.
         options = "".join(str(int(on)) for on in (self.lastfm.enabled, self.radios.enabled, AUDIO_ANALYSIS))
+        options += "" if slowed == "pareil" else slowed
         cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{options}|{'+'.join(map(str, ids))}"
         if not refresh and (saved := self.cache.get("results", cache_key)) is not MISSING:
             yield self._origin(saved["sources"])
@@ -216,8 +218,8 @@ class Finder:
             identified = asyncio.gather(*(self._soft(self._recording_ids(s), [], warnings) for s in sources))
             background.append(identified)
             yield _progress("candidates", "Recherche de titres candidats")
-            altered = any(text.speed_change(s.title) for s in sources)
-            candidates, enough = await self._soft(self._from_radios(sources, depth, altered), ([], False), warnings)
+            altered = slowed == "oui" or slowed == "pareil" and any(text.speed_change(s.title) for s in sources)
+            candidates, enough = await self._soft(self._from_radios(sources, depth, altered, slowed), ([], False), warnings)
             mbids = await identified
             if not enough:
                 groups = await asyncio.gather(*(
@@ -349,7 +351,7 @@ class Finder:
             ids = [r["mbid"] for r in rows if text.norm(text.clean_title(r["title"])) == wanted]
         return ids
 
-    async def _from_radios(self, sources: list[Candidate], depth: int, altered: bool) -> tuple[list[Candidate], bool]:
+    async def _from_radios(self, sources: list[Candidate], depth: int, altered: bool, slowed: str) -> tuple[list[Candidate], bool]:
         """Titres écoutés par les mêmes personnes, du plus proche au moins proche, et vrai s'ils suffisent."""
         if not self.radios.enabled:
             return [], False
@@ -357,8 +359,12 @@ class Finder:
             self.radios.around(s.artist, s.title, s.deezer["duration"], self.full.learned(s.deezer["id"])) for s in sources
         ))
         found = await self.radios.compare(
-            zones, lambda v: not text.is_imitation(v["artist"], v["title"], speed_allowed=altered), WIDTH * depth
+            zones, lambda v: not text.is_imitation(v["artist"], v["title"], speed_allowed=altered or slowed == "non"), WIDTH * depth,
+            same_speed=slowed == "pareil",
         )
+        if slowed == "non":
+            normal = await self.radios.unaltered([video for video, _ in found])
+            found = [(video, near) for video, (_, near) in zip(normal, found) if video]
         for source, zone in zip(sources, zones):
             source.charted = zone is not None and bool(found)
         songs = _one_per_song([Candidate(video["artist"], video["title"], near=near, video=video) for video, near in found])

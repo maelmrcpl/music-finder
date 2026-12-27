@@ -143,6 +143,11 @@ def speed_change(title: str) -> str:
     return next((name for name, rx in _SPEEDS.items() if rx.search(title)), "")
 
 
+def is_altered(title: str) -> bool:
+    """Titre ralenti, accéléré ou noyé dans l'écho par un auditeur."""
+    return "speed" in versions(title) or bool(speed_change(title))
+
+
 def is_remake(title: str) -> bool:
     """Le titre annonce une version : vitesse, remix, style, format."""
     return bool(_EXTRAS.search(_tidy(title)))

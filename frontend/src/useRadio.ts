@@ -19,13 +19,16 @@ export interface Opinion {
   verdict: Verdict
 }
 export const DISCOVERY = { proche: 'Proche', equilibre: 'Équilibré', decouverte: 'Découverte' } as const
+/** Titres ralentis ou accélérés. */
+export const SLOWED = { pareil: 'Pareil que ma musique', oui: 'Oui', non: 'Non' } as const
 export interface Settings {
   /** À quel point aller voir ailleurs. */
   discovery: keyof typeof DISCOVERY
   /** D'abord les titres et les artistes jamais croisés. */
   fresh: boolean
+  slowed: keyof typeof SLOWED
 }
-export const usual = (): Settings => ({ discovery: 'equilibre', fresh: false })
+export const usual = (): Settings => ({ discovery: 'equilibre', fresh: false, slowed: 'pareil' })
 /** Ce qu'une écoute retient : d'où elle part, ce qui a plu ou non, et ce qui a déjà été joué. */
 export interface Station {
   seeds: Song[]
@@ -55,7 +58,7 @@ const isOpinion = (v: unknown): v is Opinion => isSong((v as Opinion | null)?.tr
 const every = <T>(check: (v: unknown) => v is T) => (v: unknown): v is T[] => Array.isArray(v) && v.every(check)
 const isSettings = (v: unknown): v is Settings => {
   const s = v as Settings | null
-  return !!s && Object.hasOwn(DISCOVERY, s.discovery) && typeof s.fresh === 'boolean'
+  return !!s && Object.hasOwn(DISCOVERY, s.discovery) && typeof s.fresh === 'boolean' && Object.hasOwn(SLOWED, s.slowed)
 }
 export const isStation = (v: unknown): v is Station => {
   const s = v as Station | null

@@ -173,6 +173,15 @@ test('réglage de découverte, et ses titres signalés', async () => {
   expect(useRadio().station.value.opinions.at(-1)).toMatchObject({ verdict: 'passe', track: { discovery: true } })
 })
 
+test('réglage slowed envoyé avec la demande', async () => {
+  await begin()
+  expect(asked[0]).toMatchObject({ slowed: 'pareil' })
+  await wrapper.findAll('.options button').find((b) => b.text() === 'Non')!.trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)).toMatchObject({ slowed: 'non' })
+  expect(JSON.parse(localStorage.getItem('music-finder:radio')!).settings.slowed).toBe('non')
+})
+
 test('avis au clavier, d’après la place des touches', async () => {
   await begin()
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '&', code: 'Digit1', bubbles: true }))

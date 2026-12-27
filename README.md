@@ -40,6 +40,8 @@ Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Après chaque
 
 Réglage de découverte : **Proche** ne sort pas des plus proches voisins, **Équilibré** va un peu plus loin un titre sur sept, **Découverte** un sur trois. Ces titres viennent du deuxième quart du classement et portent la mention « Découverte ». Aimé, un tel titre devient un point de départ ; passé, il ne pénalise rien. **Surtout du nouveau** fait reculer les titres déjà entendus et les artistes déjà croisés.
 
+Réglage slowed, commun au mode infini et à la recherche : **Pareil que ma musique** (des titres ralentis seulement si on part d'un titre ralenti), **Oui** (toutes les versions, une seule par chanson), **Non** (un titre ralenti ou accéléré laisse sa place à la version normale du même artiste ; sans version normale, on passe au suivant).
+
 Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le serveur ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
 
 ## Comment ça marche

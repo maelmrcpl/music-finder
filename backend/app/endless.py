@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import text
@@ -46,6 +46,7 @@ class Session:
     avoid: list[tuple[str, str]] = field(default_factory=list)  # trop entendus en ce moment
     known: list[tuple[str, str]] = field(default_factory=list)  # déjà eus ou entendus ailleurs
     discovery: str = "equilibre"
+    slowed: str = "pareil"  # titres ralentis ou accélérés : « pareil » que les titres de départ, « oui » ou « non »
     fresh: bool = False  # d'abord les titres et les artistes jamais croisés
 
 
@@ -67,7 +68,13 @@ class Endless:
 
     async def next(self, session: Session, count: int) -> list[Pick]:
         """Les `count` prochains titres, dans l'ordre."""
-        return self._sequence(session, await self._ranked(session), count)
+        ranked = await self._ranked(session)
+        if session.slowed == "non":
+            # Une recherche par titre à remplacer : seuls les mieux placés ont une chance d'être joués.
+            ranked = ranked[: 5 * count]
+            normal = await self.radios.unaltered([p.video for p in ranked])
+            ranked = [replace(p, video=video) for p, video in zip(ranked, normal) if video]
+        return self._sequence(session, ranked, count)
 
     # --------------------------------------------------------------- classement
 
@@ -78,7 +85,7 @@ class Endless:
         if not any(zones):
             raise Unknown
         anchors, zones = zip(*((a, z) for a, z in zip(anchors, zones) if z))
-        found = await self.radios.compare(list(zones), self._accepts(session), WIDTH * len(zones))
+        found = await self.radios.compare(list(zones), self._accepts(session), WIDTH * len(zones), same_speed=session.slowed == "pareil")
         others = [j for j in session.judged if j not in anchors and j.video]
         likeness = await self.radios.likeness([v for v, _ in found], [j.video for j in others])
 
@@ -109,7 +116,7 @@ class Endless:
     def _accepts(self, session: Session) -> Callable[[Video], bool]:
         names = {text.song_name(title) for _, title in (*session.played, *session.avoid)}
         names |= {text.song_name(j.title) for j in session.judged}
-        altered = any(text.speed_change(j.title) for j in session.judged if VERDICTS[j.verdict] >= 1)
+        altered = session.slowed != "pareil" or any(text.speed_change(j.title) for j in session.judged if VERDICTS[j.verdict] >= 1)
         heard: dict[str, bool] = {}
 
         def accepts(video: Video) -> bool:

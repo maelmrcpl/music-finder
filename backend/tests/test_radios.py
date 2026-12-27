@@ -198,6 +198,19 @@ async def test_titres_ralentis_seulement_si_on_part_de_l_un_d_eux(listen, monkey
     assert any("Slowed" in n for n in names) is expected
 
 
+async def test_reglage_slowed_de_la_recherche(listen):
+    slowed = [row(f"ralenti{n:04}", f"Voisin {n}", f"Titre {n} (Slowed)") for n in range(3)]
+    finder, _ = listen(FakeMusic([START, NEAR[0]], [*slowed, *NEAR[3:]]))
+
+    async def names(choice):
+        return [t["title"] for t in final([e async for e in finder.similar(1, slowed=choice)]).values()]
+
+    assert not any("Titre 1" == n or "Slowed" in n for n in await names("pareil"))
+    assert {"Titre 0 (Slowed)", "Titre 1 (Slowed)"} <= set(await names("oui"))
+    normal = await names("non")
+    assert "Titre 0" in normal and not any("Slowed" in n for n in normal), "version normale, ou rien si elle n'existe pas"
+
+
 async def test_deux_titres_par_artiste_en_tete_et_une_version_par_chanson(listen):
     same = [row(f"meme{n:07}", "Voisin 0", f"Autre titre {n}") for n in "abcd"]
     twin = row("jumeau00000", "Voisin 9", "Titre 0 (Radio Edit)")

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import Icon from '../components/Icon.vue'
 import SearchBox from '../components/SearchBox.vue'
+import SlowedChoice from '../components/SlowedChoice.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
 import { DISCOVERY, MAX_SEEDS, useRadio, VERDICTS } from '../useRadio'
@@ -63,6 +64,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
             Surtout du nouveau
           </label>
         </fieldset>
+        <SlowedChoice />
         <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
         </button>

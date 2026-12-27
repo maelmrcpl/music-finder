@@ -40,7 +40,7 @@ function savedSettings(): Settings {
 /** Lignes affichées et détail ouvert de chaque recherche, retrouvés en revenant en arrière. */
 export const views = new Map<string, { shown: number; open: number | null; depth: number }>()
 
-export function useFinder() {
+export function useFinder(slowed: () => string = () => 'pareil') {
   const settings = reactive(savedSettings())
   const sources = shallowRef<Track[]>([])
   const source = computed(() => sources.value[0] ?? null)
@@ -99,7 +99,7 @@ export function useFinder() {
     depth.value = wanted
     status.value = 'loading'
     progress.value = { message: 'Analyse du titre de départ', done: 0, total: 0 }
-    stop = streamSimilar(ids, { refresh, depth: wanted }, (event) => {
+    stop = streamSimilar(ids, { refresh, depth: wanted, slowed: slowed() }, (event) => {
       switch (event.type) {
         case 'progress':
           progress.value = event
@@ -147,7 +147,7 @@ export function useFinder() {
     trouble.value = ''
     progress.value = { message: 'Comparaison de titres plus éloignés', done: 0, total: 0 }
     let list = new Map<number, Match>()
-    stop = streamSimilar(ids, { depth: depth.value + 1 }, (event) => {
+    stop = streamSimilar(ids, { depth: depth.value + 1, slowed: slowed() }, (event) => {
       if (event.type === 'progress' && event.total) progress.value = event
       if (event.type === 'results') list = new Map(event.tracks.map((t) => [t.id, t]))
       if (event.type === 'update') for (const track of event.tracks) list.set(track.id, track)

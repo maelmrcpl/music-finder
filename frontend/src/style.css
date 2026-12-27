@@ -2549,7 +2549,7 @@ kbd {
 .radio .options {
   margin-top: 4px;
 }
-.radio .presets {
+.options .presets {
   margin: 0;
 }
 .songs {

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { PRESETS, sameWeights, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
+import SlowedChoice from './SlowedChoice.vue'
 
 // `settings` est l'objet réactif partagé de useFinder : le modifier ici met le classement à jour.
 // `weights` : les mêmes, sans la texture quand le serveur n'écoute pas les extraits (`listening`).
@@ -73,5 +74,6 @@ const apply = (weights: Weights) => Object.assign(settings.weights, weights)
       <label class="check"><input v-model="settings.nearKey" type="checkbox" />Tonalité compatible</label>
       <label class="check"><input v-model="settings.hideSource" type="checkbox" />Masquer {{ sourceArtist }}</label>
     </fieldset>
+    <SlowedChoice />
   </div>
 </template>

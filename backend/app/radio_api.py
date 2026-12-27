@@ -13,6 +13,8 @@ from .security import Throttle, visitor
 router = APIRouter(prefix="/api")
 ASKED = Throttle(40)  # un avis, une demande : on peut en donner plusieurs à la suite
 
+# Titres ralentis ou accélérés : comme les titres de départ, permis, ou remplacés par la version normale.
+Slowed = Literal["pareil", "oui", "non"]
 Text = Annotated[str, StringConstraints(max_length=300)]
 
 
@@ -34,6 +36,7 @@ class RadioRequest(BaseModel):
     avoid: list[Heard] = Field([], max_length=300)
     known: list[Heard] = Field([], max_length=600)
     discovery: Literal["proche", "equilibre", "decouverte"] = "equilibre"
+    slowed: Slowed = "pareil"
     fresh: bool = False
     count: int = Field(6, ge=1, le=12)
 
@@ -52,6 +55,7 @@ async def radio(request: Request, sent: RadioRequest) -> dict[str, Any]:
         [(t.artist, t.title) for t in sent.avoid],
         [(t.artist, t.title) for t in sent.known],
         sent.discovery,
+        sent.slowed,
         sent.fresh,
     )
     try:

@@ -22,7 +22,7 @@ import httpx
 from ..cache import Cache
 from ..config import DAY
 from ..http import Http, SourceError, expecting
-from ..text import artist_names, is_remake, same_artist, same_song, song_name, speed_change
+from ..text import artist_names, is_altered, is_remake, same_artist, same_song, song_name, speed_change
 
 Video = dict[str, Any]
 
@@ -212,9 +212,12 @@ class Radios:
         return Zone(start, {key(start), *(key(v) for v in others)}, dict(listened), dict(cited), videos)
 
     async def compare(
-        self, zones: list[Zone | None], accepts: Callable[[Video], bool], width: int = WIDTH
+        self, zones: list[Zone | None], accepts: Callable[[Video], bool], width: int = WIDTH, *, same_speed: bool = True
     ) -> list[tuple[Video, dict[int, float]]]:
-        """Vidéos proches des titres de départ, avec leur proximité (0 à 1) à chacun."""
+        """Vidéos proches des titres de départ, avec leur proximité (0 à 1) à chacun.
+
+        `same_speed` : faire reculer les titres ralentis quand le départ ne l'est pas, et l'inverse.
+        """
         known = {n: zone for n, zone in enumerate(zones) if zone}
         starts = [song_name(zone.video["title"]) for zone in known.values()]
         videos: dict[str, Video] = {}
@@ -245,13 +248,31 @@ class Radios:
                 back = max(vectors[i].get(song, 0.0) for song in zone.same)
                 # Parts réglées sur 948 titres notés un par un, pour 45 titres de départ.
                 value = 0.66 * shared[i] + top * (0.13 * zone.cited.get(i, 0.0) / most + 0.21 * min(1.0, 2 * back))
-                if speed_change(videos[i]["title"]) != speed:
+                if same_speed and speed_change(videos[i]["title"]) != speed:
                     value *= 0.6
                 if artist_names(videos[i]["artist"])[0] == artist:
                     value *= 0.75  # on connaît déjà l'artiste de départ : ses autres titres passent après les découvertes
                 near[i][n] = round(math.sqrt(math.tanh(value / FULL)), 4)
         found = [(videos[i], links) for i, links in near.items() if links]
         return sorted(found, key=lambda f: -sum(f[1].values()))
+
+    async def unaltered(self, videos: list[Video]) -> list[Video | None]:
+        """Chaque titre à sa vitesse normale, chez le même artiste. None s'il n'existe que ralenti ou accéléré."""
+
+        async def one(video: Video) -> Video | None:
+            if not is_altered(video["title"]):
+                return video
+            artist, name = artist_names(video["artist"])[0], song_name(video["title"])
+            try:
+                found = await self.search(f"{artist} {name}")
+            except SourceError:
+                return None
+            return next((
+                v for v in found
+                if not is_altered(v["title"]) and song_name(v["title"]) == name and same_artist(v["artist"], video["artist"])
+            ), None)
+
+        return await asyncio.gather(*(one(v) for v in videos))
 
     async def likeness(self, videos: list[Video], others: list[str]) -> dict[str, list[float]]:
         """À quel point chaque vidéo partage son public (0 à 1) avec chacune des `others`. Sans radio, 0."""

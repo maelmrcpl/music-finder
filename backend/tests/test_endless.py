@@ -147,6 +147,27 @@ async def test_surtout_du_nouveau(endless):
     assert usual & titles and not fresh & titles
 
 
+async def test_reglage_slowed(endless):
+    """« Pareil » écarte les ralentis d'un départ normal, « oui » les garde, « non » met la version normale ou passe."""
+    slowed = [row("x0000000000", "Phonker", "Nuit Noire (Slowed)"), row("x0000000001", "Phonker", "Sans Original (Super Slowed)")]
+    normal = row("y0000000000", "Phonker", "Nuit Noire")
+
+    class World(TwoWorlds):
+        def radio(self, video):
+            return super().radio("r0000000005") if video[0] in "xy" else [r for r in super().radio(video) if r is not normal]
+
+    engine = endless(World([*slowed, normal]))
+
+    async def titles(choice, start=START):
+        picks = await engine.next(Session([judged(start, "depart")], slowed=choice, discovery="proche"), 12)
+        return {p.video["title"] for p in picks} & {r["title"] for r in (*slowed, normal)}
+
+    assert await titles("pareil") == set()
+    # Un même artiste ne revient pas dans les quatre titres, mais les deux finissent par passer.
+    assert await titles("oui") == {r["title"] for r in slowed}
+    assert await titles("non") == {"Nuit Noire"}
+
+
 async def test_titres_de_depart_inconnus(endless):
     with pytest.raises(Unknown):
         await endless().next(Session([Judged("Personne", "Rien de connu", "depart")]), 3)

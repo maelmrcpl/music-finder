@@ -27,6 +27,7 @@ from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, Tra
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
 from .text import clean_title, is_imitation, original_artist, same_artist
+from .radio_api import Slowed
 from .radio_api import router as radio_router
 from .user_api import router as user_router
 
@@ -152,7 +153,7 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
 
 @app.get("/api/similar/stream")
 async def similar_stream(
-    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1
+    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1, slowed: Slowed = "pareil"
 ) -> StreamingResponse:
     """Résultats progressifs au format Server-Sent Events, pour un à trois titres de départ."""
     allowed = SEARCHES.allows(visitor(request))
@@ -162,7 +163,7 @@ async def similar_stream(
             yield _failure("Trop de recherches à la suite. Réessaie dans une minute.")
             return
         try:
-            async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
+            async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth, slowed=slowed):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except TrackNotFound as exc:
             yield _failure(str(exc), retry=False)
@@ -186,12 +187,14 @@ def _failure(message: str, *, retry: bool = True) -> str:
 
 
 @app.get("/api/similar")
-async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1) -> dict[str, Any]:
+async def similar(
+    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1, slowed: Slowed = "pareil"
+) -> dict[str, Any]:
     """Même recherche en une seule réponse, pour un usage en script."""
     _limit(SEARCHES, request)
     sources, tracks, last = [], {}, {}
     try:
-        async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
+        async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth, slowed=slowed):
             if event["type"] == "source":
                 sources = event["tracks"]
             elif event["type"] == "results":  # liste complète, qui remplace la précédente
