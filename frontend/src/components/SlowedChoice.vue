@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { SLOWED, useRadio } from '../useRadio'
+import { SLOWED } from '../useProfiles'
+import { useRadio } from '../useRadio'
 
 // Le même réglage pour la recherche et le mode infini.
 const { station, set } = useRadio()

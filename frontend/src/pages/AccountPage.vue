@@ -28,7 +28,7 @@ async function run(action: () => Promise<void>) {
           Tes derniers changements ne sont pas encore enregistrés : le serveur ne répond pas. Ils restent dans ce navigateur.
         </p>
         <p v-else role="status">
-          {{ state === 'saving' ? 'Enregistrement en cours…' : 'Ta sélection et tes recherches récentes sont enregistrées dans ton compte.' }}
+          {{ state === 'saving' ? 'Enregistrement en cours…' : 'Ta sélection, tes recherches récentes et tes profils sont enregistrés dans ton compte.' }}
           Tu les retrouves sur chaque appareil où tu te connectes.
         </p>
         <div class="actions">
@@ -46,8 +46,8 @@ async function run(action: () => Promise<void>) {
       </button>
       <div v-else class="notice" role="alert">
         <p>
-          Ton nom, ton adresse e-mail et ta sélection enregistrée seront effacés du serveur, sans retour possible. La
-          copie de ta sélection dans ce navigateur est conservée.
+          Ton nom, ton adresse e-mail, ta sélection et tes profils enregistrés seront effacés du serveur, sans retour possible. La
+          copie gardée dans ce navigateur est conservée.
         </p>
         <div class="actions">
           <button type="button" class="button" :disabled="busy" @click="run(remove)">Supprimer définitivement</button>
@@ -59,12 +59,12 @@ async function run(action: () => Promise<void>) {
     <template v-else-if="available">
       <h1 tabindex="-1">Se connecter</h1>
       <p class="intro">
-        Un compte garde ta sélection et tes recherches récentes, pour les retrouver sur ton téléphone comme sur ton
+        Un compte garde ta sélection, tes recherches récentes et tes profils du mode infini, pour les retrouver sur ton téléphone comme sur ton
         ordinateur. Tout le reste fonctionne sans compte.
       </p>
       <GoogleButton />
       <p class="hint">
-        Google transmet seulement ton nom et ton adresse e-mail. Ce que tu as déjà mis de côté ici sera ajouté à ton compte.
+        Google transmet seulement ton nom et ton adresse e-mail. Ce que tu as déjà ici sera ajouté à ton compte.
       </p>
     </template>
 

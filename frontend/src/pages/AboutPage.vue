@@ -35,6 +35,11 @@ const SHORTCUTS = [
   ['E', 'Écouter le résultat ciblé en entier, ou mettre en pause'],
   ['C', 'Comparer avec le titre de départ'],
   ['S', 'Ajouter à ma sélection, ou retirer'],
+  ['1', 'Mode infini : j’adore'],
+  ['2', 'Mode infini : j’aime'],
+  ['3', 'Mode infini : pas pour moi'],
+  ['4', 'Mode infini : trop entendue'],
+  ['N', 'Mode infini : passer'],
   ['?', 'Afficher cette page'],
 ]
 

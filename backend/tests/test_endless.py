@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import main
 from backend.app.cache import Cache
-from backend.app.endless import APART, Endless, Judged, Session, Unknown, _anchors
+from backend.app.endless import APART, Endless, Judged, Pick, Session, Unknown, _anchors, by_energy
 from backend.app.http import Http
 from backend.app.sources.radios import Radios
 from backend.app.text import artist_names, song_name
@@ -168,6 +168,15 @@ async def test_reglage_slowed(endless):
     assert await titles("non") == {"Nuit Noire"}
 
 
+def test_intensite():
+    picks = [Pick({"id": str(n)}, 1 - n / 100, "") for n in range(4)]
+    energies = [0.95, 0.2, None, 0.6]
+    order = lambda name: [int(p.video["id"]) for p in by_energy(picks, energies, name)]  # noqa: E731
+    assert order("fond")[0] == 0 and order("fond")[-1] == 1
+    assert order("tranquille")[0] == 1 and order("tranquille")[-1] == 0
+    assert order("tranquille")[1] == 2, "une énergie inconnue vaut mieux qu'une mauvaise"
+
+
 async def test_titres_de_depart_inconnus(endless):
     with pytest.raises(Unknown):
         await endless().next(Session([Judged("Personne", "Rien de connu", "depart")]), 3)
@@ -191,6 +200,8 @@ def test_api(client):
     tracks = client.post("/api/radio", json={"judged": [start], "count": 5}).json()["tracks"]
     assert len(tracks) == 5 and all(t["video"] and t["near"] == "Chanson Source" for t in tracks)
     assert "r0000000000" not in {t["video"] for t in tracks}, "vidéo illisible ici : remplacée"
+    calm = client.post("/api/radio", json={"judged": [start], "count": 5, "intensity": "tranquille"}).json()["tracks"]
+    assert len(calm) == 5
     unknown = client.post("/api/radio", json={"judged": [start | {"title": "Inconnue"}]})
     assert unknown.status_code == 404 and "Essaie avec un autre" in unknown.json()["detail"]
     for wrong in ({"judged": []}, {"judged": [start | {"verdict": "bof"}]}, {"judged": [start | {"video": "../x"}]}):

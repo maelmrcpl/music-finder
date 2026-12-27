@@ -24,6 +24,9 @@ AGAINST = 0.6  # poids de ce qui a déplu
 APART = 4  # titres entre deux passages d'un même artiste
 # Un titre sur combien va voir un peu plus loin que d'habitude.
 FURTHER = {"proche": 0, "equilibre": 7, "decouverte": 3}
+# Énergie mesurée par ReccoBeats, de 0 à 1, que vise chaque intensité.
+INTENSITY = {"tranquille": (0.0, 0.4), "pose": (0.35, 0.65), "energique": (0.6, 0.85), "fond": (0.8, 1.0)}
+UNMEASURED = 0.6  # ce qu'il reste du score d'un titre dont l'énergie est inconnue
 KNOWN_SONG, KNOWN_ARTIST = 0.3, 0.6  # « Surtout du nouveau » : ce qu'il reste du score de ce qu'on connaît déjà
 
 
@@ -47,6 +50,7 @@ class Session:
     known: list[tuple[str, str]] = field(default_factory=list)  # déjà eus ou entendus ailleurs
     discovery: str = "equilibre"
     slowed: str = "pareil"  # titres ralentis ou accélérés : « pareil » que les titres de départ, « oui » ou « non »
+    intensity: str = "libre"
     fresh: bool = False  # d'abord les titres et les artistes jamais croisés
 
 
@@ -68,18 +72,21 @@ class Endless:
 
     async def next(self, session: Session, count: int) -> list[Pick]:
         """Les `count` prochains titres, dans l'ordre."""
+        return self.sequence(session, await self.ranked(session, 5 * count), count)
+
+    async def ranked(self, session: Session, width: int) -> list[Pick]:
+        """Titres pas encore entendus, du plus au moins prometteur."""
         ranked = await self._ranked(session)
         if session.slowed == "non":
             # Une recherche par titre à remplacer : seuls les mieux placés ont une chance d'être joués.
-            ranked = ranked[: 5 * count]
+            ranked = ranked[:width]
             normal = await self.radios.unaltered([p.video for p in ranked])
             ranked = [replace(p, video=video) for p, video in zip(ranked, normal) if video]
-        return self._sequence(session, ranked, count)
+        return ranked
 
     # --------------------------------------------------------------- classement
 
     async def _ranked(self, session: Session) -> list[Pick]:
-        """Titres pas encore entendus, du plus au moins prometteur."""
         anchors = _anchors(session.judged)
         zones = await self._zones(anchors)
         if not any(zones):
@@ -129,7 +136,7 @@ class Endless:
 
     # -------------------------------------------------------------------- ordre
 
-    def _sequence(self, session: Session, ranked: list[Pick], count: int) -> list[Pick]:
+    def sequence(self, session: Session, ranked: list[Pick], count: int) -> list[Pick]:
         """Une version par chanson, et jamais deux fois le même artiste de près."""
         chosen: list[Pick] = []
         every = FURTHER[session.discovery]
@@ -152,6 +159,18 @@ class Endless:
             name = text.song_name(pick.video["title"])
             rest = [p for p in rest if not text.same_song(name, text.song_name(p.video["title"]))]
         return chosen
+
+
+def by_energy(ranked: list[Pick], energies: list[float | None], intensity: str) -> list[Pick]:
+    """Reclasse d'après l'intensité voulue : plus un titre en est loin, plus il recule."""
+    low, high = INTENSITY[intensity]
+
+    def fit(energy: float | None) -> float:
+        if energy is None:
+            return UNMEASURED
+        return max(0.1, 1 - 2.5 * max(low - energy, energy - high, 0.0))
+
+    return sorted((replace(p, score=p.score * fit(e)) for p, e in zip(ranked, energies)), key=lambda p: -p.score)
 
 
 def _weight(judged: Judged) -> float:

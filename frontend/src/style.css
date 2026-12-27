@@ -2462,6 +2462,22 @@ kbd {
 }
 
 /* Mode infini */
+.profiles {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+.profiles .presets {
+  margin: 0;
+}
+.profiles .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.profiles .paste {
+  max-width: 420px;
+}
 .verdicts {
   display: flex;
   flex-wrap: wrap;

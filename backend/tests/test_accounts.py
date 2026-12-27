@@ -254,6 +254,29 @@ def test_chacun_sa_selection(browser, services):
     assert two.get("/api/library").json()["selection"] == []
 
 
+PROFILE = {
+    "id": "jeu", "name": "Jeu", "changed": 5, "deleted": False,
+    "station": {
+        "seeds": [{"id": 1, "title": "Un", "artist": "X", "cover": "", "duration": 200, "has_preview": True, "video": None, "near": "", "discovery": False}],
+        "opinions": [], "played": [{"title": "Deux", "artist": "Y"}],
+        "settings": {"discovery": "equilibre", "fresh": False, "slowed": "pareil", "intensity": "fond"},
+    },
+}
+
+
+def test_profils_enregistres(browser, services):
+    client = browser()
+    assert client.get("/api/profiles").status_code == 401
+    authorize(client, services)
+    assert client.get("/api/profiles").json() == {"version": 0, "profiles": [], "tired": []}
+    sent = {"profiles": [PROFILE], "tired": [{"track": PROFILE["station"]["seeds"][0], "until": 9, "changed": 1}]}
+    assert client.put("/api/profiles", json={"version": 0, **sent}).json() == {"version": 1}
+    late = client.put("/api/profiles", json={"version": 0, "profiles": [], "tired": []})
+    assert late.status_code == 409 and late.json() == {"version": 1, **sent}
+    for wrong in ({"id": "../x"}, {"name": "x" * 50}, {"station": PROFILE["station"] | {"played": [{"title": "a", "artist": "b"}] * 301}}):
+        assert client.put("/api/profiles", json={"version": 1, "profiles": [PROFILE | wrong], "tired": []}).status_code == 422
+
+
 def test_selection_reservee_aux_connectes(browser):
     client = browser()
     assert client.get("/api/library").status_code == 401
@@ -272,10 +295,11 @@ def test_suppression_du_compte(browser, services, tmp_path):
     client = browser()
     authorize(client, services)
     client.put("/api/library", json={"version": 0, "selection": [SAVED], "recents": []})
+    client.put("/api/profiles", json={"version": 0, "profiles": [PROFILE], "tired": []})
     assert client.delete("/api/me").status_code == 200
     counts = main.app.state.store._do(
-        lambda run: [run(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "sessions", "libraries")])
-    assert counts == [0, 0, 0]
+        lambda run: [run(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("users", "sessions", "libraries", "profiles")])
+    assert counts == [0, 0, 0, 0]
 
 
 def test_ecritures_refusees_depuis_un_autre_site(browser, services):

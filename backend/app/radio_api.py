@@ -15,6 +15,9 @@ ASKED = Throttle(40)  # un avis, une demande : on peut en donner plusieurs à la
 
 # Titres ralentis ou accélérés : comme les titres de départ, permis, ou remplacés par la version normale.
 Slowed = Literal["pareil", "oui", "non"]
+Discovery = Literal["proche", "equilibre", "decouverte"]
+Intensity = Literal["libre", "tranquille", "pose", "energique", "fond"]
+Video = Annotated[str, StringConstraints(pattern=r"^[\w-]{11}$")]
 Text = Annotated[str, StringConstraints(max_length=300)]
 
 
@@ -26,7 +29,7 @@ class Heard(BaseModel):
 class Opinion(Heard):
     verdict: Literal["depart", "adore", "aime", "fini", "passe", "pas"]
     duration: int = Field(0, ge=0, le=100_000)
-    video: Annotated[str, StringConstraints(pattern=r"^[\w-]{11}$")] | None = None
+    video: Video | None = None
     discovery: bool = False
 
 
@@ -35,8 +38,9 @@ class RadioRequest(BaseModel):
     played: list[Heard] = Field([], max_length=300)
     avoid: list[Heard] = Field([], max_length=300)
     known: list[Heard] = Field([], max_length=600)
-    discovery: Literal["proche", "equilibre", "decouverte"] = "equilibre"
+    discovery: Discovery = "equilibre"
     slowed: Slowed = "pareil"
+    intensity: Intensity = "libre"
     fresh: bool = False
     count: int = Field(6, ge=1, le=12)
 
@@ -56,6 +60,7 @@ async def radio(request: Request, sent: RadioRequest) -> dict[str, Any]:
         [(t.artist, t.title) for t in sent.known],
         sent.discovery,
         sent.slowed,
+        sent.intensity,
         sent.fresh,
     )
     try:

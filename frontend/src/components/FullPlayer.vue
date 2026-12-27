@@ -2,13 +2,15 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
+import { useProfiles } from '../useProfiles'
 import { useRadio } from '../useRadio'
 import Icon from './Icon.vue'
 import VerdictButtons from './VerdictButtons.vue'
 
 const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry, listenExcerpts } = useFull()
 
-const { current: endless } = useRadio()
+const { current: endless, choose: switchProfile } = useRadio()
+const { profiles, profile } = useProfiles()
 const stage = ref<HTMLElement>()
 // Hauteur réelle du lecteur : la page réserve la même place, pour que rien ne reste caché dessous.
 const card = ref<HTMLElement>()
@@ -120,6 +122,12 @@ const pick = (id: Service) => state.service !== id && choose(id)
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
       </p>
       <VerdictButtons v-if="endless" />
+      <label v-if="endless" class="field">
+        Profil
+        <select :value="profile.id" @change="switchProfile(($event.target as HTMLSelectElement).value)">
+          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </label>
       <div class="row-of-tools">
         <button type="button" class="icon" :disabled="!previous" aria-label="Titre entier précédent" title="Titre précédent" @click="step(-1)">
           <Icon name="previous" :size="18" />

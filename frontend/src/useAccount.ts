@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { ApiError, deleteAccount, fetchLibrary, fetchMe, logout, saveLibrary, type Library, type User } from './api'
 import { merge } from './merge'
+import { exchangeProfiles, leaveProfiles, profilesDirty, stamp } from './profileSync'
 import { load, save } from './storage'
 import { useLibrary } from './useLibrary'
 import { useToast } from './useToast'
@@ -28,10 +29,12 @@ const { show } = useToast()
 const ids = (tracks: { id: number }[]) => tracks.map((t) => t.id)
 // Relu à chaque fois : un autre onglet a pu enregistrer entre-temps.
 const common = () => load('synchro', isCommon, NOTHING)
-const dirty = () => {
+const listsDirty = () => {
   const { selection: s, recents: r } = common()
   return String(ids(selection.value)) !== String(s) || String(ids(recents.value)) !== String(r)
 }
+
+const dirty = () => listsDirty() || profilesDirty()
 
 /** Applique ce que contient le compte, sans perdre ce qui a été fait ici depuis le dernier échange. */
 function receive(owner: string, theirs: Library) {
@@ -72,7 +75,7 @@ async function exchange(pull: boolean) {
   try {
     if (pull) receive(owner, await fetchLibrary())
     // Un autre appareil peut enregistrer au même moment : on réunit, puis on réessaie.
-    for (let attempt = 0; attempt < 4 && dirty(); attempt++) {
+    for (let attempt = 0; attempt < 4 && listsDirty(); attempt++) {
       state.value = 'saving'
       const sent = { selection: selection.value, recents: recents.value }
       const { version } = common()
@@ -81,17 +84,20 @@ async function exchange(pull: boolean) {
       if (conflict) receive(owner, conflict)
       else save('synchro', { owner, version: version + 1, selection: ids(sent.selection), recents: ids(sent.recents) })
     }
+    if (profilesDirty()) state.value = 'saving'
+    await exchangeProfiles(owner, pull, () => user.value?.id === owner)
+    if (user.value?.id !== owner) return
     state.value = 'saved'
   } catch (error) {
     state.value = 'failed'
     if (error instanceof ApiError && error.status === 401) {
       user.value = null
-      show('Ta session a expiré. Reconnecte-toi pour retrouver ta sélection sur tes appareils.')
+      show('Ta session a expiré. Reconnecte-toi pour retrouver ta sélection et tes profils sur tes appareils.')
     }
   }
 }
 
-watch([selection, recents], () => {
+watch([selection, recents, stamp], () => {
   if (!user.value || !dirty()) return
   state.value = 'saving'
   later()
@@ -112,10 +118,12 @@ async function start() {
   await sync(true)
 }
 
-function forget() {
+/** `empty` : effacer aussi d'ici ce que le compte garde. */
+function forget(empty: boolean) {
   user.value = null // d'abord : les listes vidées ensuite ne doivent pas partir vers le compte
   clearTimeout(timer)
   save('synchro', null)
+  leaveProfiles(empty)
 }
 
 async function signOut() {
@@ -129,10 +137,10 @@ async function signOut() {
     show('Déconnexion impossible : le serveur ne répond pas. Ta sélection n’a pas été touchée.')
     return
   }
-  forget()
+  forget(true)
   selection.value = []
   recents.value = []
-  show('Déconnecté. Ta sélection t’attend dans ton compte.')
+  show('Déconnecté. Ta sélection et tes profils t’attendent dans ton compte.')
 }
 
 async function remove() {
@@ -142,8 +150,8 @@ async function remove() {
     show('Suppression impossible : le serveur ne répond pas. Ton compte existe toujours.')
     return
   }
-  forget()
-  show('Compte supprimé. Ta sélection reste dans ce navigateur.')
+  forget(false)
+  show('Compte supprimé. Ta sélection et tes profils restent dans ce navigateur.')
 }
 
 export const useAccount = () => ({ available, user, state, start, catchUp, sync, signOut, remove })

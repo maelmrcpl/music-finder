@@ -12,7 +12,8 @@ vi.mock('./full/youtube', () => ({
 }))
 const { default: App } = await import('./App.vue')
 const { useFull } = await import('./useFull')
-const { emptyStation, useRadio } = await import('./useRadio')
+const { useRadio } = await import('./useRadio')
+const { useProfiles } = await import('./useProfiles')
 
 interface Sent {
   judged: { title: string; verdict: string }[]
@@ -56,8 +57,8 @@ beforeEach(async () => {
 afterEach(() => {
   useFull().withdraw()
   useRadio().stop()
-  useRadio().station.value = emptyStation()
-  useRadio().tired.value = []
+  useProfiles().clear()
+  useProfiles().chosen.value = 'quotidien'
   wrapper.unmount()
 })
 const begin = async () => {
@@ -179,7 +180,37 @@ test('réglage slowed envoyé avec la demande', async () => {
   await wrapper.findAll('.options button').find((b) => b.text() === 'Non')!.trigger('click')
   await flushPromises()
   expect(asked.at(-1)).toMatchObject({ slowed: 'non' })
-  expect(JSON.parse(localStorage.getItem('music-finder:radio')!).settings.slowed).toBe('non')
+  expect(JSON.parse(localStorage.getItem('music-finder:profils')!)[0].station.settings.slowed).toBe('non')
+})
+
+const tab = (name: string) => wrapper.findAll('.profiles button').find((b) => b.text() === name)!
+
+test('chaque profil garde ses titres, ses avis et ses réglages', async () => {
+  await begin()
+  await button('J’adore').trigger('click')
+  await tab('Muscu').trigger('click')
+  await flushPromises()
+  expect(useRadio().state.on).toBe(false) // rien à jouer dans ce profil
+  expect(useRadio().station.value).toMatchObject({ seeds: [], opinions: [], settings: { intensity: 'fond' } })
+  await useRadio().begin([{ id: 10, title: 'Fonte', artist: 'Salle' }])
+  await flushPromises()
+  expect(asked.at(-1)).toMatchObject({ intensity: 'fond', judged: [{ title: 'Fonte' }] })
+  // Depuis le lecteur : l'écoute continue avec l'autre profil, et ses avis.
+  await wrapper.find('.full select').setValue('quotidien')
+  await flushPromises()
+  expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart', 'adore'])
+  expect(useRadio().state.on).toBe(true)
+})
+
+test('créer, renommer, supprimer un profil', async () => {
+  await tab('Nouveau profil').trigger('click')
+  await wrapper.find('.profiles input').setValue('Révisions')
+  await wrapper.find('.profiles form').trigger('submit')
+  expect(tab('Révisions').attributes('aria-pressed')).toBe('true')
+  await wrapper.findAll('.profiles .tools button').at(-1)!.trigger('click')
+  expect(tab('Révisions')).toBeUndefined()
+  await wrapper.find('.toast button').trigger('click')
+  expect(tab('Révisions').attributes('aria-pressed')).toBe('true')
 })
 
 test('avis au clavier, d’après la place des touches', async () => {

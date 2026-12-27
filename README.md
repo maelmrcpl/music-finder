@@ -42,7 +42,9 @@ Réglage de découverte : **Proche** ne sort pas des plus proches voisins, **Éq
 
 Réglage slowed, commun au mode infini et à la recherche : **Pareil que ma musique** (des titres ralentis seulement si on part d'un titre ralenti), **Oui** (toutes les versions, une seule par chanson), **Non** (un titre ralenti ou accéléré laisse sa place à la version normale du même artiste ; sans version normale, on passe au suivant).
 
-Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le serveur ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
+Profils : Tous les jours, Jeu, Muscu, Voiture, Soirée, et ceux qu'on crée. Chacun garde ses titres de départ, ses avis, ce qu'il a joué et ses réglages ; seuls les titres « Trop entendue » valent partout. Ils restent dans le navigateur, et rejoignent le compte de qui se connecte : pour chaque profil, la version la plus récente gagne. L'**intensité** (de Tranquille à À fond) compare l'énergie mesurée par ReccoBeats, sans analyse de l'audio ; un titre sans mesure recule un peu.
+
+Jamais deux fois la même chanson, même dans une autre version, ni le même artiste deux fois en quatre titres. Le calcul ne garde rien : le navigateur envoie les titres de départ et les avis à chaque demande.
 
 ## Comment ça marche
 
@@ -116,7 +118,7 @@ Adresses de retour à déclarer, à l'identique, chez chaque service :
 | SoundCloud | `http://localhost:8000/api/connect/soundcloud/callback` | `https://TON-SITE/api/connect/soundcloud/callback` |
 
 - Tant que l'application Google est en mode « Test », seuls les comptes ajoutés comme testeurs peuvent se connecter. La connexion seule peut être publiée sans examen ; l'accès à YouTube affiche un avertissement tant que Google ne l'a pas validé.
-- Le serveur garde le nom, l'e-mail, la sélection et les recherches récentes, dans `data/accounts.sqlite`. Ce fichier, contrairement au cache, ne se recrée pas : ne pas le supprimer.
+- Le serveur garde le nom, l'e-mail, la sélection, les recherches récentes et les profils du mode infini, dans `data/accounts.sqlite`. Ce fichier, contrairement au cache, ne se recrée pas : ne pas le supprimer.
 - Les jetons de Spotify, YouTube et SoundCloud restent une heure au plus dans un cookie du navigateur, jamais sur le serveur.
 - Deezer n'accepte plus de nouvelles applications et Apple demande un abonnement développeur (99 $ par an) : ces deux services passent par TuneMyMusic.
 

@@ -25,6 +25,7 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, "
     "expires DOUBLE PRECISION NOT NULL)",
     "CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
     # Rien de personnel ici : correspondances entre titres et vidéos, partagées par tous.
     "CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, data TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)",
 )
@@ -134,24 +135,38 @@ class Store:
     def delete_user(self, user_id: str) -> None:
         def work(run: Callable[..., Any]) -> None:
             run("DELETE FROM libraries WHERE user_id = ?", user_id)
+            run("DELETE FROM profiles WHERE user_id = ?", user_id)
             run("DELETE FROM sessions WHERE user_id = ?", user_id)
             run("DELETE FROM users WHERE id = ?", user_id)
 
         self._do(work)
 
-    # ---------------------------------------------------------------- sélection
+    # ----------------------------------------------------- sélection et profils
 
     def library(self, user_id: str) -> dict[str, Any]:
-        row = self._do(lambda run: run("SELECT version, data FROM libraries WHERE user_id = ?", user_id).fetchone())
-        return {"version": row[0], **json.loads(row[1])} if row else {"version": 0, "selection": [], "recents": []}
+        return self._document("libraries", user_id) or {"version": 0, "selection": [], "recents": []}
 
     def save_library(self, user_id: str, version: int, data: dict[str, Any]) -> bool:
+        return self._save_document("libraries", user_id, version, data)
+
+    def profiles(self, user_id: str) -> dict[str, Any]:
+        """Profils du mode infini : titres de départ, avis et réglages."""
+        return self._document("profiles", user_id) or {"version": 0, "profiles": [], "tired": []}
+
+    def save_profiles(self, user_id: str, version: int, data: dict[str, Any]) -> bool:
+        return self._save_document("profiles", user_id, version, data)
+
+    def _document(self, table: str, user_id: str) -> dict[str, Any] | None:
+        row = self._do(lambda run: run(f"SELECT version, data FROM {table} WHERE user_id = ?", user_id).fetchone())
+        return {"version": row[0], **json.loads(row[1])} if row else None
+
+    def _save_document(self, table: str, user_id: str, version: int, data: dict[str, Any]) -> bool:
         """Enregistre par-dessus `version`. Faux si un autre appareil a enregistré entre-temps."""
         text = json.dumps(data, ensure_ascii=False)
         if version == 0:
-            sql = "INSERT INTO libraries VALUES (?, 1, ?) ON CONFLICT (user_id) DO NOTHING"
+            sql = f"INSERT INTO {table} VALUES (?, 1, ?) ON CONFLICT (user_id) DO NOTHING"
             return self._do(lambda run: run(sql, user_id, text).rowcount) == 1
-        sql = "UPDATE libraries SET version = version + 1, data = ? WHERE user_id = ? AND version = ?"
+        sql = f"UPDATE {table} SET version = version + 1, data = ? WHERE user_id = ? AND version = ?"
         return self._do(lambda run: run(sql, text, user_id, version).rowcount) == 1
 
     # ------------------------------------------------------- mémoire partagée

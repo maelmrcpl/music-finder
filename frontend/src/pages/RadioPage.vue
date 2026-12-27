@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import Icon from '../components/Icon.vue'
+import ProfileTabs from '../components/ProfileTabs.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SlowedChoice from '../components/SlowedChoice.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
-import { DISCOVERY, MAX_SEEDS, useRadio, VERDICTS } from '../useRadio'
+import { DISCOVERY, INTENSITY, MAX_SEEDS, useProfiles, VERDICTS } from '../useProfiles'
+import { useRadio } from '../useRadio'
 
-const { station, tired, state, current, coming, start, set, addSeed, removeSeed, forget, rested, restart, retry } = useRadio()
+const { tired, wake } = useProfiles()
+const { station, state, current, coming, start, set, addSeed, removeSeed, forget, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
 const explained = {
@@ -24,6 +27,8 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
     <p class="intro">
       Pars d’un ou plusieurs titres : la musique s’enchaîne sans s’arrêter. Tes avis changent la suite, sans couper le titre en cours.
     </p>
+
+    <ProfileTabs />
 
     <section v-if="current" class="onair" aria-label="Titre en cours">
       <img v-if="current.cover" :src="current.cover" alt="" width="96" height="96" /><span v-else class="blank" />
@@ -53,18 +58,6 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           </li>
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeed" />
-        <fieldset class="options">
-          <legend><h3>Découverte</h3></legend>
-          <div class="presets">
-            <button v-for="(label, name) in DISCOVERY" :key="name" type="button" :aria-pressed="station.settings.discovery === name" @click="set({ discovery: name })">{{ label }}</button>
-          </div>
-          <p class="hint">{{ explained[station.settings.discovery] }}</p>
-          <label class="check">
-            <input type="checkbox" :checked="station.settings.fresh" @change="set({ fresh: ($event.target as HTMLInputElement).checked })" />
-            Surtout du nouveau
-          </label>
-        </fieldset>
-        <SlowedChoice />
         <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
         </button>
@@ -82,6 +75,28 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
             <span v-if="track.discovery" class="further">Découverte</span>
           </li>
         </ol>
+      </section>
+
+      <section aria-labelledby="reglages">
+        <div class="heading"><h2 id="reglages">Réglages du profil</h2></div>
+        <fieldset class="options">
+          <legend><h3>Découverte</h3></legend>
+          <div class="presets">
+            <button v-for="(label, name) in DISCOVERY" :key="name" type="button" :aria-pressed="station.settings.discovery === name" @click="set({ discovery: name })">{{ label }}</button>
+          </div>
+          <p class="hint">{{ explained[station.settings.discovery] }}</p>
+          <label class="check">
+            <input type="checkbox" :checked="station.settings.fresh" @change="set({ fresh: ($event.target as HTMLInputElement).checked })" />
+            Surtout du nouveau
+          </label>
+        </fieldset>
+        <fieldset class="options">
+          <legend><h3>Intensité</h3></legend>
+          <div class="presets">
+            <button v-for="(label, name) in INTENSITY" :key="name" type="button" :aria-pressed="station.settings.intensity === name" @click="set({ intensity: name })">{{ label }}</button>
+          </div>
+        </fieldset>
+        <SlowedChoice />
       </section>
 
       <section v-if="given.length" aria-labelledby="avis">
@@ -104,7 +119,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           <li v-for="{ track, until } in tired" :key="track.id">
             <Icon name="clock" :size="20" />
             <span class="names"><strong>{{ track.title }}</strong><span>De retour le {{ day(until) }}</span></span>
-            <button type="button" class="icon" :aria-label="`Laisser revenir ${track.title}`" title="La laisser revenir" @click="rested(track.id)"><Icon name="close" :size="16" /></button>
+            <button type="button" class="icon" :aria-label="`Laisser revenir ${track.title}`" title="La laisser revenir" @click="wake(track.id)"><Icon name="close" :size="16" /></button>
           </li>
         </ul>
       </section>

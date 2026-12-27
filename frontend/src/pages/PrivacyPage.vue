@@ -22,8 +22,8 @@ function forget() {
 
     <h2>Dans ce navigateur</h2>
     <p>
-      Tes réglages, tes recherches récentes, ta sélection, ton historique d’écoute et les vidéos que tu as corrigées. Ils
-      ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection et tes recherches récentes rejoignent alors ton compte.
+      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les vidéos que tu as corrigées. Ils
+      ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection, tes recherches récentes et tes profils (titres de départ, avis, réglages et titres joués) rejoignent alors ton compte.
     </p>
     <button v-if="history.length" type="button" class="button" @click="forget">Effacer mon historique d’écoute</button>
 
@@ -50,7 +50,7 @@ function forget() {
     <h2>Sur le serveur</h2>
     <p>
       Sans compte, le serveur ne garde rien sur toi : il mémorise les analyses de titres, pas qui les a demandées. Avec un
-      compte, il garde ton nom, ton adresse e-mail, ta sélection et tes recherches récentes, transmis par Google ou par
+      compte, il garde ton nom, ton adresse e-mail, ta sélection, tes recherches récentes et tes profils, transmis par Google ou par
       toi. Une session dure 60 jours. Supprimer ton compte, depuis « Mon compte », efface tout aussitôt.
     </p>
     <p>

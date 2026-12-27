@@ -1,6 +1,7 @@
 import type { ExportTrack } from './pendingExport'
 import type { StreamEvent, Suggestion } from './types'
 import type { Recent, Saved } from './useLibrary'
+import type { Shelf } from './useProfiles'
 
 /** Réponse d'erreur du serveur, avec un message prêt à afficher. */
 export class ApiError extends Error {
@@ -157,6 +158,23 @@ export async function fetchLibrary(): Promise<Library> {
 /** Enregistre par-dessus `version`. Renvoie le contenu en place si un autre appareil l'a changé entre-temps. */
 export async function saveLibrary(library: Library): Promise<Library | null> {
   const response = await fetch('/api/library', send('PUT', library))
+  if (response.status === 409) return response.json()
+  if (!response.ok) throw await failure(response)
+  return null
+}
+
+export interface Profiles extends Shelf {
+  version: number
+}
+export async function fetchProfiles(): Promise<Profiles> {
+  const response = await fetch('/api/profiles')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+/** Comme `saveLibrary`, pour les profils du mode infini. */
+export async function saveProfiles(profiles: Profiles): Promise<Profiles | null> {
+  const response = await fetch('/api/profiles', send('PUT', profiles))
   if (response.status === 409) return response.json()
   if (!response.ok) throw await failure(response)
   return null

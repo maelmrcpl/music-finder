@@ -4,76 +4,20 @@ import { load, save } from './storage'
 import type { Playable } from './types'
 import { useFull } from './useFull'
 import { useLibrary } from './useLibrary'
+import { emptyStation, isListOfHeard, MAX_OPINIONS, MAX_PLAYED, MAX_SEEDS, useProfiles, type Heard, type Settings, type Song, type Verdict } from './useProfiles'
 import { useToast } from './useToast'
 
 /** Mode infini : une écoute sans fin, qui suit les avis. */
 
-/** Avis donné sur un titre. « fini » et « passe » se déduisent de l'écoute, et comptent très peu. */
-export type Verdict = 'adore' | 'aime' | 'pas' | 'fini' | 'passe'
-export const VERDICTS: Record<Verdict, string> = {
-  adore: 'J’adore', aime: 'J’aime', pas: 'Pas pour moi', fini: 'Écouté en entier', passe: 'Passé',
-}
-export type Song = Pick<Playable, 'id' | 'title' | 'artist' | 'cover' | 'has_preview'> & { duration: number; video?: string; near?: string; discovery?: boolean }
-export interface Opinion {
-  track: Song
-  verdict: Verdict
-}
-export const DISCOVERY = { proche: 'Proche', equilibre: 'Équilibré', decouverte: 'Découverte' } as const
-/** Titres ralentis ou accélérés. */
-export const SLOWED = { pareil: 'Pareil que ma musique', oui: 'Oui', non: 'Non' } as const
-export interface Settings {
-  /** À quel point aller voir ailleurs. */
-  discovery: keyof typeof DISCOVERY
-  /** D'abord les titres et les artistes jamais croisés. */
-  fresh: boolean
-  slowed: keyof typeof SLOWED
-}
-export const usual = (): Settings => ({ discovery: 'equilibre', fresh: false, slowed: 'pareil' })
-/** Ce qu'une écoute retient : d'où elle part, ce qui a plu ou non, et ce qui a déjà été joué. */
-export interface Station {
-  seeds: Song[]
-  opinions: Opinion[]
-  played: Song[]
-  settings: Settings
-}
-interface Tired {
-  track: Song
-  until: number
-}
-
-export const MAX_SEEDS = 50
-const MAX_OPINIONS = 200
-const MAX_PLAYED = 300
 const SENT = 60 // avis envoyés : les plus récents
 const AHEAD = 6 // titres demandés à la fois
 const LOW = 2 // titres restants à partir desquels on en redemande
 const MAX_HEARD = 600
-const REST = 28 * 86_400_000 // un titre trop entendu revient au bout de quatre semaines
 
-const isSong = (v: unknown): v is Song => {
-  const s = v as Song | null
-  return !!s && Number.isSafeInteger(s.id) && typeof s.title === 'string' && typeof s.artist === 'string'
-}
-const isOpinion = (v: unknown): v is Opinion => isSong((v as Opinion | null)?.track) && Object.hasOwn(VERDICTS, (v as Opinion).verdict)
-const every = <T>(check: (v: unknown) => v is T) => (v: unknown): v is T[] => Array.isArray(v) && v.every(check)
-const isSettings = (v: unknown): v is Settings => {
-  const s = v as Settings | null
-  return !!s && Object.hasOwn(DISCOVERY, s.discovery) && typeof s.fresh === 'boolean' && Object.hasOwn(SLOWED, s.slowed)
-}
-export const isStation = (v: unknown): v is Station => {
-  const s = v as Station | null
-  return !!s && every(isSong)(s.seeds) && every(isOpinion)(s.opinions) && every(isSong)(s.played) && isSettings(s.settings)
-}
-export const emptyStation = (): Station => ({ seeds: [], opinions: [], played: [], settings: usual() })
-
-const station = ref<Station>(load('radio', isStation, emptyStation()))
-const tired = ref<Tired[]>(load('trop-entendus', every((v): v is Tired => isSong((v as Tired | null)?.track) && typeof (v as Tired).until === 'number'), []).filter((t) => t.until > Date.now()))
+const { profile, profiles, chosen, station, tired, restore, rest, wake } = useProfiles()
 /** Titres déjà passés, toutes écoutes confondues : « Surtout du nouveau » les fait reculer. */
-type Heard = Pick<Song, 'title' | 'artist'>
-const heard = ref<Heard[]>(load('entendus', every((v): v is Heard => typeof (v as Heard | null)?.title === 'string' && typeof (v as Heard).artist === 'string'), []))
+const heard = ref<Heard[]>(load('entendus', isListOfHeard, []))
 watch(heard, (value) => save('entendus', value))
-watch(station, (value) => save('radio', value), { deep: true })
-watch(tired, (value) => save('trop-entendus', value))
 
 const full = useFull()
 const library = useLibrary()
@@ -103,7 +47,7 @@ async function ask(): Promise<RadioTrack[]> {
   return fetchRadio({
     judged: [...seeds.map((t) => judged(t, 'depart')), ...opinions.slice(-SENT).map((o) => judged(o.track, o.verdict))],
     played: played.slice(-MAX_PLAYED).map(named),
-    avoid: tired.value.filter((t) => t.until > Date.now()).slice(-MAX_PLAYED).map((t) => named(t.track)),
+    avoid: tired.value.slice(-MAX_PLAYED).map((t) => named(t.track)),
     known: settings.fresh ? [...library.selection.value, ...heard.value].slice(-MAX_HEARD).map(named) : [],
     ...settings,
     count: AHEAD,
@@ -161,11 +105,12 @@ function stop() {
 /** Part de nouveaux titres. Les avis précédents ne valent que pour l'ancien départ. */
 function begin(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>)[]) {
   const before = station.value
-  station.value = { ...emptyStation(), settings: before.settings, seeds: tracks.slice(0, MAX_SEEDS).map(song) }
-  if (before.opinions.some((o) => o.verdict !== 'fini' && o.verdict !== 'passe')) {
-    show('Nouveau départ : tes avis précédents sont remis à zéro', () => {
+  station.value = { ...emptyStation(before.settings), seeds: tracks.slice(0, MAX_SEEDS).map(song) }
+  const { id, name } = profile.value
+  if (before.seeds.length) {
+    show(`Nouveau départ dans le profil « ${name} »`, () => {
       stop()
-      station.value = before
+      restore(id, before)
     })
   }
   return start()
@@ -201,7 +146,9 @@ function judge(wanted: 'adore' | 'aime' | 'pas') {
   const before = verdict.value
   note(track, before === wanted ? null : wanted)
   if (wanted === 'pas' && before !== 'pas') {
+    const { id } = profile.value
     show(`« ${track.title} » écarté, avec ce qui lui ressemble`, () => {
+      if (profile.value.id !== id) return
       note(track, before)
       void follow()
     })
@@ -214,12 +161,21 @@ function judge(wanted: 'adore' | 'aime' | 'pas') {
 function tire() {
   const track = current.value
   if (!track) return
-  tired.value = [...tired.value.filter((t) => t.track.id !== track.id), { track, until: Date.now() + REST }]
-  show(`« ${track.title} » reviendra dans quatre semaines`, () => rested(track.id))
+  rest(track)
+  show(`« ${track.title} » reviendra dans quatre semaines`, () => wake(track.id))
   advance()
   void follow()
 }
-const rested = (id: number) => (tired.value = tired.value.filter((t) => t.track.id !== id))
+
+/** Change de profil. S'il a de quoi partir et qu'une écoute est en cours, elle continue avec lui. */
+function choose(id: string) {
+  if (id === profile.value.id || !profiles.value.some((p) => p.id === id)) return
+  const playing = state.on
+  stop()
+  state.problem = ''
+  chosen.value = id
+  if (playing && station.value.seeds.length) void start()
+}
 
 /** Titre suivant, sans rien en déduire. */
 function advance() {
@@ -234,8 +190,9 @@ function forget(id: number) {
 }
 function restart() {
   const before = station.value
-  station.value = { ...emptyStation(), settings: before.settings, seeds: before.seeds }
-  show('Avis effacés, les titres de départ sont gardés', () => (station.value = before))
+  station.value = { ...emptyStation(before.settings), seeds: before.seeds }
+  const { id } = profile.value
+  show('Avis effacés, les titres de départ sont gardés', () => restore(id, before))
   if (state.on) void follow()
 }
 
@@ -254,13 +211,14 @@ watch(
     if (!id || !given.has(id)) return stop() // fermé, ou autre chose lancé
     starved = false
     const track = given.get(id)!
-    station.value.played = [...station.value.played.filter((t) => t.id !== id), track].slice(-MAX_PLAYED)
-    heard.value = [...heard.value.filter((t) => t.title !== track.title || t.artist !== track.artist), named(track)].slice(-MAX_HEARD)
+    const last = (list: Heard[], most: number) => [...list.filter((t) => t.title !== track.title || t.artist !== track.artist), named(track)].slice(-most)
+    station.value.played = last(station.value.played, MAX_PLAYED)
+    heard.value = last(heard.value, MAX_HEARD)
     if (coming.value.length <= LOW && !state.loading) void follow()
   },
 )
 
 export const useRadio = () => ({
-  station, tired, state: readonly(state), current, verdict, coming,
-  start, stop, begin, addSeed, removeSeed, set, judge, tire, rested, forget, restart, retry: follow,
+  station, state: readonly(state), current, verdict, coming,
+  start, stop, begin, addSeed, removeSeed, set, judge, tire, choose, forget, restart, retry: follow,
 })
