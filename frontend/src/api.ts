@@ -42,7 +42,7 @@ export async function fetchHealth(): Promise<Health> {
 export interface FullSources {
   youtube: string[]
   spotify: string | null
-  deezer: number
+  deezer: number | null
   /** Faux quand une source tardait : redemander donnera peut-être mieux. */
   complete?: boolean
 }

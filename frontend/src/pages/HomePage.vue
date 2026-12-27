@@ -29,7 +29,7 @@ const percent = (value: number) => Math.round(value * 100)
     <section class="pitch">
       <h1 tabindex="-1">Trouve les morceaux les plus proches de celui que tu aimes</h1>
       <p>
-        Donne un titre. Music Finder compare le son et les habitudes d’écoute de centaines d’autres, t’explique chaque
+        Donne un titre. Music Finder cherche ce que les mêmes personnes écoutent, t’explique chaque
         rapprochement et te les fait écouter ici, en entier quand une vidéo existe.
       </p>
       <SearchBox large @select="$emit('select', $event.id)" />

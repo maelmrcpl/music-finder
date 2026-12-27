@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from typing import Any
@@ -11,10 +12,11 @@ from urllib.parse import urlparse
 from ..cache import MISSING, Cache
 from ..config import DAY
 from ..http import Http, SourceError, expecting
-from ..text import clean_title, norm, same_artist, title_within
+from ..text import clean_title, norm, same_artist, same_song, song_name, speed_change, title_within, versions
 
 API = "https://api.deezer.com"
 TRACKS = "dz_track2"
+ELSEWHERE = 5 * 10**14  # à partir d'ici, nos propres identifiants : des titres absents de Deezer
 
 
 def _slim(track: dict[str, Any]) -> dict[str, Any]:
@@ -88,11 +90,23 @@ class Deezer:
         complete = {str(t["id"]): t for t in tracks if t["preview"] and t["isrc"]}
         self.cache.set_many(TRACKS, complete, 30 * DAY)
 
+    def adopt(self, video: dict[str, Any]) -> dict[str, Any]:
+        """Fiche d'un titre absent de Deezer, connu par sa seule vidéo. Elle s'utilise comme les autres, sans extrait."""
+        number = int.from_bytes(hashlib.blake2b(video["id"].encode(), digest_size=6).digest())
+        track = _slim({
+            "id": ELSEWHERE + number, "title": video["title"], "artist": {"name": video["artist"]},
+            "duration": video["duration"], "link": f"https://www.youtube.com/watch?v={video['id']}",
+        })
+        self.cache.set(TRACKS, str(track["id"]), track, 30 * DAY)
+        return track
+
     async def track(
         self, track_id: int, *, fresh_preview: bool = False, direct: bool = False
     ) -> dict[str, Any] | None:
         key = str(track_id)
         cached = self.cache.get(TRACKS, key)
+        if track_id >= ELSEWHERE:
+            return None if cached is MISSING else cached
         if cached is not MISSING and (not fresh_preview or preview_is_fresh(cached["preview"])):
             return cached
         data = await self._get(f"/track/{track_id}", direct=direct)
@@ -125,6 +139,28 @@ class Deezer:
                 if title_within(wanted, found) or title_within(found, wanted):
                     near = near or track
         return near
+
+    async def match(
+        self, artist: str, title: str, duration: int = 0, *, insist: bool = False
+    ) -> dict[str, Any] | None:
+        """Fiche d'un titre vu ailleurs : le même enregistrement. `insist` : au besoin, celui d'un autre compte."""
+        name, speed, first = song_name(title), speed_change(title), artist.split(", ")[0]
+
+        def gap(track: dict[str, Any]) -> int:
+            return abs(track["duration"] - duration) if duration and track["duration"] else 99
+
+        queries = [f"{first} {clean_title(title)} {speed}".strip()]
+        if speed and insist:  # souvent republié : la durée dit alors si la vitesse est la même
+            queries.append(f"{name} {speed}")
+        for query in queries:
+            found = [
+                t for t in await self.search(query, limit=25 if speed else 10)
+                if same_song(song_name(t["title"]), name) and versions(t["title"]) == versions(title)
+                and speed_change(t["title"]) == speed and (gap(t) <= 3 or same_artist(t["artist"], artist))
+            ]
+            if found:
+                return min(found, key=lambda t: (not t["preview"], gap(t) > 3, not same_artist(t["artist"], artist)))
+        return None
 
     async def related_artists(self, artist_id: int, limit: int = 12) -> list[dict[str, Any]]:
         async def produce() -> list[dict[str, Any]]:

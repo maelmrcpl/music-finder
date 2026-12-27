@@ -20,7 +20,7 @@ const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
 const emit = defineEmits<{ source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
+const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder()
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
@@ -38,7 +38,7 @@ const visible = computed(() => ranked.value.slice(0, shown.value))
 const busy = computed(() => status.value === 'loading' || status.value === 'refining')
 const progressRatio = computed(() => (progress.value.total ? progress.value.done / progress.value.total : 0))
 const savedSource = computed(() => !!source.value && selectedIds.value.has(source.value.id))
-const silent = computed(() => CRITERIA.every((c) => settings.weights[c] === 0))
+const silent = computed(() => CRITERIA.every((c) => weights.value[c] === 0))
 const tally = computed(() => {
   const compared = stats.value?.compared ?? 0
   if (!settings.perArtist || ranked.value.length >= compared) return `${compared} titres`
@@ -269,7 +269,7 @@ defineExpose({ move, listen, save, queue, whole })
           <span v-if="filters" class="count">{{ filters }} filtre{{ filters > 1 ? 's' : '' }}</span>
           <Icon name="chevron" class="chevron" :size="18" />
         </summary>
-        <WeightControls :settings="settings" :source-artist="[...new Set(sources.map((s) => s.artist))].join(' et ') || 'l’artiste de départ'" />
+        <WeightControls :settings="settings" :weights="weights" :listening="listening" :source-artist="[...new Set(sources.map((s) => s.artist))].join(' et ') || 'l’artiste de départ'" />
       </details>
     </aside>
 
@@ -334,7 +334,8 @@ defineExpose({ move, listen, save, queue, whole })
             :key="entry.track.id"
             :entry="entry"
             :sources="sources"
-            :weights="settings.weights"
+            :weights="weights"
+            :listening="listening"
             :fresh="added?.has(entry.track.id)"
             :open="openRow === entry.track.id"
             :refining="status === 'refining'"
@@ -366,13 +367,13 @@ defineExpose({ move, listen, save, queue, whole })
       </button>
       <div v-if="ranked.length <= shown && status === 'done' && !silent && stats?.more" class="deeper">
         <button type="button" class="button" :disabled="deepening" @click="deepen(ids)">
-          <span v-if="deepening" class="spinner" /><Icon v-else name="search" :size="18" />{{ deepening ? 'Écoute en cours' : 'Chercher plus loin' }}
+          <span v-if="deepening" class="spinner" /><Icon v-else name="search" :size="18" />{{ deepening ? 'Recherche en cours' : 'Chercher plus loin' }}
         </button>
         <p v-if="deepening" class="hint" role="status">
-          {{ progress.total ? `${progress.done} titres écoutés sur ${progress.total}` : 'Recherche d’autres candidats' }}
+          {{ progress.total ? `${progress.done} titres écoutés sur ${progress.total}` : 'Comparaison d’autres titres' }}
         </p>
         <p v-else-if="trouble" class="hint" role="alert">{{ trouble }}</p>
-        <p v-else-if="!found" class="hint">Écoute d’autres candidats et les ajoute à cette liste.</p>
+        <p v-else-if="!found" class="hint">Compare d’autres titres et les ajoute à cette liste.</p>
       </div>
       <p v-if="filters && ranked.length > 5 && ranked.length <= shown" class="filtered">
         Fin des titres filtrés.

@@ -21,7 +21,7 @@ from .accounts import Store, StoreError
 from .audio.pool import AudioPool
 from .broadcast import Interrupted
 from .cache import Cache
-from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
+from .config import ALLOWED_HOSTS, AUDIO_ANALYSIS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
 from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
@@ -39,7 +39,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     http, cache, pool = Http(), Cache(DATA_DIR / "cache.sqlite"), AudioPool()
     if removed := cache.trim(CACHE_MAX_MB * 1_000_000, compact=True):
         log.info("Cache allégé de %d entrées", removed)
-    if not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
+    if AUDIO_ANALYSIS and not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
         pool.start()
     app.state.store = Store(DATABASE_URL) if DATABASE_URL else None
     app.state.finder = Finder(http, cache, pool, app.state.store)
@@ -202,8 +202,7 @@ async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, 
         raise HTTPException(404, str(exc)) from None
     except (TooBusy, Interrupted) as exc:
         raise HTTPException(503, str(exc)) from None
-    ranked = sorted(tracks.values(), key=lambda t: -t["score"])
-    return {"source": sources[0], "sources": sources, "tracks": ranked, "stats": last.get("stats"), "warnings": last.get("warnings", [])}
+    return {"source": sources[0], "sources": sources, "tracks": list(tracks.values()), "stats": last.get("stats"), "warnings": last.get("warnings", [])}
 
 
 @app.get("/api/preview/{track_id}")

@@ -1,7 +1,7 @@
 """Écoute intégrale : retrouve chaque titre chez les services dont le lecteur officiel peut s'intégrer au site.
 
 Rien n'est téléchargé ni relayé par le serveur : il ne donne que des identifiants, et chaque service joue
-le titre dans son propre lecteur. Aucune page de YouTube n'est aspirée : les vidéos viennent de Wikidata et de
+le titre dans son propre lecteur. Les vidéos viennent des radios de YouTube Music, sinon de Wikidata et de
 MusicBrainz (données libres), puis de l'API officielle si une clé est configurée.
 """
 
@@ -20,9 +20,10 @@ from .accounts import Store, StoreError
 from .cache import MISSING, Cache
 from .config import DAY
 from .http import Http, SourceError, expecting
-from .sources.deezer import Deezer
+from .sources.deezer import ELSEWHERE, Deezer
 from .sources.links import matches_video, parse_link
 from .sources.musicbrainz import MusicBrainz
+from .sources.radios import Radios
 from .sources.reccobeats import ReccoBeats
 from .sources.wikidata import Wikidata
 from .text import versions
@@ -47,12 +48,12 @@ class Postponed(SourceError):
 class FullTracks:
     def __init__(
         self, http: Http, cache: Cache, deezer: Deezer, reccobeats: ReccoBeats, musicbrainz: MusicBrainz,
-        *, youtube_key: str = "", store: Store | None = None,
+        *, youtube_key: str = "", store: Store | None = None, radios: Radios | None = None,
     ):
         self.http, self.cache = http, cache
         self.deezer, self.reccobeats, self.musicbrainz = deezer, reccobeats, musicbrainz
         self.wikidata = Wikidata(http, cache)
-        self.youtube_key, self.store = youtube_key, store
+        self.youtube_key, self.store, self.radios = youtube_key, store, radios
         self._paused_until = 0.0
         self._warming: set[asyncio.Task] = set()
         self._searching: dict[str, asyncio.Task] = {}
@@ -69,7 +70,8 @@ class FullTracks:
         if track is None:
             return None
         (youtube, complete), spotify = await asyncio.gather(self._youtube(track, who), self._spotify(track))
-        return {"youtube": youtube, "spotify": spotify, "deezer": track_id, "complete": complete}
+        deezer = track_id if track_id < ELSEWHERE else None
+        return {"youtube": youtube, "spotify": spotify, "deezer": deezer, "complete": complete}
 
     async def known_videos(self, track_id: int) -> list[str]:
         """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
@@ -78,6 +80,17 @@ class FullTracks:
             return (await self._youtube(track, None))[0] if track else []
         except SourceError:
             return []
+
+    def learn(self, videos: dict[int, str]) -> None:
+        """Retient la vidéo des titres venus des radios : il n'y aura plus à la chercher."""
+        self.cache.set_many("radio_video", {str(i): video for i, video in videos.items()}, KEEP)
+        saved = self.cache.get_many("full_videos", [self._key(i) for i in videos])
+        # Un « introuvable » noté avant de la connaître ne vaut plus.
+        self.cache.set_many("full_videos", {key: None for key, old in saved.items() if not old["videos"]}, -1)
+
+    def learned(self, track_id: int) -> str | None:
+        video = self.cache.get("radio_video", str(track_id))
+        return None if video is MISSING else video
 
     def prepare(self, artist_ids: list[int]) -> None:
         """Demande d'avance les vidéos des artistes affichés : l'écoute partira sans attendre."""
@@ -105,10 +118,13 @@ class FullTracks:
 
     # ------------------------------------------------------------------ YouTube
 
+    def _key(self, track_id: int) -> str:
+        # La clé d'API change ce que l'on peut trouver : l'activer relance les recherches sans résultat.
+        return f"{int(bool(self.youtube_key))}|{track_id}"
+
     async def _youtube(self, track: dict[str, Any], who: str | None) -> tuple[list[str], bool]:
         """Vidéos du titre, et faux si la recherche n'est pas finie : elle continue, et servira la prochaine fois."""
-        # La clé change ce que l'on peut trouver : l'activer relance les recherches sans résultat.
-        key = f"{int(bool(self.youtube_key))}|{track['id']}"
+        key = self._key(track["id"])
         saved = self.cache.get("full_videos", key)
         if saved is not MISSING:
             return saved["videos"], saved["complete"]
@@ -123,14 +139,16 @@ class FullTracks:
 
     async def _search(self, track: dict[str, Any], key: str, who: str | None) -> tuple[list[str], bool]:
         kept = await self._recall(key)
-        if kept is not None:
+        if kept is not None and (kept[0] or not self.learned(track["id"])):
             videos, seconds = kept
             self.cache.set("full_videos", key, {"videos": videos, "complete": True}, min(seconds, DAY))
             return videos, True
         complete = True  # faux si une source n'a pas répondu : on ne conclut pas à une absence
         postponed = False
         found: list[str] = []
-        for search in (self._from_wikidata, self._from_musicbrainz, lambda t: self._from_youtube(t, who)):
+        for search in (
+            self._from_radios, self._from_wikidata, self._from_musicbrainz, lambda t: self._from_youtube(t, who)
+        ):
             try:
                 found, sure = await self._checked(track, await search(track))
                 complete &= sure
@@ -149,6 +167,14 @@ class FullTracks:
         if found or (complete and self.youtube_key):  # une absence aussi a coûté une recherche
             self._spawn(self._keep(key, found, ttl))
         return found, complete or bool(found)
+
+    async def _from_radios(self, track: dict[str, Any]) -> list[str]:
+        if video := self.learned(track["id"]):
+            return [video]
+        if not self.radios or not self.radios.enabled:
+            return []
+        found = await self.radios.locate(track["artist"], track["title"], track["duration"])
+        return [found["id"]] if found else []
 
     async def _from_wikidata(self, track: dict[str, Any]) -> list[str]:
         if not track["artist_id"]:

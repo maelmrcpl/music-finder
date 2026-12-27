@@ -15,11 +15,11 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 ## Ce que l'outil propose
 
 - Titres entiers dans le lecteur officiel de YouTube, avec Spotify et Deezer en relais, écoute continue, reprise et historique.
-- Recherche à partir d'un, deux ou trois titres à la fois, puis « Chercher plus loin » pour dépasser les 60 premiers.
+- Recherche à partir d'un, deux ou trois titres à la fois, puis « Chercher plus loin » pour dépasser les 30 premiers.
 - Article complet sur chaque artiste, à lire sur place pendant l'écoute.
 - Résultats progressifs, triés en direct par cinq curseurs et des préréglages (tempo, mix DJ, ambiance, texture).
-- Détail de chaque rapprochement : raisons, radar et formes d'onde des deux extraits.
-- Lecteur avec comparaison au même instant, volume égalisé et enchaînement des extraits.
+- Détail de chaque rapprochement : raisons et radar, avec les formes d'onde si les extraits sont analysés.
+- Lecteur avec comparaison au même instant et enchaînement des extraits.
 - Filtres : popularité, tempo assez proche pour mixer (±6 %), tonalité compatible, titres par artiste.
 - Sélection conservée dans le navigateur, ou dans un compte Google pour la retrouver sur chaque appareil.
 - Création de playlists Spotify, YouTube et SoundCloud, depuis les résultats ou la sélection. Pour Deezer et Apple Music, l'outil guide vers un service de transfert. Export en texte et en CSV.
@@ -28,20 +28,22 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 ## Comment ça marche
 
 1. **Résolution** : un texte ou un lien Deezer, Spotify ou YouTube devient un titre Deezer avec son ISRC.
-2. **Candidats** (200 à 400) : co-écoutes ListenBrainz, playlists Deezer qui contiennent le titre, artistes proches, Last.fm si la clé est présente. Reprises, karaokés, versions traduites et autres versions du même titre sont écartés, d'après leur nom puis à l'oreille.
-3. **Présélection** de 60 titres : les meilleurs au global, puis les meilleurs de chaque critère et des titres peu connus.
-4. **Écoute** des extraits de 30 s : descripteurs librosa et embedding Discogs-EffNet. Les MP3 ne sont pas conservés.
+2. **Radios** : la radio YouTube Music d'un titre dit avec quoi les gens l'écoutent. On lit celle du départ, celles de ses 12 premiers voisins, puis celles des 45 titres les plus cités, et on les compare à celle du départ. Deux titres dont les radios se recoupent ont le même public, même s'ils ne se citent pas.
+3. **Fiches** : les 30 plus proches, une version par chanson, sont cherchés sur Deezer pour la pochette et l'extrait. Un titre absent de Deezer est gardé avec sa seule vidéo.
+4. **Mesures** : tempo, tonalité et ambiance d'après ReccoBeats, tags d'après ListenBrainz.
 5. **Score**, recalculé dans le navigateur à chaque mouvement de curseur.
+
+Sous 30 titres trouvés, ou si YouTube Music ne répond pas, les autres sources prennent le relais (200 à 400 candidats) : co-écoutes ListenBrainz, playlists Deezer qui contiennent le titre, artistes proches, Last.fm si la clé est présente. Reprises, karaokés, versions traduites et autres versions du même titre sont toujours écartés. Les versions ralenties ou accélérées ne sont proposées que si un titre de départ en est une.
 
 | Critère | Mesure | Poids par défaut |
 |---|---|---|
-| Tempo | Écart de BPM en octaves ; 75 et 150 BPM valent 0,92 | 10 % |
-| Tonalité | Distance sur la roue de Camelot | 5 % |
-| Ambiance | Distance pondérée sur énergie, danse, positivité, acoustique, instrumental, parole | 15 % |
-| Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 40 % |
-| Affinités | Tags TF-IDF, co-écoutes et playlists | 30 % |
+| Tempo | Écart de BPM en octaves ; 75 et 150 BPM valent 0,92 | 0 % |
+| Tonalité | Distance sur la roue de Camelot | 0 % |
+| Ambiance | Distance pondérée sur énergie, danse, positivité, acoustique, instrumental, parole | 5 % |
+| Texture sonore | Cosinus : 80 % embedding, 20 % MFCC, contraste, brillance et rythme | 10 %, si les extraits sont écoutés |
+| Affinités | Recoupement des radios ; à défaut, tags TF-IDF, co-écoutes et playlists | 85 % |
 
-Ces poids viennent d'une mesure sur 12 recherches et 565 titres : à quel point chaque critère, seul, reconnaît les titres réellement écoutés avec celui de départ (0,5 = hasard). Affinités 0,69 ; texture 0,61 ; tempo, tonalité et ambiance 0,50.
+Ces poids viennent de 27 titres de départ comparés à des playlists humaines. Accord avec les radios seules : 0,512. En ajoutant la texture : 0,517, un écart bien plus petit que l'erreur de mesure (0,04). L'écoute des extraits est donc coupée par défaut : ni carte graphique ni gros serveur, environ une seconde de processeur par recherche. `AUDIO_ANALYSIS=1` la rallume, avec les formes d'onde.
 
 Avec plusieurs titres de départ, chaque critère vaut 60 % de la moyenne et 40 % du lien le plus faible : la copie d'un seul des titres ne passe pas devant.
 
@@ -51,11 +53,11 @@ Avec plusieurs titres de départ, chaque critère vaut 60 % de la moyenne et 40 
 
 Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant, et le lecteur officiel du service joue le titre dans la page.
 
-1. **YouTube** : la vidéo officielle vient de Wikidata, puis de MusicBrainz, puis de l'API YouTube si `YOUTUBE_API_KEY` est renseignée. Chaque vidéo est vérifiée (elle existe, son auteur permet l'intégration, ce n'est ni un concert ni un remix).
+1. **YouTube** : la vidéo est celle qu'a donnée la radio. Sinon, elle est cherchée sur YouTube Music, puis dans Wikidata, MusicBrainz et l'API YouTube si `YOUTUBE_API_KEY` est renseignée. Chaque vidéo est vérifiée (elle existe, son auteur permet l'intégration, ce n'est ni un concert ni un remix).
 2. **Spotify**, puis **Deezer** : en entier pour qui est connecté chez eux dans son navigateur, 30 secondes sinon.
 3. L'utilisateur peut coller lui-même le lien de la bonne vidéo. Son navigateur la retient.
 
-Sans clé YouTube, environ un titre sur trois a une vidéo, et jusqu'à sept sur dix pour les plus connus. Pour couvrir presque tout, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
+Presque tous les titres ont ainsi une vidéo, sans clé. Sans les radios (`YOUTUBE_RADIOS=0`), environ un titre sur trois. Pour couvrir le reste, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
 
 Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisateur, le lecteur YouTube fait au moins 200 px de haut, n'est jamais recouvert et ne joue jamais caché. Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser. Cette page garde la même origine que le site : le script de Spotify reçoit donc la même confiance que celui de YouTube.
 
@@ -63,6 +65,7 @@ Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisa
 
 | Source | Usage | Clé |
 |---|---|---|
+| YouTube Music | Radios des titres, vidéos (API non officielle, [ytmusicapi](https://github.com/sigma67/ytmusicapi)) | non |
 | Deezer | Recherche, extraits, playlists, artistes proches | non |
 | ReccoBeats | BPM, tonalité, ambiance | non |
 | ListenBrainz Labs | Co-écoutes, tags, identifiants | non |
@@ -136,7 +139,8 @@ cd frontend && npm test && npm run dev
 - `backend/app/scoring/engine.py` : formules de score (la moyenne finale est aussi dans `frontend/src/scoring.ts`)
 - `backend/app/fulltracks.py` : où écouter chaque titre en entier
 - `frontend/src/useFull.ts` et `frontend/src/full/` : file d'écoute et lecteurs officiels
-- `backend/app/audio/` : analyse des extraits et calibration
+- `backend/app/sources/radios.py` : lecture des radios et proximité entre deux titres
+- `backend/app/audio/` : analyse des extraits et calibration, si `AUDIO_ANALYSIS=1`
 - `backend/app/sources/` : une source externe par fichier
 - `backend/app/user_api.py` : connexion, sélection synchronisée et export (`accounts.py`, `oauth.py`, `exports.py`)
 - `data/cache.sqlite` : cache local, supprimable sans risque
@@ -152,4 +156,6 @@ Recalibrer le score de texture sur un nouvel échantillon :
 - Usage non commercial en l'état : le modèle Discogs-EffNet (MTG, Universitat Pompeu Fabra) est sous licence CC BY-NC-SA 4.0. Avant toute publicité ou offre payante : obtenir sa licence commerciale ou le remplacer, l'accord de Deezer pour les extraits et les pochettes, un palier payant chez MetaBrainz et Vercel, et des mentions légales nominatives.
 - YouTube interdit de faire payer l'accès à son lecteur et de placer des publicités dessus. Une offre payante doit vendre autre chose que l'écoute.
 - La tonalité estimée localement est exacte dans 42 % des cas et compatible dans 73 % (160 titres comparés à ReccoBeats). C'est pourquoi elle pèse peu.
-- Les titres très peu écoutés ont peu de candidats.
+- Les titres très peu écoutés ont peu de candidats, et YouTube complète alors leur radio avec des tubes du moment.
+- L'accès aux radios de YouTube Music n'est pas documenté par YouTube : il peut changer ou être refusé à un hébergeur. La recherche revient alors aux autres sources, avec un avertissement.
+- Un titre absent de Deezer a un identifiant propre à ce serveur, gardé 30 jours dans le cache : au-delà, ou si le cache est effacé, il ne se relit plus depuis une sélection.

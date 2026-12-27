@@ -117,9 +117,9 @@ class Http:
                     source.removesuffix("_direct"), f"requête refusée (HTTP {response.status_code})",
                     response.status_code, body=response.text[:2000],
                 )
-            self._mark(source, None)
+            self.mark(source, None)
             return response
-        self._mark(source, error)
+        self.mark(source, error)
         raise SourceError(source.removesuffix("_direct"), error, body=body)
 
     async def download(self, source: str, url: str, max_bytes: int) -> bytes:
@@ -147,9 +147,9 @@ class Http:
             except (httpx.HTTPError, httpx.InvalidURL) as exc:
                 error = f"injoignable ({type(exc).__name__})"
                 continue
-            self._mark(source, None)
+            self.mark(source, None)
             return bytes(data)
-        self._mark(source, error)
+        self.mark(source, error)
         raise SourceError(source, error)
 
     async def json(self, source: str, url: str, *, method: str = "GET", **kwargs: Any) -> Any:
@@ -157,10 +157,10 @@ class Http:
         try:
             return response.json()
         except ValueError:
-            self._mark(source, "réponse illisible")
+            self.mark(source, "réponse illisible")
             raise SourceError(source.removesuffix("_direct"), "réponse illisible") from None
 
-    def _mark(self, source: str, error: str | None) -> None:
+    def mark(self, source: str, error: str | None) -> None:
         source = source.removesuffix("_direct")
         self.health[source] = {"ok": error is None, "error": error, "at": time.time()}
 

@@ -48,6 +48,28 @@ def test_imitations():
     assert text.is_imitation("Karaoke Hits Band", "Hello")
     assert text.is_imitation("歌っちゃ王", "Lemon [カラオケ]")
     assert not text.is_imitation("Adele", "Hello")
+    assert text.is_imitation("X", "Hello (Slowed)") and not text.is_imitation("X", "Hello (Slowed)", speed_allowed=True)
+    assert text.is_imitation("X", "Hello (Karaoke Slowed)", speed_allowed=True)
+
+
+@pytest.mark.parametrize("title, name, speed", [
+    ("PRAYER IN C (Hardtekk Slowed)", "prayer in c", "slowed"), ("Heaven - Hyper Slow", "heaven", "slowed"),
+    ("Mr. Saxobeat Hypertechno Sped Up", "mr saxobeat", "sped up"), ("(Slowed) [Heaven]", "heaven", "slowed"),
+    ("Best Part (feat. H.E.R.)", "best part", ""), ("Slow Dancing in the Dark", "slow dancing in the dark", ""),
+    ("Money (2011 Remastered Version)", "money", ""), ("アイドル", "アイドル", ""), ("!!!", "!!!", ""),
+])
+def test_nom_et_vitesse_d_une_version(title, name, speed):
+    assert (text.song_name(title), text.speed_change(title)) == (name, speed)
+
+
+def test_meme_chanson():
+    assert text.same_song("the fox and the farmer", "the farmer and the fox")
+    assert text.same_song("around the world", "around the world la la la")
+    assert not text.same_song("crazy", "crazy in love") and not text.same_song("hello", "home")
+
+
+def test_un_titre_ralenti_n_est_pas_l_original():
+    assert text.song_key("A", "Hello (Slowed)") != text.song_key("A", "Hello") == text.song_key("A", "Hello [Remastered]")
 
 
 @pytest.mark.parametrize("url, expected", [

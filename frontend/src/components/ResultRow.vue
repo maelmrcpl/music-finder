@@ -11,7 +11,7 @@ import RadarChart from './RadarChart.vue'
 import ScoreBar from './ScoreBar.vue'
 import WaveCompare from './WaveCompare.vue'
 
-const props = defineProps<{ entry: Ranked; sources: Track[]; weights: Weights; fresh?: boolean; open: boolean; refining: boolean; unmeasured?: boolean; canAdd?: boolean }>()
+const props = defineProps<{ entry: Ranked; sources: Track[]; weights: Weights; fresh?: boolean; open: boolean; refining: boolean; listening: boolean; unmeasured?: boolean; canAdd?: boolean }>()
 defineEmits<{ toggle: []; explore: [id: number]; listen: [track: Track]; add: [id: number]; artist: [id: number] }>()
 
 const { selectedIds, toggleSaved } = useLibrary()
@@ -41,7 +41,10 @@ const current = computed(
   () => full.track?.id === track.value.id || state.track?.id === track.value.id || (props.sources.some((s) => s.id === state.track?.id) && state.queued === track.value.id),
 )
 const percent = (value: number) => Math.round(value * 100)
+const shown = computed(() => CRITERIA.filter((c) => props.listening || c !== 'texture'))
+const elsewhere = computed(() => track.value.link.startsWith('https://www.youtube.com/'))
 const fame = computed(() => {
+  if (elsewhere.value) return 'Absent de Deezer'
   const p = track.value.popularity
   return p >= 0.8 ? 'Parmi les plus écoutés sur Deezer' : p >= 0.4 ? 'Bien écouté sur Deezer' : 'Moins écouté sur Deezer'
 })
@@ -74,7 +77,7 @@ const fame = computed(() => {
           <span v-if="track.camelot" :title="track.key ?? undefined">{{ track.camelot }}</span>
         </span>
         <span class="score">
-          <span class="number" :class="{ provisional: refining }" :title="refining ? 'Score provisoire, avant l’écoute de l’extrait' : undefined">
+          <span class="number" :class="{ provisional: refining }" :title="refining ? 'Score provisoire, mesures en cours' : undefined">
             {{ unmeasured ? '…' : percent(entry.score) }}
           </span>
           <span class="gauge">
@@ -124,7 +127,7 @@ const fame = computed(() => {
         <p class="key match"><span>{{ track.title }}</span></p>
       </div>
       <dl class="criteria">
-        <div v-for="c in CRITERIA" :key="c" :data-criterion="c">
+        <div v-for="c in shown" :key="c" :data-criterion="c">
           <dt><span class="swatch" />{{ CRITERION_INFO[c].label }}</dt>
           <dd class="text">
             <template v-if="c === 'texture' && !track.analysed && refining">Écoute de l’extrait en cours</template>
@@ -157,7 +160,7 @@ const fame = computed(() => {
         <button type="button" class="text-button" @click="$emit('artist', track.id)">
           <Icon name="book" :size="18" />Lire sur l’artiste
         </button>
-        <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }} (ouvre Deezer)</a>
+        <a class="hint" :href="track.link" target="_blank" rel="noopener noreferrer">{{ fame }} (ouvre {{ elsewhere ? 'YouTube' : 'Deezer' }})</a>
       </div>
     </div>
   </li>

@@ -145,7 +145,8 @@ const video = () => {
 const idFor = (service: Service): string | null => {
   if (!state.sources) return null
   if (service === 'youtube') return video()
-  return service === 'spotify' ? state.sources.spotify : String(state.sources.deezer)
+  if (service === 'spotify') return state.sources.spotify
+  return state.sources.deezer ? String(state.sources.deezer) : null
 }
 const available = computed(() => ORDER.filter((service) => !!idFor(service)))
 

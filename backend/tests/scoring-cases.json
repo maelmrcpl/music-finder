@@ -1,6 +1,17 @@
 [
   {
-    "name": "tout mesuré, poids par défaut",
+    "name": "poids par défaut, sans écoute des extraits : la texture sort du calcul",
+    "defaults": true,
+    "weights": {"tempo": 0, "harmony": 0, "mood": 5, "texture": 10, "culture": 85},
+    "criteria": {
+      "tempo": {"score": 1, "confidence": 1}, "harmony": {"score": 1, "confidence": 1},
+      "mood": {"score": 0.8, "confidence": 1}, "texture": {"score": 0, "confidence": 0},
+      "culture": {"score": 0.6, "confidence": 1}
+    },
+    "expected": 0.5866666667
+  },
+  {
+    "name": "tout mesuré",
     "weights": {"tempo": 20, "harmony": 15, "mood": 25, "texture": 25, "culture": 15},
     "criteria": {
       "tempo": {"score": 1, "confidence": 1}, "harmony": {"score": 0.5, "confidence": 1},

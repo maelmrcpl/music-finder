@@ -15,6 +15,7 @@ from backend.app.fulltracks import FullTracks
 from backend.app.http import Http, SourceError
 from backend.app.sources.deezer import Deezer
 from backend.app.sources.musicbrainz import MusicBrainz
+from backend.app.sources.radios import Radios
 from backend.app.sources.reccobeats import ReccoBeats
 from backend.app.sources.wikipedia import sections
 from backend.tests.test_pipeline import make  # noqa: F401
@@ -209,6 +210,28 @@ async def test_resultats_partages_par_la_base(build, tmp_path):
     store.keep("vieux", 1, -1)
     assert store.recall("vieux") is None
     store.close()
+
+
+async def test_video_venue_des_radios_jamais_cherchee(build):
+    full, web = build()
+    assert (await full.find(7))["youtube"] == []
+    full.learn({7: OFFICIAL})
+    before = len(web.calls)
+    assert (await full.find(7))["youtube"] == [OFFICIAL], "l'absence notée avant ne compte plus"
+    assert set(web.calls[before:]) == {"www.youtube.com"} and await full.known_videos(7) == [OFFICIAL]
+
+
+async def test_video_des_radios_non_integrable_relayee(build):
+    full, _ = build(wikidata=[("Chanson", OFFICIAL)])
+    full.learn({7: BLOCKED})
+    assert (await full.find(7))["youtube"] == [OFFICIAL]
+
+
+async def test_video_cherchee_sur_youtube_music(build):
+    full, web = build()
+    full.radios = Radios(full.http, full.cache)
+    full.radios._search = lambda _: [{"videoId": OFFICIAL, "title": "Chanson", "artists": [{"name": "Groupe"}], "duration": "3:20"}]
+    assert (await full.find(7))["youtube"] == [OFFICIAL] and "query.wikidata.org" not in web.calls
 
 
 async def test_titre_inconnu(build):

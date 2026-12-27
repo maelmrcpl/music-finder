@@ -45,7 +45,7 @@ function forget() {
     <p v-else>Tu n’as donné ton accord à aucun lecteur pour l’instant.</p>
 
     <h2>Extraits et pochettes</h2>
-    <p>Pour comparer les titres, le serveur écoute lui aussi les extraits, puis les efface. Dans ton navigateur, ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP.</p>
+    <p>Si le serveur est réglé pour écouter les extraits, il les efface aussitôt comparés. Dans ton navigateur, ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP.</p>
 
     <h2>Sur le serveur</h2>
     <p>
