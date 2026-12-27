@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { fetchInvitation } from '../api'
+import CopyLink from '../components/CopyLink.vue'
 import GoogleButton from '../components/GoogleButton.vue'
 import Icon from '../components/Icon.vue'
 import { useAccount } from '../useAccount'
@@ -10,6 +12,12 @@ const { available, user, state, sync, signOut, remove } = useAccount()
 const { selection } = useLibrary()
 const confirming = ref(false)
 const busy = ref(false)
+const invited = ref<{ code: string; count: number } | null>(null)
+const inviteLink = computed(() => `${location.origin}/?parrain=${invited.value?.code}`)
+watch(() => user.value?.id, async (id) => {
+  invited.value = null
+  if (id) invited.value = await fetchInvitation().catch(() => null) // sans réponse, le reste de la page suffit
+}, { immediate: true })
 
 async function run(action: () => Promise<void>) {
   busy.value = true
@@ -40,6 +48,14 @@ async function run(action: () => Promise<void>) {
           </button>
           <button type="button" class="button" :disabled="busy" @click="run(signOut)">Me déconnecter</button>
         </div>
+      </div>
+      <div v-if="invited" class="message">
+        <h2>Inviter</h2>
+        <p>
+          Donne ce lien à tes proches.
+          {{ invited.count ? `${invited.count} compte${invited.count > 1 ? 's' : ''} créé${invited.count > 1 ? 's' : ''} avec lui.` : 'Aucun compte créé avec lui pour l’instant.' }}
+        </p>
+        <CopyLink :link="inviteLink" label="Ton lien d’invitation" />
       </div>
       <button v-if="!confirming" type="button" class="text-button danger" @click="confirming = true">
         <Icon name="trash" :size="16" />Supprimer mon compte

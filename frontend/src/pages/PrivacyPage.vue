@@ -54,6 +54,15 @@ function forget() {
       toi. Une session dure 60 jours. Supprimer ton compte, depuis « Mon compte », efface tout aussitôt.
     </p>
     <p>
+      Un lien de partage contient les titres, le nom que tu lui donnes et les réglages du mode infini. Il ne dit pas qui
+      l’a créé et ne contient pas tes avis. Toute personne qui a le lien peut l’ouvrir ; il disparaît au bout d’un an.
+    </p>
+    <p>
+      Lien d’invitation : le serveur garde ton code et la liste des comptes créés avec lui, pour les compter. Tu vois
+      leur nombre, jamais leur nom. Si tu arrives par un tel lien, son code reste un mois au plus dans ton navigateur, et
+      ne sert que si tu crées un compte.
+    </p>
+    <p>
       Le site est hébergé par Vercel et les comptes sont enregistrés dans une base Neon. Ces deux sociétés traitent ces
       données pour faire fonctionner le site. Vercel voit ton adresse IP, qui sert aussi à limiter les demandes trop
       nombreuses, sans être enregistrée par Music Finder.

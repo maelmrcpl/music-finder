@@ -2461,6 +2461,38 @@ kbd {
   justify-self: start;
 }
 
+/* Lien à copier */
+.copy-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  max-width: 520px;
+}
+.copy-link input {
+  height: 40px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+}
+.sharing {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.sharing .copy-link {
+  width: 100%;
+}
+.actions .sharing:has(.copy-link) {
+  flex: 1 0 100%;
+  order: 1;
+}
+.heading .actions > .primary {
+  order: -1;
+}
+
 /* Petite fenêtre au premier plan */
 .mini-window {
   margin: 0;

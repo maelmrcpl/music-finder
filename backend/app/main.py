@@ -29,6 +29,7 @@ from .sources.links import looks_like_url, parse_link
 from .text import clean_title, is_imitation, original_artist, same_artist
 from .radio_api import Slowed
 from .radio_api import router as radio_router
+from .share_api import router as share_router
 from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
@@ -60,6 +61,7 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 app.add_middleware(SecurityHeaders)
 app.include_router(user_router)
 app.include_router(radio_router)
+app.include_router(share_router)
 
 
 MAX_ID = 10**15

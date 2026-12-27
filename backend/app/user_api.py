@@ -59,12 +59,12 @@ def _service(request: Request, name: str) -> Service:
 
 
 @router.get("/connect/{name}")
-async def connect(request: Request, name: str, then: str = "/") -> RedirectResponse:
+async def connect(request: Request, name: str, then: str = "/", parrain: str = "") -> RedirectResponse:
     """Envoie vers la page d'autorisation du service. `then` : page de l'application où revenir."""
     service = _service(request, name)
     if not re.fullmatch(r"/(?:\?[\w=&%.-]*)?", then):
         raise HTTPException(422, "Demande invalide.")
-    flow = Flow(name, then)
+    flow = Flow(name, then, parrain if re.fullmatch(r"[\w-]{8}", parrain) else "")
     response = RedirectResponse(authorization_url(service, flow, _redirect_uri(request, name)), 302)
     _set_cookie(request, response, FLOW_COOKIE, flow.pack(), 600, "/api/connect")
     return response
@@ -85,7 +85,7 @@ async def connected(request: Request, name: str, code: str = "", state: str = ""
         tokens = await exchange(request.app.state.finder.http, service, flow, code, _redirect_uri(request, name))
         if name == "google":
             person = identity(tokens, service.client_id, flow.nonce)
-            token = await run_in_threadpool(_store(request).sign_in, person["sub"], person["email"], person["name"])
+            token = await run_in_threadpool(_store(request).sign_in, person["sub"], person["email"], person["name"], flow.invitation)
     except (SourceError, StoreError) as exc:
         log.warning("Connexion %s refusée : %s %s", name, exc, getattr(exc, "body", "")[:300])
         return _back(flow.then, probleme="echec")
@@ -135,6 +135,12 @@ Person = Annotated[dict[str, str], Depends(_signed_in)]
 def me(request: Request) -> dict[str, Any]:
     available = _store(request) is not None and SERVICES["google"].ready
     return {"available": available, "user": _person(request) if available else None}
+
+
+@router.get("/invitation")
+def invitation(request: Request, person: Person) -> dict[str, Any]:
+    """Code de parrainage de la personne, et combien de comptes il a amenés. Rien n'est donné en échange."""
+    return _store(request).invitation(person["id"])
 
 
 @router.post("/logout")

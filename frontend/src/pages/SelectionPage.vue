@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import PlayButton from '../components/PlayButton.vue'
+import ShareButton from '../components/ShareButton.vue'
 import { asCsv, asText, download } from '../exports'
 import type { ExportRequest } from '../pendingExport'
 import { useAccount } from '../useAccount'
@@ -45,6 +46,7 @@ async function copy() {
         <button type="button" class="button" @click="$emit('export', { name: 'Ma sélection Music Finder', tracks: selection })">
           <Icon name="playlist" :size="18" />Créer une playlist
         </button>
+        <ShareButton kind="selection" name="Sélection partagée" :tracks="selection" />
         <details ref="menu" class="menu-more" @toggle="menu?.open && menu.lastElementChild?.scrollIntoView({ block: 'nearest' })" @click="($event.target as HTMLElement).closest('button') && shut()" @keydown.esc="shut">
           <summary class="button">Exporter ou vider<Icon name="chevron" :size="16" /></summary>
           <div>

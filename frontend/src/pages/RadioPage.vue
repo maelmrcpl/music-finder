@@ -4,13 +4,14 @@ import Icon from '../components/Icon.vue'
 import PlaylistImport from '../components/PlaylistImport.vue'
 import ProfileTabs from '../components/ProfileTabs.vue'
 import SearchBox from '../components/SearchBox.vue'
+import ShareButton from '../components/ShareButton.vue'
 import SlowedChoice from '../components/SlowedChoice.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
 import { DISCOVERY, INTENSITY, MAX_SEEDS, useProfiles, VERDICTS } from '../useProfiles'
 import { useRadio } from '../useRadio'
 
-const { tired, wake } = useProfiles()
+const { profile, tired, wake } = useProfiles()
 const { station, state, current, coming, start, set, addSeeds, removeSeed, forget, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
@@ -60,6 +61,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeeds([$event])" />
         <PlaylistImport />
+        <ShareButton v-if="station.seeds.length" kind="radio" :name="profile.name" :tracks="station.seeds" :settings="station.settings" />
         <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
         </button>

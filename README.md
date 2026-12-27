@@ -86,6 +86,13 @@ Règles suivies : rien n'est chargé chez un service avant l'accord de l'utilisa
 
 Le script de Spotify exige `eval` : il vit dans une page à part (`frontend/public/lecteur-spotify.html`), seule à l'autoriser. Cette page garde la même origine que le site : le script de Spotify reçoit donc la même confiance que celui de YouTube.
 
+## Partage et invitations
+
+- **Partager** (Ma sélection, Mode infini) crée un lien `/?partage=…`, valable un an, que l'on ouvre et écoute sans compte. Il contient les titres, le nom et les réglages, rien sur la personne ni ses avis (`backend/app/share_api.py`). C'est une copie : modifier la liste ensuite ne change pas le lien.
+- **Inviter** (Mon compte) donne un lien `/?parrain=…`, un par compte. Seuls les comptes créés avec lui sont comptés. Aucune récompense n'est prévue dans le code, et regarder ou écouter ne compte jamais.
+
+Les deux demandent une base (`DATABASE_URL` sur Vercel, un fichier SQLite ailleurs).
+
 ## Sources
 
 | Source | Usage | Clé |

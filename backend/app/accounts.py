@@ -26,7 +26,10 @@ SCHEMA = (
     "expires DOUBLE PRECISION NOT NULL)",
     "CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
-    # Rien de personnel ici : correspondances entre titres et vidéos, partagées par tous.
+    # Parrainage : le code de chacun, et qui a créé son compte avec lequel.
+    "CREATE TABLE IF NOT EXISTS invitations (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE IF NOT EXISTS referrals (user_id TEXT PRIMARY KEY, referrer_id TEXT NOT NULL, created DOUBLE PRECISION NOT NULL)",
+    # Rien de personnel ici : correspondances entre titres et vidéos, et contenu des liens de partage.
     "CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, data TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)",
 )
 
@@ -106,16 +109,24 @@ class Store:
 
     # ----------------------------------------------------------------- sessions
 
-    def sign_in(self, google_sub: str, email: str, name: str) -> str:
-        """Crée ou met à jour le compte, et renvoie le jeton d'une nouvelle session."""
-        token, now = secrets.token_urlsafe(32), time.time()
+    def sign_in(self, google_sub: str, email: str, name: str, invitation: str = "") -> str:
+        """Crée ou met à jour le compte, et renvoie le jeton d'une nouvelle session.
+
+        `invitation` : code de parrainage, qui ne compte que si le compte est créé à l'instant.
+        """
+        token, now, fresh = secrets.token_urlsafe(32), time.time(), secrets.token_hex(8)
 
         def work(run: Callable[..., Any]) -> None:
             user_id = run(
                 "INSERT INTO users VALUES (?, ?, ?, ?, ?) ON CONFLICT (google_sub) "
                 "DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id",
-                secrets.token_hex(8), google_sub, email, name, now,
+                fresh, google_sub, email, name, now,
             ).fetchone()[0]
+            if invitation and user_id == fresh:
+                run(
+                    "INSERT INTO referrals SELECT ?, user_id, ? FROM invitations WHERE code = ?",
+                    user_id, now, invitation,
+                )
             run("DELETE FROM sessions WHERE expires < ?", now)
             run("INSERT INTO sessions VALUES (?, ?, ?)", _hash(token), user_id, now + SESSION_SECONDS)
 
@@ -136,10 +147,24 @@ class Store:
         def work(run: Callable[..., Any]) -> None:
             run("DELETE FROM libraries WHERE user_id = ?", user_id)
             run("DELETE FROM profiles WHERE user_id = ?", user_id)
+            run("DELETE FROM invitations WHERE user_id = ?", user_id)
+            run("DELETE FROM referrals WHERE user_id = ? OR referrer_id = ?", user_id, user_id)
             run("DELETE FROM sessions WHERE user_id = ?", user_id)
             run("DELETE FROM users WHERE id = ?", user_id)
 
         self._do(work)
+
+    def invitation(self, user_id: str) -> dict[str, Any]:
+        """Code de parrainage, créé à la première demande, et nombre de comptes créés avec lui."""
+
+        def work(run: Callable[..., Any]) -> dict[str, Any]:
+            run("INSERT INTO invitations VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING", user_id, secrets.token_urlsafe(6))
+            return {
+                "code": run("SELECT code FROM invitations WHERE user_id = ?", user_id).fetchone()[0],
+                "count": run("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", user_id).fetchone()[0],
+            }
+
+        return self._do(work)
 
     # ----------------------------------------------------- sélection et profils
 

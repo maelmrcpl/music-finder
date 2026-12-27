@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { connectUrl } from '../api'
+import { invitation } from '../route'
 </script>
 
 <template>
   <!-- Logo et libellé suivent la charte de Google pour ses boutons de connexion. -->
-  <a class="button google" :href="connectUrl('google')">
+  <a class="button google" :href="connectUrl('google', invitation())">
     <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
       <path fill="#EA4335" d="M24 9.500c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z" />
       <path fill="#4285F4" d="M46.980 24.550c0-1.570-.15-3.090-.38-4.550H24v9.020h12.940c-.58 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z" />

@@ -12,11 +12,12 @@ import ArtistPage from './pages/ArtistPage.vue'
 import HomePage from './pages/HomePage.vue'
 import LegalPage from './pages/LegalPage.vue'
 import PrivacyPage from './pages/PrivacyPage.vue'
+import SharedPage from './pages/SharedPage.vue'
 import RadioPage from './pages/RadioPage.vue'
 import ResultsPage from './pages/ResultsPage.vue'
 import SelectionPage from './pages/SelectionPage.vue'
 import { takePending } from './pendingExport'
-import { href, navigate, route, takeNews, type Route } from './route'
+import { href, navigate, route, takeInvitation, takeNews, forgetInvitation, type Route } from './route'
 import type { Playable, Track } from './types'
 import { useAccount } from './useAccount'
 import { useFull } from './useFull'
@@ -55,7 +56,7 @@ const key = computed(() => {
   const to = route.value
   return to.name === 'results' ? `results-${to.ids}` : to.name === 'artist' ? `artist-${to.id}` : to.name
 })
-const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', radio: 'Mode infini · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder', artist: 'Music Finder', privacy: 'Confidentialité · Music Finder', legal: 'Mentions légales · Music Finder' }
+const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', radio: 'Mode infini · Music Finder', shared: 'Partage · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder', artist: 'Music Finder', privacy: 'Confidentialité · Music Finder', legal: 'Mentions légales · Music Finder' }
 
 watch(
   key,
@@ -127,12 +128,14 @@ const PROBLEMS: Record<string, string> = {
   expire: 'La demande de connexion a expiré. Recommence.',
 }
 const news = takeNews()
+takeInvitation()
 if (news.problem) {
   takePending() // l'export en attente n'a pas été autorisé
   show(PROBLEMS[news.problem] ?? 'La connexion n’a pas abouti. Réessaie dans un instant.')
 }
 void start().then(() => {
-  if (news.connected === 'google' && user.value) show('Connecté. Ta sélection est enregistrée dans ton compte.')
+  if (user.value) forgetInvitation() // ne sert qu'à créer un compte
+  if (news.connected === 'google' && user.value) show('Connecté. Ta sélection et tes profils sont enregistrés dans ton compte.')
 })
 
 onErrorCaptured((error) => {
@@ -214,6 +217,7 @@ const reload = () => location.reload()
     </div>
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
     <RadioPage v-else-if="route.name === 'radio'" />
+    <SharedPage v-else-if="route.name === 'shared'" :key="route.id" :id="route.id" @radio="navigate({ name: 'radio' })" @home="navigate({ name: 'home' })" />
     <SelectionPage v-else-if="route.name === 'selection'" @endless="endless" @explore="explore" @home="navigate({ name: 'home' })" @account="navigate({ name: 'account' })" @export="playlist?.open($event)" />
     <AboutPage v-else-if="route.name === 'about'" />
     <PrivacyPage v-else-if="route.name === 'privacy'" />

@@ -1,7 +1,7 @@
 import type { ExportTrack } from './pendingExport'
 import type { StreamEvent, Suggestion } from './types'
 import type { Recent, Saved } from './useLibrary'
-import type { Shelf } from './useProfiles'
+import type { Settings, Shelf, Song } from './useProfiles'
 
 /** Réponse d'erreur du serveur, avec un message prêt à afficher. */
 export class ApiError extends Error {
@@ -195,9 +195,34 @@ export async function saveProfiles(profiles: Profiles): Promise<Profiles | null>
   return null
 }
 
-/** Page d'autorisation d'un service, puis retour à l'adresse actuelle. */
-export const connectUrl = (service: string) =>
-  `/api/connect/${service}?then=${encodeURIComponent(location.pathname + location.search)}`
+/** Page d'autorisation d'un service, puis retour à l'adresse actuelle. `invitation` : code de parrainage reçu. */
+export const connectUrl = (service: string, invitation = '') =>
+  `/api/connect/${service}?then=${encodeURIComponent(location.pathname + location.search)}${invitation && `&parrain=${encodeURIComponent(invitation)}`}`
+
+/** Contenu d'un lien de partage. */
+export interface Share {
+  kind: 'selection' | 'radio'
+  name: string
+  tracks: Pick<Song, 'id' | 'title' | 'artist' | 'cover' | 'duration' | 'has_preview' | 'video'>[]
+  settings: Settings | null
+}
+export async function createShare(share: Share): Promise<string> {
+  const response = await fetch('/api/share', send('POST', share))
+  if (!response.ok) throw await failure(response)
+  return (await response.json()).id
+}
+export async function fetchShare(id: string): Promise<Share> {
+  const response = await fetch(`/api/share/${id}`)
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+/** Code de parrainage, et nombre de comptes créés avec lui. */
+export async function fetchInvitation(): Promise<{ code: string; count: number }> {
+  const response = await fetch('/api/invitation')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
 
 /** Services où l'on peut créer une playlist directement, avec ou sans autorisation déjà donnée. */
 export async function fetchExportServices(): Promise<Record<string, { connected: boolean }>> {
