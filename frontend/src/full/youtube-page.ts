@@ -15,8 +15,9 @@ function obey(order: Order) {
   if (order.type === 'play') driver?.play()
   if (order.type === 'pause') driver?.pause()
 }
-window.addEventListener('message', ({ source, origin, data }: MessageEvent<Order | null>) => {
-  if (source !== window.parent || origin !== location.origin || !data?.type) return
+// L'ordre vient du code de la page principale : `source` la désigne, et non la petite fenêtre qui nous loge.
+window.addEventListener('message', ({ origin, data }: MessageEvent<Order | null>) => {
+  if (origin !== location.origin || !data?.type) return
   if (driver) obey(data)
   else orders.push(data)
 })

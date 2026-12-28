@@ -126,7 +126,7 @@ class SecurityHeaders:
                 if scope["path"].startswith("/assets/"):
                     # Noms de fichiers signés par leur contenu : gardables indéfiniment.
                     headers["Cache-Control"] = "public, max-age=31536000, immutable"
-                elif scope["path"] in ("/", "/index.html"):
+                elif scope["path"] in ("/", "/index.html", YOUTUBE_PAGE):
                     headers["Cache-Control"] = "no-cache"
             await send(message)
 
