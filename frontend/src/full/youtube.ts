@@ -22,6 +22,7 @@ const UNSTARTED = -1
 const ENDED = 0
 const PLAYING = 1
 const PAUSED = 2
+const NUDGES = 2 // relances d'une vidéo arrivée en pause
 const REFUSED = [100, 101, 150] // supprimée ou intégration refusée ; les autres erreurs peuvent être passagères
 
 let api: Promise<YouTubeApi> | null = null
@@ -48,14 +49,23 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
   let loaded = '' // vidéo donnée au lecteur
   let held = false // pause demandée avant que le lecteur soit prêt
   let wanted = { id: '', at: 0 }
+  let begun = false // la vidéo demandée a joué
+  let arrived = false // le lecteur a pris la vidéo demandée : ce qu'il dit la concerne
+  let nudges = 0
   let ticking: ReturnType<typeof setInterval> | undefined
   const tick = () => player && ready && listener.progress(player.getCurrentTime(), player.getDuration())
   const start = () => {
     stray = !settled && loaded !== wanted.id
-    settled = false
+    settled = begun = arrived = false
+    nudges = 0
     loaded = wanted.id
     player?.loadVideoById({ videoId: wanted.id, startSeconds: wanted.at })
   }
+  // Page cachée, le navigateur peut refuser de lancer la vidéo suivante : elle part dès qu'on revient.
+  const back = () => {
+    if (document.visibilityState === 'visible' && ready && loaded && !begun && !held) player?.playVideo()
+  }
+  document.addEventListener('visibilitychange', back)
   // Créé avec sa première vidéo : un lecteur vide se déclare en erreur.
   const create = (first: string) => {
     loaded = first
@@ -74,9 +84,13 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
         },
         onStateChange: ({ data }: { data: number }) => {
           clearInterval(ticking)
-          if (data !== UNSTARTED) settled = true
+          if (data === UNSTARTED) arrived = true
+          else settled = true
           listener.alive()
+          // Arrivée en pause sans qu'on l'ait demandé, comme il arrive page cachée : on la relance.
+          if (data === PAUSED && arrived && !begun && !held && nudges++ < NUDGES) return player?.playVideo()
           if (data === PLAYING) {
+            begun = true
             ticking = setInterval(tick, 500)
             listener.playing(true)
           }
@@ -116,6 +130,7 @@ export async function youtube(host: HTMLElement, listener: Listener): Promise<Dr
     },
     destroy() {
       clearInterval(ticking)
+      document.removeEventListener('visibilitychange', back)
       player?.destroy()
       host.replaceChildren()
     },

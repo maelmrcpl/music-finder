@@ -163,7 +163,8 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
   if (excerpts.state.track && !waiting) excerpts.close()
-  driver()?.pause()
+  // Déjà finie, elle n'a pas à être arrêtée : page cachée, cet ordre arriverait en retard, sur la suivante.
+  if (state.playing || awaiting) driver()?.pause()
   tried.value = new Set()
   resumeAt = at
   chained = following
