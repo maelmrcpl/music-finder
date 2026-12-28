@@ -27,7 +27,7 @@ Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env
 
 ### Mode infini
 
-Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Après chaque avis, la suite est recalculée sans couper le titre en cours (`backend/app/endless.py`) :
+Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Elle commence par ces titres (les 10 premiers si on est parti d'une longue playlist), puis passe aux proches. Après chaque avis, la suite est recalculée sans couper le titre en cours (`backend/app/endless.py`) :
 
 | Avis | Poids | Effet |
 | --- | --- | --- |

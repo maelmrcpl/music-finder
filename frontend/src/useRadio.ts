@@ -13,6 +13,7 @@ const SENT = 60 // avis envoyés : les plus récents
 const AHEAD = 6 // titres demandés à la fois
 const LOW = 2 // titres restants à partir desquels on en redemande
 const MAX_HEARD = 600
+const FIRST = 10 // titres de départ joués avant la suite : une playlist entière la ferait trop attendre
 
 const { profile, profiles, chosen, station, tired, restore, rest, wake } = useProfiles()
 /** Titres déjà passés, toutes écoutes confondues : « Surtout du nouveau » les fait reculer. */
@@ -39,13 +40,37 @@ export const song = ({ id, title, artist, cover, has_preview, duration, video, n
   id, title, artist, cover: cover ?? '', has_preview: !!has_preview, duration: duration ?? 0, ...(video && { video }), ...(near && { near }), ...(discovery && { discovery }),
 })
 const playable = (track: Song): Playable => ({ ...track, waveform: null, loudness: null })
+const key = (t: Heard) => `${named(t).title}|${named(t).artist}`
 const named = ({ title, artist }: Heard) => ({ title: title.slice(0, 300), artist: artist.slice(0, 300) })
+
+/** Titres de départ pas encore joués : l'écoute commence par eux. */
+function opening(): Song[] {
+  const gone = new Set([...station.value.played, ...tired.value.map((t) => t.track)].map(key))
+  return station.value.seeds.slice(0, FIRST).filter((t) => !gone.has(key(t)))
+}
+const isSeed = (id: number) => station.value.seeds.some((t) => t.id === id)
+function give(tracks: Song[]) {
+  for (const track of tracks) {
+    given.set(track.id, track)
+    if (track.video) full.provide(track.id, track.video)
+  }
+}
+/** Met à la suite du titre en cours ceux de départ qui restent, puis les autres. */
+function line(rest: Song[]) {
+  const first = opening()
+  give(first)
+  const ids = new Set(first.map((t) => t.id))
+  full.replaceNext([...first, ...rest.filter((t) => !ids.has(t.id))].map(playable))
+}
 
 async function ask(): Promise<RadioTrack[]> {
   const { seeds, opinions, played, settings } = station.value
   const judged = (track: Song, verdict: Verdict | 'depart') => ({ ...named(track), verdict, duration: Math.round(track.duration), video: track.video ?? null, discovery: !!track.discovery })
+  // Un titre de départ écarté en l'écoutant ne guide plus la suite, s'il en reste un autre.
+  const refused = new Set(opinions.filter((o) => o.verdict === 'pas').map((o) => o.track.id))
+  const kept = seeds.filter((t) => !refused.has(t.id))
   return fetchRadio({
-    judged: [...seeds.map((t) => judged(t, 'depart')), ...opinions.slice(-SENT).map((o) => judged(o.track, o.verdict))],
+    judged: [...(kept.length ? kept : seeds).map((t) => judged(t, 'depart')), ...opinions.slice(-SENT).map((o) => judged(o.track, o.verdict))],
     played: played.slice(-MAX_PLAYED).map(named),
     avoid: tired.value.slice(-MAX_PLAYED).map((t) => named(t.track)),
     known: settings.fresh ? [...library.selection.value, ...heard.value].slice(-MAX_HEARD).map(named) : [],
@@ -62,10 +87,7 @@ async function refresh(): Promise<Song[] | null> {
   try {
     const tracks = (await ask()).map(song)
     if (mine !== run) return null
-    for (const track of tracks) {
-      given.set(track.id, track)
-      if (track.video) full.provide(track.id, track.video)
-    }
+    give(tracks)
     if (!tracks.length) state.problem = 'Plus aucun titre proche. Ajoute un titre de départ, ou retire un avis.'
     return tracks
   } catch (error) {
@@ -81,10 +103,11 @@ async function follow(again = true) {
   const tracks = await refresh()
   if (!tracks || !state.on) return
   // Des titres ont pu passer pendant la demande : la réponse ne le sait pas, ils ne reviennent pas.
-  const gone = new Set(station.value.played.map((t) => `${t.title}|${t.artist}`))
-  const fresh = tracks.filter((t) => !gone.has(`${named(t).title}|${named(t).artist}`))
-  full.replaceNext(fresh.map(playable))
-  if (starved && fresh.length) {
+  const gone = new Set(station.value.played.map(key))
+  const fresh = tracks.filter((t) => !gone.has(key(t)))
+  line(fresh)
+  // Titre fini, ou titres de départ sans vidéo : l'écoute attendait la suite.
+  if ((starved || full.state.exhausted) && full.next.value) {
     starved = false
     full.advance()
   }
@@ -95,6 +118,15 @@ async function start() {
   if (!station.value.seeds.length) return
   state.on = false
   starved = false
+  const first = opening()
+  if (first.length) {
+    give(first)
+    state.on = true
+    if (full.state.folded) full.unfold(false)
+    void full.listen(playable(first[0]), first.map(playable), 0, 1)
+    enter(first[0])
+    return follow() // la suite se prépare pendant ce temps
+  }
   const tracks = await refresh()
   if (!tracks?.length) return
   state.on = true
@@ -125,7 +157,9 @@ function addSeeds(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>
   const added = tracks.filter((t) => !here.has(t.id)).slice(0, MAX_SEEDS - here.size)
   if (!added.length) return
   station.value.seeds.push(...added.map(song))
-  if (state.on) void follow()
+  if (!state.on) return
+  line(coming.value)
+  void follow()
 }
 function removeSeed(id: number) {
   station.value.seeds = station.value.seeds.filter((t) => t.id !== id)
@@ -206,26 +240,29 @@ function restart() {
 full.onLeave((id, how) => {
   const track = current.value
   if (!track || track.id !== id) return
-  if (deduced(verdict.value)) note(track, how)
+  if (deduced(verdict.value) && !isSeed(id)) note(track, how) // un titre choisi compte déjà
   const waiting = starved && state.loading // la suite arrive déjà : la redemander la retarderait
   starved = !full.next.value
   if (starved && !waiting) void follow()
 })
+/** Retient qu'un titre est passé. */
+function enter(track: Song) {
+  const last = (list: Heard[], most: number) => [...list.filter((t) => t.title !== track.title || t.artist !== track.artist), named(track)].slice(-most)
+  station.value.played = last(station.value.played, MAX_PLAYED)
+  heard.value = last(heard.value, MAX_HEARD)
+}
 watch(
   () => full.state.track?.id,
   (id) => {
     if (!state.on) return
     if (!id || !given.has(id)) return stop() // fermé, ou autre chose lancé
     starved = false
-    const track = given.get(id)!
-    const last = (list: Heard[], most: number) => [...list.filter((t) => t.title !== track.title || t.artist !== track.artist), named(track)].slice(-most)
-    station.value.played = last(station.value.played, MAX_PLAYED)
-    heard.value = last(heard.value, MAX_HEARD)
+    enter(given.get(id)!)
     if (coming.value.length <= LOW && !state.loading) void follow()
   },
 )
 
 export const useRadio = () => ({
-  station, state: readonly(state), current, verdict, coming,
+  station, state: readonly(state), isSeed, current, verdict, coming,
   start, stop, begin, addSeeds, removeSeed, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

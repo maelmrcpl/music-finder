@@ -25,7 +25,7 @@ interface Sent {
 }
 const player = () => fake.listener as Listener
 const video = (n: number) => `video${String(n).padStart(6, '0')}`
-const seed = { id: 9, title: 'Départ', artist: 'Source' }
+const seed = { id: 9, title: 'Départ', artist: 'Source', video: 'video000009' }
 let wrapper: ReturnType<typeof mount>
 let asked: Sent[]
 let batch: number // chaque réponse apporte des titres neufs
@@ -76,6 +76,12 @@ const begin = async () => {
   await flushPromises()
   player().playing(true)
   await flushPromises()
+  expect(playing()).toBe(9) // le titre de départ d'abord
+  player().ended()
+  await flushPromises()
+  player().playing(true)
+  await flushPromises()
+  fake.opened.length = 0
 }
 const button = (text: string) => wrapper.findAll('.onair button, .full button').find((b) => b.text().includes(text))!
 const playing = () => useFull().state.track?.id
@@ -87,11 +93,58 @@ test('part d’un titre, et l’avis change la suite sans couper le titre en cou
   await button('J’adore').trigger('click')
   await flushPromises()
   expect(playing()).toBe(100)
-  expect(fake.opened).toEqual([video(100)]) // jamais rouvert
+  expect(fake.opened).toEqual([]) // jamais rouvert
   expect(asked.at(-1)!.judged.at(-1)).toMatchObject({ title: 'Titre 100', verdict: 'adore' })
   expect(asked.at(-1)!.played.map((t) => t.title)).toContain('Titre 100')
-  expect(useFull().state.queue.map((t) => t.id)).toEqual([100, 200, 201, 202, 203, 204, 205])
+  expect(useFull().state.queue.map((t) => t.id)).toEqual([9, 100, 200, 201, 202, 203, 204, 205])
   expect(button('J’adore').attributes('aria-pressed')).toBe('true')
+})
+
+test('les titres de départ passent d’abord, dans l’ordre, sans compter comme avis', async () => {
+  const two = { id: 10, title: 'Deuxième', artist: 'Source', video: video(10) }
+  await useRadio().begin([seed, two])
+  await flushPromises()
+  expect(useFull().state.queue.map((t) => t.id)).toEqual([9, 10, 100, 101, 102, 103, 104, 105])
+  expect(wrapper.find('.onair').text()).toContain('Titre de départ')
+  player().playing(true)
+  await button('J’adore').trigger('click') // la suite est recalculée : le second départ reste devant
+  await flushPromises()
+  expect(useFull().state.queue.slice(0, 3).map((t) => t.id)).toEqual([9, 10, 200])
+  player().ended()
+  await flushPromises()
+  expect(playing()).toBe(10)
+  player().playing(true)
+  await button('Passer').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(200)
+  expect(useRadio().station.value.opinions.map((o) => [o.track.id, o.verdict])).toEqual([[9, 'adore']])
+  // Ajouté en cours de route : c'est le prochain. Reprendre ne rejoue pas les premiers.
+  useRadio().addSeeds([{ id: 11, title: 'Troisième', artist: 'Source', video: video(11) }])
+  expect(useFull().next.value?.id).toBe(11)
+  await flushPromises()
+  expect(useFull().next.value?.id).toBe(11)
+  useFull().step(1)
+  await flushPromises()
+  useRadio().stop()
+  await useRadio().start()
+  await flushPromises()
+  expect([9, 10, 11]).not.toContain(playing())
+})
+
+test('titre de départ sans vidéo entière : la suite prend le relais', async () => {
+  await useRadio().begin([{ id: 19, title: 'Introuvable', artist: 'Source' }])
+  await flushPromises()
+  expect(playing()).toBe(100)
+})
+
+test('titre de départ écarté : il ne guide plus la suite', async () => {
+  await useRadio().begin([seed, { id: 10, title: 'Deuxième', artist: 'Source', video: video(10) }])
+  await flushPromises()
+  player().playing(true)
+  await button('Pas pour moi').trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)!.judged.map((o) => [o.title, o.verdict])).toEqual([['Deuxième', 'depart'], ['Départ', 'pas']])
+  expect(playing()).toBe(10)
 })
 
 test('passer vite : un titre passé pendant la demande ne revient pas, et l’attente n’est pas rallongée', async () => {
@@ -187,7 +240,7 @@ test('autre chose lancé : le mode infini s’arrête, puis reprend là où il e
   expect(wrapper.find('.onair').exists()).toBe(false)
   await wrapper.findAll('button').find((b) => b.text() === 'Reprendre')!.trigger('click')
   await flushPromises()
-  expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Titre 100'])
+  expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Départ', 'Titre 100'])
 })
 
 test('réglage de découverte, et ses titres signalés', async () => {
