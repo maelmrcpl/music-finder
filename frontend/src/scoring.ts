@@ -4,9 +4,14 @@ const ORDER: Criterion[] = ['tempo', 'harmony', 'mood', 'texture', 'culture']
 const COVERAGE_FLOOR = 0.6
 
 /** Fondés sur une mesure : voir DEFAULT_WEIGHTS dans backend/app/scoring/engine.py. */
-export const DEFAULT_WEIGHTS: Weights = { tempo: 10, harmony: 5, mood: 15, texture: 40, culture: 30 }
-/** Réglage par défaut des premières versions : gardé sans avoir été choisi, il laisse la place au nouveau. */
-export const FORMER_DEFAULT: Weights = { tempo: 20, harmony: 15, mood: 25, texture: 25, culture: 15 }
+export const DEFAULT_WEIGHTS: Weights = { tempo: 0, harmony: 0, mood: 5, texture: 10, culture: 85 }
+/** Réglages par défaut des versions précédentes : gardés sans avoir été choisis, ils laissent la place au nouveau. */
+export const FORMER_DEFAULTS: Weights[] = [
+  { tempo: 20, harmony: 15, mood: 25, texture: 25, culture: 15 },
+  { tempo: 10, harmony: 5, mood: 15, texture: 40, culture: 30 },
+]
+
+export const sameWeights = (a: Weights, b: Weights) => ORDER.every((c) => a[c] === b[c])
 
 export const PRESETS: { id: string; label: string; weights: Weights }[] = [
   { id: 'balanced', label: 'Équilibré', weights: DEFAULT_WEIGHTS },

@@ -11,6 +11,7 @@ from backend.app import pipeline
 from backend.app.cache import Cache
 from backend.app.http import Http, SourceError
 from backend.app.pipeline import Finder, TrackNotFound
+from backend.app.text import norm
 
 
 def deezer_track(i, artist, title, preview=True):
@@ -28,8 +29,8 @@ TRACKS = {t["id"]: t for t in [SOURCE, *OTHERS, COVER]}
 
 
 class FakeInternet:
-    def __init__(self, down=(), quota_errors=0):
-        self.down, self.quota_errors, self.calls = set(down), quota_errors, []
+    def __init__(self, down=(), quota_errors=0, catalogue=()):
+        self.down, self.quota_errors, self.calls, self.catalogue = set(down), quota_errors, [], catalogue
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         host, path = request.url.host, request.url.path
@@ -76,7 +77,8 @@ class FakeInternet:
             return httpx.Response(200, json={"data": [SOURCE, COVER, *OTHERS[:5]]})
         if parts[0] == "artist":
             return httpx.Response(200, json={"data": [] if parts[2] == "related" else OTHERS[3:]})
-        return httpx.Response(200, json={"data": []})
+        words = set(norm(params["q"]).split())
+        return httpx.Response(200, json={"data": [t for t in self.catalogue if set(norm(t["title"]).split()) <= words]})
 
     def listenbrainz(self, path, rows):
         if "similar-recordings" in path:
@@ -122,9 +124,11 @@ def make(monkeypatch):
     monkeypatch.setattr(http_module.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(http_module.RateLimiter, "wait", no_sleep)  # testé à part, dans test_http.py
 
-    def build(key="", **options):
+    def build(key="", audio=True, **options):
         internet = FakeInternet(**options)
         monkeypatch.setattr(pipeline, "LASTFM_API_KEY", key)
+        monkeypatch.setattr(pipeline, "YOUTUBE_RADIOS", False)  # testées à part, dans test_radios.py
+        monkeypatch.setattr(pipeline, "AUDIO_ANALYSIS", audio)
         return Finder(Http(httpx.MockTransport(internet)), Cache(":memory:"), FakePool()), internet
 
     return build
@@ -468,6 +472,16 @@ async def test_recherche_approfondie(make, monkeypatch):
     short, deep = final(await run(finder)), final(await run(finder, depth=2))
     assert len(short) == 3 < len(deep)
     assert (await run(finder))[-1]["stats"]["more"]
+
+
+async def test_sans_ecoute_des_extraits(make):
+    finder, internet = make(audio=False)
+    events = await run(finder)
+    tracks = final(events)
+    assert len(tracks) == len(OTHERS) and events[-1]["warnings"] == [] and events[-1]["stats"]["analysed"] == 0
+    assert all(t["criteria"]["texture"]["confidence"] == 0 and t["score"] > 0 for t in tracks.values())
+    assert finder.pool.count == 0 and not any("dzcdn" in c for c in internet.calls)
+    assert not any(e["listening"] for e in events if e["type"] == "source")
 
 
 async def test_chaque_extrait_ecoute_une_seule_fois(make):

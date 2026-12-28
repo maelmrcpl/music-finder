@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { streamSimilar } from './api'
-import { DEFAULT_WEIGHTS, FORMER_DEFAULT, rank, type Popularity } from './scoring'
+import { DEFAULT_WEIGHTS, FORMER_DEFAULTS, rank, sameWeights, type Popularity } from './scoring'
 import { load as read, save } from './storage'
 import type { Match, Stats, Track, Weights } from './types'
 
@@ -24,7 +24,7 @@ function savedSettings(): Settings {
       if (typeof value === 'number' && value >= 0 && value <= 100) weights[key] = value
     }
   }
-  if (Object.entries(FORMER_DEFAULT).every(([key, value]) => weights[key as keyof Weights] === value)) {
+  if (FORMER_DEFAULTS.some((old) => sameWeights(old, weights))) {
     Object.assign(weights, DEFAULT_WEIGHTS)
   }
   return {
@@ -40,7 +40,7 @@ function savedSettings(): Settings {
 /** Lignes affichées et détail ouvert de chaque recherche, retrouvés en revenant en arrière. */
 export const views = new Map<string, { shown: number; open: number | null; depth: number }>()
 
-export function useFinder() {
+export function useFinder(slowed: () => string = () => 'pareil') {
   const settings = reactive(savedSettings())
   const sources = shallowRef<Track[]>([])
   const source = computed(() => sources.value[0] ?? null)
@@ -51,6 +51,10 @@ export function useFinder() {
   const warnings = ref<string[]>([])
   const stats = ref<Stats | null>(null)
   const unmeasured = ref(false) // premiers titres, sans mesure : leur score ne voudrait rien dire
+  const listening = ref(true) // le serveur écoute les extraits : la texture se compare
+  const weights = computed<Weights>(() => (listening.value ? settings.weights : { ...settings.weights, texture: 0 }))
+  /** Réglage équilibré du moteur en place : sans les radios, le son y compte davantage. */
+  const balanced = ref<Weights>(DEFAULT_WEIGHTS)
   const deepening = ref(false)
   const depth = ref(1)
   const trouble = ref('') // échec de la dernière recherche approfondie
@@ -61,7 +65,7 @@ export function useFinder() {
   watch(settings, () => save('reglages', settings), { deep: true })
 
   const ranked = computed(() =>
-    rank(matches.value.values(), settings.weights, {
+    rank(matches.value.values(), weights.value, {
       perArtist: settings.perArtist,
       excludeArtists: settings.hideSource ? sources.value.map((s) => s.artist) : [],
       popularity: settings.popularity,
@@ -95,13 +99,19 @@ export function useFinder() {
     depth.value = wanted
     status.value = 'loading'
     progress.value = { message: 'Analyse du titre de départ', done: 0, total: 0 }
-    stop = streamSimilar(ids, { refresh, depth: wanted }, (event) => {
+    stop = streamSimilar(ids, { refresh, depth: wanted, slowed: slowed() }, (event) => {
       switch (event.type) {
         case 'progress':
           progress.value = event
           break
         case 'source':
           sources.value = event.tracks ?? [event.track]
+          listening.value = event.listening !== false
+          if (event.weights) {
+            // Un réglage que l'on n'a pas choisi suit celui du serveur.
+            if (sameWeights(settings.weights, balanced.value)) Object.assign(settings.weights, event.weights)
+            balanced.value = event.weights
+          }
           break
         case 'results':
           pending = new Map(event.tracks.map((t) => [t.id, t]))
@@ -135,9 +145,9 @@ export function useFinder() {
     if (deepening.value || status.value !== 'done') return
     deepening.value = true
     trouble.value = ''
-    progress.value = { message: 'Écoute de titres plus éloignés', done: 0, total: 0 }
+    progress.value = { message: 'Comparaison de titres plus éloignés', done: 0, total: 0 }
     let list = new Map<number, Match>()
-    stop = streamSimilar(ids, { depth: depth.value + 1 }, (event) => {
+    stop = streamSimilar(ids, { depth: depth.value + 1, slowed: slowed() }, (event) => {
       if (event.type === 'progress' && event.total) progress.value = event
       if (event.type === 'results') list = new Map(event.tracks.map((t) => [t.id, t]))
       if (event.type === 'update') for (const track of event.tracks) list.set(track.id, track)
@@ -155,5 +165,5 @@ export function useFinder() {
   }
 
   onScopeDispose(() => stop?.())
-  return { sources, unmeasured, added, trouble, deepening, deepen, depth, settings, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
+  return { sources, unmeasured, added, trouble, deepening, deepen, depth, settings, weights, listening, balanced, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load }
 }

@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Profiles } from './api'
 import App from './App.vue'
 import example from './example.json'
 import { merge } from './merge'
@@ -9,6 +10,7 @@ import { FakeEventSource } from './testing'
 import type { Match, Track } from './types'
 import { useAccount } from './useAccount'
 import { useLibrary, type Saved } from './useLibrary'
+import { emptyStation, useProfiles, type Profile } from './useProfiles'
 
 const track = (id: number): Saved => ({
   id, title: `Titre ${id}`, artist: `Artiste ${id}`, cover: '', album: '', link: 'https://www.deezer.com/track/1',
@@ -21,6 +23,7 @@ const { selection, recents } = useLibrary()
 class Server {
   user: { id: string; name: string; email: string } | null = { id: 'u1', name: 'Alex', email: 'a@exemple.fr' }
   library = { version: 0, selection: [] as Saved[], recents: [] as Saved[] }
+  profiles: Profiles = { version: 0, profiles: [], tired: [] }
   services: Record<string, { connected: boolean }> = { spotify: { connected: true }, youtube: { connected: false } }
   exported: unknown[] = []
   events: object[] = []
@@ -41,8 +44,14 @@ class Server {
       return reply(200, { ok: true })
     }
     if (!this.user) return reply(401, { detail: 'Connecte-toi pour continuer.' })
+    if (call === 'GET /api/profiles') return reply(200, this.profiles)
     if (call === 'GET /api/library') return reply(200, this.library)
     const sent = JSON.parse(String(init.body))
+    if (call === 'PUT /api/profiles') {
+      if (sent.version !== this.profiles.version) return reply(409, this.profiles)
+      this.profiles = { ...sent, version: sent.version + 1 }
+      return reply(200, { version: this.profiles.version })
+    }
     if (sent.version !== this.library.version) return reply(409, this.library)
     this.library = { ...sent, version: sent.version + 1 }
     return reply(200, { version: this.library.version })
@@ -82,6 +91,8 @@ afterEach(async () => {
   useAccount().user.value = null
   selection.value = []
   recents.value = []
+  useProfiles().clear()
+  localStorage.removeItem('music-finder:synchro-profils')
   await flushPromises()
   vi.useRealTimers()
   vi.restoreAllMocks()
@@ -340,4 +351,43 @@ test('sans comptes activés, aucun lien de connexion', async () => {
   vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ available: false, user: null }) }))
   await openApp()
   expect(wrapper.find('nav').text()).not.toContain('Se connecter')
+})
+
+const profileOf = (id: string, title: string, changed: number, more: Partial<Profile> = {}): Profile => ({
+  id, name: id, changed, station: { ...emptyStation(), seeds: [{ id: 1, title, artist: 'X', cover: '', has_preview: false, duration: 0 }] }, ...more,
+})
+const seedsOf = (id: string) => useProfiles().all.value.find((p) => p.id === id)?.station.seeds.map((t) => t.title)
+
+test('profils : enregistrés dans le compte, la version la plus récente gagne', async () => {
+  server.profiles = { version: 3, profiles: [profileOf('jeu', 'Du compte', 100), profileOf('autre', 'Créé ailleurs', 100)], tired: [] }
+  await openApp()
+  await settle()
+  expect(seedsOf('jeu')).toEqual(['Du compte'])
+  expect(seedsOf('autre')).toEqual(['Créé ailleurs'])
+  useProfiles().all.value.find((p) => p.id === 'jeu')!.station.seeds.push({ id: 2, title: 'D’ici', artist: 'Y', cover: '', has_preview: false, duration: 0 })
+  await settle()
+  expect(server.profiles.profiles.find((p) => p.id === 'jeu')!.station.seeds.map((t) => t.title)).toEqual(['Du compte', 'D’ici'])
+  // Un autre appareil supprime « autre » et change « muscu » pendant qu'on change « jeu ».
+  server.profiles = {
+    version: 9, tired: [],
+    profiles: [...server.profiles.profiles.filter((p) => p.id !== 'autre'), profileOf('autre', '', Date.now() + 5, { deleted: true }), profileOf('muscu', 'Ailleurs', Date.now())],
+  }
+  useProfiles().rename('jeu', 'Gaming')
+  await settle()
+  expect(server.profiles.profiles.find((p) => p.id === 'jeu')!.name).toBe('Gaming')
+  expect(seedsOf('muscu')).toEqual(['Ailleurs'])
+  expect(useProfiles().profiles.value.map((p) => p.id)).not.toContain('autre')
+})
+
+test('profils servis avant la connexion : gardés à côté de ceux du compte, puis effacés à la déconnexion', async () => {
+  useProfiles().all.value.find((p) => p.id === 'jeu')!.station = profileOf('jeu', 'D’ici', 1).station
+  server.profiles = { version: 1, profiles: [profileOf('jeu', 'Du compte', 100, { name: 'Jeu' })], tired: [] }
+  await openApp()
+  await settle()
+  expect(seedsOf('jeu')).toEqual(['Du compte'])
+  expect(useProfiles().profiles.value.find((p) => p.name === 'Jeu (cet appareil)')?.station.seeds[0].title).toBe('D’ici')
+  expect(server.profiles.profiles.length).toBe(2)
+  await useAccount().signOut()
+  expect(useProfiles().profiles.value.every((p) => !p.station.seeds.length)).toBe(true)
+  expect(server.profiles.profiles.length).toBe(2)
 })

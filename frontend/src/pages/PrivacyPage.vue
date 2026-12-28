@@ -22,8 +22,8 @@ function forget() {
 
     <h2>Dans ce navigateur</h2>
     <p>
-      Tes réglages, tes recherches récentes, ta sélection, ton historique d’écoute et les vidéos que tu as corrigées. Ils
-      ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection et tes recherches récentes rejoignent alors ton compte.
+      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les vidéos que tu as corrigées. Ils
+      ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection, tes recherches récentes et tes profils (titres de départ, avis, réglages et titres joués) rejoignent alors ton compte.
     </p>
     <button v-if="history.length" type="button" class="button" @click="forget">Effacer mon historique d’écoute</button>
 
@@ -45,13 +45,22 @@ function forget() {
     <p v-else>Tu n’as donné ton accord à aucun lecteur pour l’instant.</p>
 
     <h2>Extraits et pochettes</h2>
-    <p>Pour comparer les titres, le serveur écoute lui aussi les extraits, puis les efface. Dans ton navigateur, ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP.</p>
+    <p>Si le serveur est réglé pour écouter les extraits, il les efface aussitôt comparés. Dans ton navigateur, ils viennent directement des serveurs de Deezer, ou d’Apple en secours, qui voient ton adresse IP.</p>
 
     <h2>Sur le serveur</h2>
     <p>
       Sans compte, le serveur ne garde rien sur toi : il mémorise les analyses de titres, pas qui les a demandées. Avec un
-      compte, il garde ton nom, ton adresse e-mail, ta sélection et tes recherches récentes, transmis par Google ou par
+      compte, il garde ton nom, ton adresse e-mail, ta sélection, tes recherches récentes et tes profils, transmis par Google ou par
       toi. Une session dure 60 jours. Supprimer ton compte, depuis « Mon compte », efface tout aussitôt.
+    </p>
+    <p>
+      Un lien de partage contient les titres, le nom que tu lui donnes et les réglages du mode infini. Il ne dit pas qui
+      l’a créé et ne contient pas tes avis. Toute personne qui a le lien peut l’ouvrir ; il disparaît au bout d’un an.
+    </p>
+    <p>
+      Lien d’invitation : le serveur garde ton code et la liste des comptes créés avec lui, pour les compter. Tu vois
+      leur nombre, jamais leur nom. Si tu arrives par un tel lien, son code reste un mois au plus dans ton navigateur, et
+      ne sert que si tu crées un compte.
     </p>
     <p>
       Le site est hébergé par Vercel et les comptes sont enregistrés dans une base Neon. Ces deux sociétés traitent ces

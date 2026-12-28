@@ -25,7 +25,7 @@ export interface Track {
   artist: string
   album: string
   cover: string
-  link: string
+  link: string // Deezer, ou YouTube pour un titre que Deezer n'a pas
   duration: number
   has_preview: boolean
   bpm: number | null
@@ -64,7 +64,8 @@ export interface Suggestion {
 
 export type StreamEvent =
   | { type: 'progress'; stage: string; message: string; done: number; total: number }
-  | { type: 'source'; track: Track; tracks?: Track[] }
+  /** `listening` : faux si le serveur n'écoute pas les extraits, donc sans texture ni formes d'onde. `weights` : son réglage équilibré. */
+  | { type: 'source'; track: Track; tracks?: Track[]; listening?: boolean; weights?: Weights }
   /** `unmeasured` : premiers titres liés, montrés avant toute mesure. */
   | { type: 'results'; tracks: Match[]; unmeasured?: boolean }
   | { type: 'update'; tracks: Match[] }

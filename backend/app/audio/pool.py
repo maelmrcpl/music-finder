@@ -26,7 +26,7 @@ def _init() -> None:
         os.environ[name] = "1"
     try:
         os.nice(5)
-    except OSError:
+    except (OSError, AttributeError):  # os.nice n'existe pas sous Windows
         pass
     _warm_up()
 

@@ -13,12 +13,16 @@ from . import camelot
 from .tags import TagSpace
 
 CRITERIA = ("tempo", "harmony", "mood", "texture", "culture")
-# Mesuré sur 12 recherches et 565 titres : à quel point chaque critère, seul, reconnaît les titres vraiment
-# écoutés avec celui de départ (0,5 = hasard). Affinités 0,69 ; texture 0,61 ; tempo, tonalité et ambiance 0,50.
-DEFAULT_WEIGHTS = {"tempo": 10, "harmony": 5, "mood": 15, "texture": 40, "culture": 30}
+# Mesuré sur 27 titres de départ, face à des playlists humaines : les affinités seules y arrivent aussi bien (0,512)
+# qu'avec la texture (0,517, à 0,04 près). Le reste ne départage que des titres au public voisin.
+# Mêmes valeurs que DEFAULT_WEIGHTS dans frontend/src/scoring.ts ; tests/scoring-cases.json vérifie les deux.
+DEFAULT_WEIGHTS = {"tempo": 0, "harmony": 0, "mood": 5, "texture": 10, "culture": 85}
+# Sans les radios (YOUTUBE_RADIOS=0), réglage de l'ancien moteur : le son compte alors le plus.
+CLASSIC_WEIGHTS = {"tempo": 10, "harmony": 5, "mood": 15, "texture": 40, "culture": 30}
 
 TEMPO_SIGMA = 0.06  # écart-type en octaves : environ 4 % d'écart de BPM
 OCTAVE_CEILING = 0.92  # 75 contre 150 BPM : équivalent, mais pas identique
+UNSEEN = 0.5  # part gardée par les autres liens d'un titre que les radios n'ont pas cité
 COVERAGE_FLOOR = 0.6  # part du score conservée quand presque aucun critère n'est mesurable
 
 # (poids, écart-type mesuré sur l'échantillon de calibration) : met les dimensions à la même échelle.
@@ -63,6 +67,7 @@ class Profile:
     tags: dict[str, float] = field(default_factory=dict)
     listening: float = 0.0  # co-écoute 0-1
     playlists: float = 0.0  # co-occurrence en playlists 0-1
+    proximity: float | None = None  # recoupement des radios 0-1 ; None si elles ne savent rien du titre de départ
 
 
 def build_profile(recco: dict[str, Any] | None, audio: dict[str, Any] | None) -> Profile:
@@ -168,7 +173,7 @@ def _texture(source: Profile, other: Profile) -> dict[str, Any]:
 
 
 def _culture(source: Profile, other: Profile, tags: TagSpace) -> dict[str, Any]:
-    """Tags communs, co-écoutes et playlists. Chaque preuve renforce les autres."""
+    """Radios d'abord, sinon tags communs, co-écoutes et playlists, dont chaque preuve renforce les autres."""
     together = 1 - (1 - 0.9 * other.listening) * (1 - 0.8 * other.playlists)
     if source.tags and other.tags:
         cosine, shared = tags.similarity(source.tags, other.tags)
@@ -179,12 +184,19 @@ def _culture(source: Profile, other: Profile, tags: TagSpace) -> dict[str, Any]:
         score, confidence = 1 - (1 - 0.75 * tag_score) * (1 - 0.6 * together), 1.0
     elif together > 0:
         shared, score, confidence = [], together, 0.6
-    else:
+    elif other.proximity is None:
         return _missing("Pas de données communautaires")
+    else:
+        shared, score = [], 0.0
+    if other.proximity is not None:
+        score, confidence = other.proximity or UNSEEN * score, 1.0
     parts = []
     if shared:
         parts.append("Tags communs\u00a0: " + ", ".join(shared[:3]))
-    if other.listening >= 0.5:
+    if other.proximity:
+        often = "" if other.proximity >= 0.65 else "souvent " if other.proximity >= 0.45 else "parfois "
+        parts.append(f"{often}écouté par les mêmes personnes")
+    elif other.listening >= 0.5:
         parts.append("souvent écoutés ensemble")
     elif other.playlists >= 0.4:
         parts.append("réunis dans les mêmes playlists")

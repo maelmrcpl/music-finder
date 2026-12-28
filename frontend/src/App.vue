@@ -12,15 +12,18 @@ import ArtistPage from './pages/ArtistPage.vue'
 import HomePage from './pages/HomePage.vue'
 import LegalPage from './pages/LegalPage.vue'
 import PrivacyPage from './pages/PrivacyPage.vue'
+import SharedPage from './pages/SharedPage.vue'
+import RadioPage from './pages/RadioPage.vue'
 import ResultsPage from './pages/ResultsPage.vue'
 import SelectionPage from './pages/SelectionPage.vue'
 import { takePending } from './pendingExport'
-import { href, navigate, route, takeNews, type Route } from './route'
+import { href, navigate, route, takeInvitation, takeNews, forgetInvitation, type Route } from './route'
 import type { Playable, Track } from './types'
 import { useAccount } from './useAccount'
 import { useFull } from './useFull'
 import { useLibrary } from './useLibrary'
 import { usePlayer } from './usePlayer'
+import { useRadio } from './useRadio'
 import { useToast } from './useToast'
 
 const { selection } = useLibrary()
@@ -28,6 +31,7 @@ const { toast, show, dismiss } = useToast()
 const { available, user, start, catchUp } = useAccount()
 const { state: playing, resume, setQueue } = usePlayer()
 const full = useFull()
+const radio = useRadio()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
@@ -37,6 +41,11 @@ const offline = ref(!navigator.onLine)
 const crashed = ref(false)
 
 const explore = (...ids: number[]) => navigate({ name: 'results', ids })
+/** Écoute sans fin à partir de ces titres. */
+function endless(tracks: Parameters<typeof radio.begin>[0]) {
+  navigate({ name: 'radio' })
+  void radio.begin(tracks)
+}
 const readArtist = (id: number) => navigate({ name: 'artist', id })
 const go = (event: MouseEvent, to: Route) => {
   if (event.metaKey || event.ctrlKey || event.shiftKey) return // nouvel onglet : on laisse faire
@@ -47,7 +56,7 @@ const key = computed(() => {
   const to = route.value
   return to.name === 'results' ? `results-${to.ids}` : to.name === 'artist' ? `artist-${to.id}` : to.name
 })
-const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder', artist: 'Music Finder', privacy: 'Confidentialité · Music Finder', legal: 'Mentions légales · Music Finder' }
+const TITLES = { missing: 'Page introuvable · Music Finder', home: 'Music Finder', results: 'Music Finder', selection: 'Ma sélection · Music Finder', radio: 'Mode infini · Music Finder', shared: 'Partage · Music Finder', about: 'Comment ça marche · Music Finder', account: 'Mon compte · Music Finder', artist: 'Music Finder', privacy: 'Confidentialité · Music Finder', legal: 'Mentions légales · Music Finder' }
 
 watch(
   key,
@@ -87,7 +96,13 @@ function shortcuts(event: KeyboardEvent) {
     s: () => results.value?.save(),
     c: () => player.value?.compare(),
   }
-  const action = actions[event.key.toLowerCase()]
+  // Avis du mode infini : la position des touches compte, pas leur signe (sur un clavier français, 1 s'écrit avec Maj).
+  const verdicts: Record<string, () => void> = {
+    Digit1: () => radio.judge('adore'), Digit2: () => radio.judge('aime'), Digit3: () => radio.judge('pas'), Digit4: radio.tire,
+    Numpad1: () => radio.judge('adore'), Numpad2: () => radio.judge('aime'), Numpad3: () => radio.judge('pas'), Numpad4: radio.tire,
+    KeyN: () => full.step(1),
+  }
+  const action = (radio.current.value && verdicts[event.code]) || actions[event.key.toLowerCase()]
   if (!action) return
   event.preventDefault()
   action()
@@ -113,12 +128,14 @@ const PROBLEMS: Record<string, string> = {
   expire: 'La demande de connexion a expiré. Recommence.',
 }
 const news = takeNews()
+takeInvitation()
 if (news.problem) {
   takePending() // l'export en attente n'a pas été autorisé
   show(PROBLEMS[news.problem] ?? 'La connexion n’a pas abouti. Réessaie dans un instant.')
 }
 void start().then(() => {
-  if (news.connected === 'google' && user.value) show('Connecté. Ta sélection est enregistrée dans ton compte.')
+  if (user.value) forgetInvitation() // ne sert qu'à créer un compte
+  if (news.connected === 'google' && user.value) show('Connecté. Ta sélection et tes profils sont enregistrés dans ton compte.')
 })
 
 onErrorCaptured((error) => {
@@ -150,6 +167,14 @@ const reload = () => location.reload()
     </a>
     <SearchBox v-if="route.name !== 'home'" @select="explore($event.id)" />
     <nav aria-label="Pages">
+      <a
+        :href="href({ name: 'radio' })"
+        :aria-current="route.name === 'radio' ? 'page' : undefined"
+        @click="go($event, { name: 'radio' })"
+      >
+        <Icon name="infinite" :size="20" />
+        <span class="label">Mode infini</span>
+      </a>
       <a
         :href="href({ name: 'selection' })"
         :aria-current="route.name === 'selection' ? 'page' : undefined"
@@ -191,7 +216,9 @@ const reload = () => location.reload()
       </div>
     </div>
     <HomePage v-else-if="route.name === 'home'" @select="explore" />
-    <SelectionPage v-else-if="route.name === 'selection'" @explore="explore" @home="navigate({ name: 'home' })" @account="navigate({ name: 'account' })" @export="playlist?.open($event)" />
+    <RadioPage v-else-if="route.name === 'radio'" />
+    <SharedPage v-else-if="route.name === 'shared'" :key="route.id" :id="route.id" @radio="navigate({ name: 'radio' })" @home="navigate({ name: 'home' })" />
+    <SelectionPage v-else-if="route.name === 'selection'" @endless="endless" @explore="explore" @home="navigate({ name: 'home' })" @account="navigate({ name: 'account' })" @export="playlist?.open($event)" />
     <AboutPage v-else-if="route.name === 'about'" />
     <PrivacyPage v-else-if="route.name === 'privacy'" />
     <LegalPage v-else-if="route.name === 'legal'" />
@@ -204,7 +231,7 @@ const reload = () => location.reload()
         <Icon name="search" :size="18" />Chercher un titre
       </button>
     </section>
-    <ResultsPage v-else :ids="route.ids" :key="key" ref="results" @source="onSource" @explore="explore" @artist="readArtist" @home="navigate({ name: 'home' })" @export="playlist?.open($event)" />
+    <ResultsPage v-else :ids="route.ids" :key="key" ref="results" @endless="endless" @source="onSource" @explore="explore" @artist="readArtist" @home="navigate({ name: 'home' })" @export="playlist?.open($event)" />
   </main>
   <footer class="site">
     <a :href="href({ name: 'about' })" @click="go($event, { name: 'about' })">Comment ça marche</a>

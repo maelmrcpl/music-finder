@@ -7,7 +7,7 @@ import logging
 import re
 import secrets
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -19,6 +19,8 @@ from .accounts import SESSION_SECONDS, Store, StoreError
 from .exports import EXPORTERS, MAX_TRACKS, NAMES, export
 from .http import SourceError
 from .oauth import SERVICES, YOUTUBE_SCOPE, Flow, Service, authorization_url, exchange, identity
+from .radio_api import Discovery, Intensity, Slowed, Video
+from .radio_api import Text as Title
 
 log = logging.getLogger("music-finder")
 router = APIRouter(prefix="/api")
@@ -57,12 +59,12 @@ def _service(request: Request, name: str) -> Service:
 
 
 @router.get("/connect/{name}")
-async def connect(request: Request, name: str, then: str = "/") -> RedirectResponse:
+async def connect(request: Request, name: str, then: str = "/", parrain: str = "") -> RedirectResponse:
     """Envoie vers la page d'autorisation du service. `then` : page de l'application où revenir."""
     service = _service(request, name)
     if not re.fullmatch(r"/(?:\?[\w=&%.-]*)?", then):
         raise HTTPException(422, "Demande invalide.")
-    flow = Flow(name, then)
+    flow = Flow(name, then, parrain if re.fullmatch(r"[\w-]{8}", parrain) else "")
     response = RedirectResponse(authorization_url(service, flow, _redirect_uri(request, name)), 302)
     _set_cookie(request, response, FLOW_COOKIE, flow.pack(), 600, "/api/connect")
     return response
@@ -83,7 +85,7 @@ async def connected(request: Request, name: str, code: str = "", state: str = ""
         tokens = await exchange(request.app.state.finder.http, service, flow, code, _redirect_uri(request, name))
         if name == "google":
             person = identity(tokens, service.client_id, flow.nonce)
-            token = await run_in_threadpool(_store(request).sign_in, person["sub"], person["email"], person["name"])
+            token = await run_in_threadpool(_store(request).sign_in, person["sub"], person["email"], person["name"], flow.invitation)
     except (SourceError, StoreError) as exc:
         log.warning("Connexion %s refusée : %s %s", name, exc, getattr(exc, "body", "")[:300])
         return _back(flow.then, probleme="echec")
@@ -133,6 +135,12 @@ Person = Annotated[dict[str, str], Depends(_signed_in)]
 def me(request: Request) -> dict[str, Any]:
     available = _store(request) is not None and SERVICES["google"].ready
     return {"available": available, "user": _person(request) if available else None}
+
+
+@router.get("/invitation")
+def invitation(request: Request, person: Person) -> dict[str, Any]:
+    """Code de parrainage de la personne, et combien de comptes il a amenés. Rien n'est donné en échange."""
+    return _store(request).invitation(person["id"])
 
 
 @router.post("/logout")
@@ -197,6 +205,74 @@ def save_library(request: Request, person: Person, sent: Library) -> Response:
     if store.save_library(person["id"], sent.version, sent.model_dump(exclude={"version"})):
         return JSONResponse({"version": sent.version + 1})
     return JSONResponse(store.library(person["id"]), 409)
+
+
+class Heard(BaseModel):
+    title: Title
+    artist: Title
+
+
+class Song(Recent):
+    title: Title
+    artist: Title
+    duration: float = Field(0, ge=0, le=100_000)
+    has_preview: bool = False
+    video: Video | None = None
+    near: Title = ""
+    discovery: bool = False
+
+
+class SongOpinion(BaseModel):
+    track: Song
+    verdict: Literal["adore", "aime", "pas", "fini", "passe"]
+
+
+class Settings(BaseModel):
+    discovery: Discovery = "equilibre"
+    fresh: bool = False
+    slowed: Slowed = "pareil"
+    intensity: Intensity = "libre"
+
+
+class Station(BaseModel):
+    seeds: list[Song] = Field(max_length=50)
+    opinions: list[SongOpinion] = Field(max_length=200)
+    played: list[Heard] = Field(max_length=300)
+    settings: Settings
+
+
+class ListeningProfile(BaseModel):
+    id: Annotated[str, StringConstraints(pattern=r"^[\w-]{1,40}$")]
+    name: Annotated[str, StringConstraints(max_length=40)]
+    changed: int = Field(ge=0)  # date de la dernière modification : entre deux appareils, la plus récente gagne
+    deleted: bool = False
+    station: Station
+
+
+class Tired(BaseModel):
+    track: Song
+    until: int = Field(ge=0)
+    changed: int = Field(ge=0)
+
+
+class Profiles(BaseModel):
+    version: int = Field(ge=0)
+    profiles: list[ListeningProfile] = Field(max_length=40)  # ceux supprimés compris, pour l'apprendre aux autres appareils
+    tired: list[Tired] = Field(max_length=300)
+
+
+@router.get("/profiles")
+def profiles(request: Request, person: Person) -> dict[str, Any]:
+    return _store(request).profiles(person["id"])
+
+
+@router.put("/profiles")
+def save_profiles(request: Request, person: Person, sent: Profiles) -> Response:
+    """Enregistre les profils du mode infini. 409, avec la version en place, si un autre appareil les a changés."""
+    store = _store(request)
+    if store.save_profiles(person["id"], sent.version, sent.model_dump(exclude={"version"})):
+        return JSONResponse({"version": sent.version + 1})
+    return JSONResponse(store.profiles(person["id"]), 409)
 
 
 # ---------------------------------------------------------------------- export

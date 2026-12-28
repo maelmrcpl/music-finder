@@ -21,12 +21,15 @@ from .accounts import Store, StoreError
 from .audio.pool import AudioPool
 from .broadcast import Interrupted
 from .cache import Cache
-from .config import ALLOWED_HOSTS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
+from .config import ALLOWED_HOSTS, AUDIO_ANALYSIS, CACHE_MAX_MB, DATA_DIR, DATABASE_URL, FRONTEND_DIST, MODEL_PATH
 from .http import Http, SourceError
 from .pipeline import MAX_DEPTH, MAX_SOURCES, SOURCE_NAMES, Finder, TooBusy, TrackNotFound
 from .security import HEADERS, SecurityHeaders, Throttle, visitor
 from .sources.links import looks_like_url, parse_link
 from .text import clean_title, is_imitation, original_artist, same_artist
+from .radio_api import Slowed
+from .radio_api import router as radio_router
+from .share_api import router as share_router
 from .user_api import router as user_router
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s : %(message)s")
@@ -39,7 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     http, cache, pool = Http(), Cache(DATA_DIR / "cache.sqlite"), AudioPool()
     if removed := cache.trim(CACHE_MAX_MB * 1_000_000, compact=True):
         log.info("Cache allégé de %d entrées", removed)
-    if not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
+    if AUDIO_ANALYSIS and not pool.threaded:  # dans le serveur même, la préparation ralentirait la première réponse
         pool.start()
     app.state.store = Store(DATABASE_URL) if DATABASE_URL else None
     app.state.finder = Finder(http, cache, pool, app.state.store)
@@ -57,6 +60,8 @@ app = FastAPI(title="Music Finder", lifespan=lifespan, docs_url=None, redoc_url=
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 app.add_middleware(SecurityHeaders)
 app.include_router(user_router)
+app.include_router(radio_router)
+app.include_router(share_router)
 
 
 MAX_ID = 10**15
@@ -150,7 +155,7 @@ async def search(request: Request, q: str = Query(min_length=1, max_length=300))
 
 @app.get("/api/similar/stream")
 async def similar_stream(
-    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1
+    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1, slowed: Slowed = "pareil"
 ) -> StreamingResponse:
     """Résultats progressifs au format Server-Sent Events, pour un à trois titres de départ."""
     allowed = SEARCHES.allows(visitor(request))
@@ -160,7 +165,7 @@ async def similar_stream(
             yield _failure("Trop de recherches à la suite. Réessaie dans une minute.")
             return
         try:
-            async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
+            async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth, slowed=slowed):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except TrackNotFound as exc:
             yield _failure(str(exc), retry=False)
@@ -184,12 +189,14 @@ def _failure(message: str, *, retry: bool = True) -> str:
 
 
 @app.get("/api/similar")
-async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1) -> dict[str, Any]:
+async def similar(
+    request: Request, track_ids: TrackIds, refresh: bool = False, depth: Depth = 1, slowed: Slowed = "pareil"
+) -> dict[str, Any]:
     """Même recherche en une seule réponse, pour un usage en script."""
     _limit(SEARCHES, request)
     sources, tracks, last = [], {}, {}
     try:
-        async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth):
+        async for event in _finder(request).similar(*track_ids, refresh=refresh, depth=depth, slowed=slowed):
             if event["type"] == "source":
                 sources = event["tracks"]
             elif event["type"] == "results":  # liste complète, qui remplace la précédente
@@ -202,8 +209,7 @@ async def similar(request: Request, track_ids: TrackIds, refresh: bool = False, 
         raise HTTPException(404, str(exc)) from None
     except (TooBusy, Interrupted) as exc:
         raise HTTPException(503, str(exc)) from None
-    ranked = sorted(tracks.values(), key=lambda t: -t["score"])
-    return {"source": sources[0], "sources": sources, "tracks": ranked, "stats": last.get("stats"), "warnings": last.get("warnings", [])}
+    return {"source": sources[0], "sources": sources, "tracks": list(tracks.values()), "stats": last.get("stats"), "warnings": last.get("warnings", [])}
 
 
 @app.get("/api/preview/{track_id}")
@@ -291,7 +297,7 @@ class Frontend(StaticFiles):
         try:
             return await super().get_response(path, scope)
         except StarletteHTTPException as exc:
-            if exc.status_code != 404 or path.startswith("assets/"):
+            if exc.status_code != 404 or path.replace("\\", "/").startswith("assets/"):  # Windows sépare par « \\ »
                 raise
             return FileResponse(FRONTEND_DIST / "index.html", status_code=404)
 

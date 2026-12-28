@@ -18,6 +18,11 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _on(name: str, default: bool) -> bool:
+    value = os.environ.get(name, "").strip().lower()
+    return value not in ("0", "non", "false", "off") if value else default
+
+
 LASTFM_API_KEY = os.environ.get("LASTFM_API_KEY", "").strip()
 DATA_DIR = Path(os.environ.get("DATA_DIR", "") or ROOT / "data")
 MODEL_PATH = ROOT / "backend" / "models" / "discogs-effnet-bsdynamic-1.onnx"
@@ -38,7 +43,12 @@ SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
 SOUNDCLOUD_CLIENT_ID = os.environ.get("SOUNDCLOUD_CLIENT_ID", "").strip()
 SOUNDCLOUD_CLIENT_SECRET = os.environ.get("SOUNDCLOUD_CLIENT_SECRET", "").strip()
 
-# Nombre de titres analysés en profondeur (audio) pour chaque recherche.
+# Radios de YouTube Music, source principale des candidats. API non officielle : de quoi la couper si elle change.
+YOUTUBE_RADIOS = _on("YOUTUBE_RADIOS", True)
+# Écoute des extraits. Coupée avec les radios : elle occupe le processeur sans rien changer de mesurable au classement.
+# Sans les radios, l'ancien moteur revient en entier, et il a besoin d'elle.
+AUDIO_ANALYSIS = _on("AUDIO_ANALYSIS", not YOUTUBE_RADIOS)
+# Nombre de titres comparés quand les radios ne suffisent pas.
 SHORTLIST_SIZE = max(5, min(200, _int("SHORTLIST_SIZE", 60)))
 # Processus d'analyse audio : on laisse de la marge au reste de la machine. 0 : dans le serveur même.
 AUDIO_WORKERS = max(0, _int("AUDIO_WORKERS", max(1, min(5, (os.cpu_count() or 2) - 2))))

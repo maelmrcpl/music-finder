@@ -2460,3 +2460,268 @@ kbd {
   grid-column: 1 / -1;
   justify-self: start;
 }
+
+/* Lien à copier */
+.copy-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  max-width: 520px;
+}
+.copy-link input {
+  height: 40px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+}
+.sharing {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.sharing .copy-link {
+  width: 100%;
+}
+.actions .sharing:has(.copy-link) {
+  flex: 1 0 100%;
+  order: 1;
+}
+.heading .actions > .primary {
+  order: -1;
+}
+
+/* Petite fenêtre au premier plan */
+.mini-window {
+  margin: 0;
+  background: var(--page);
+}
+.mini {
+  display: grid;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+.mini .stage {
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+}
+.mini .stage iframe {
+  height: 100%;
+}
+.mini .cover-stage {
+  min-height: 213px;
+}
+.mini .line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 12px;
+}
+.mini .now {
+  flex: 1;
+}
+.mini .verdicts {
+  padding: 0 12px;
+}
+
+/* Mode infini */
+.profiles {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+.profiles .presets {
+  margin: 0;
+}
+.profiles .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.profiles .paste {
+  max-width: 420px;
+}
+.verdicts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.verdicts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 0.875rem;
+  font-weight: 550;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.verdicts button:hover {
+  border-color: var(--ink-2);
+  background: var(--hover);
+}
+.verdicts button[aria-pressed='true'] {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+.verdicts .quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-2);
+}
+.radio .columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 32px;
+  align-items: start;
+}
+.radio .columns > section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.radio .columns .heading {
+  margin: 0;
+}
+.radio .columns .button {
+  justify-self: start;
+}
+.onair {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+.onair img,
+.onair > .blank {
+  width: 96px;
+  height: 96px;
+  border-radius: 10px;
+  background: var(--track);
+}
+.onair h2 {
+  overflow-wrap: anywhere;
+  font-size: 1.25rem;
+}
+.onair .verdicts {
+  grid-column: 1 / -1;
+}
+/* Longue liste : elle défile dans son cadre, les réglages restent proches. */
+.songs.long {
+  max-height: 340px;
+  overflow-y: auto;
+}
+.import {
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.import summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  cursor: pointer;
+  list-style: none;
+}
+.import[open] .chevron {
+  transform: rotate(180deg);
+}
+.import > form,
+.import > div {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 14px;
+}
+.import label {
+  display: grid;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+.import textarea {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.import .error {
+  color: var(--alert);
+  font-size: 0.875rem;
+}
+.import .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+/* Titre pris un peu plus loin que d'habitude. */
+.further {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 550;
+}
+.radio .options {
+  margin-top: 4px;
+}
+.options .presets {
+  margin: 0;
+}
+.songs {
+  display: grid;
+  gap: 2px;
+}
+.songs li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+.songs img,
+.songs .blank {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--track);
+}
+.songs > li > svg {
+  margin: 0 10px;
+}
+.songs.waiting {
+  opacity: 0.55;
+}
+@media (max-width: 560px) {
+  .onair {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .onair img,
+  .onair > .blank {
+    width: 64px;
+    height: 64px;
+  }
+  .onair > .button {
+    grid-column: 1 / -1;
+  }
+}

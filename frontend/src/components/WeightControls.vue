@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { PRESETS, shares } from '../scoring'
+import { PRESETS, sameWeights, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
+import SlowedChoice from './SlowedChoice.vue'
 
 // `settings` est l'objet réactif partagé de useFinder : le modifier ici met le classement à jour.
-const props = defineProps<{ settings: Settings; sourceArtist: string }>()
+// `weights` : les mêmes, sans la texture quand le serveur n'écoute pas les extraits (`listening`).
+const props = defineProps<{ settings: Settings; weights: Weights; listening: boolean; balanced: Weights; sourceArtist: string }>()
 const settings = props.settings
 
-const share = computed(() => shares(settings.weights))
-const preset = computed(
-  () => PRESETS.find((p) => CRITERIA.every((c) => p.weights[c] === settings.weights[c]))?.id,
+const share = computed(() => shares(props.weights))
+const presets = computed(() =>
+  PRESETS.filter((p) => props.listening || p.id !== 'texture').map((p) => (p.id === 'balanced' ? { ...p, weights: props.balanced } : p)),
 )
+const criteria = computed(() => CRITERIA.filter((c) => props.listening || c !== 'texture'))
+const preset = computed(() => presets.value.find((p) => sameWeights(p.weights, settings.weights))?.id)
 const apply = (weights: Weights) => Object.assign(settings.weights, weights)
 </script>
 
@@ -19,7 +23,7 @@ const apply = (weights: Weights) => Object.assign(settings.weights, weights)
   <div class="controls">
     <div class="presets" role="group" aria-label="Réglages prêts à l’emploi">
       <button
-        v-for="p in PRESETS"
+        v-for="p in presets"
         :key="p.id"
         type="button"
         :aria-pressed="preset === p.id"
@@ -30,7 +34,7 @@ const apply = (weights: Weights) => Object.assign(settings.weights, weights)
     </div>
 
     <p class="hint caption">Part de chaque critère dans le score</p>
-    <div v-for="c in CRITERIA" :key="c" class="weight" :data-criterion="c">
+    <div v-for="c in criteria" :key="c" class="weight" :data-criterion="c">
       <label :for="`weight-${c}`"><span class="swatch" />{{ CRITERION_INFO[c].label }}</label>
       <output :for="`weight-${c}`">{{ share[c] }} %</output>
       <input
@@ -70,5 +74,6 @@ const apply = (weights: Weights) => Object.assign(settings.weights, weights)
       <label class="check"><input v-model="settings.nearKey" type="checkbox" />Tonalité compatible</label>
       <label class="check"><input v-model="settings.hideSource" type="checkbox" />Masquer {{ sourceArtist }}</label>
     </fieldset>
+    <SlowedChoice />
   </div>
 </template>

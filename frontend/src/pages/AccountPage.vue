@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { fetchInvitation } from '../api'
+import CopyLink from '../components/CopyLink.vue'
 import GoogleButton from '../components/GoogleButton.vue'
 import Icon from '../components/Icon.vue'
 import { useAccount } from '../useAccount'
@@ -10,6 +12,12 @@ const { available, user, state, sync, signOut, remove } = useAccount()
 const { selection } = useLibrary()
 const confirming = ref(false)
 const busy = ref(false)
+const invited = ref<{ code: string; count: number } | null>(null)
+const inviteLink = computed(() => `${location.origin}/?parrain=${invited.value?.code}`)
+watch(() => user.value?.id, async (id) => {
+  invited.value = null
+  if (id) invited.value = await fetchInvitation().catch(() => null) // sans réponse, le reste de la page suffit
+}, { immediate: true })
 
 async function run(action: () => Promise<void>) {
   busy.value = true
@@ -28,7 +36,7 @@ async function run(action: () => Promise<void>) {
           Tes derniers changements ne sont pas encore enregistrés : le serveur ne répond pas. Ils restent dans ce navigateur.
         </p>
         <p v-else role="status">
-          {{ state === 'saving' ? 'Enregistrement en cours…' : 'Ta sélection et tes recherches récentes sont enregistrées dans ton compte.' }}
+          {{ state === 'saving' ? 'Enregistrement en cours…' : 'Ta sélection, tes recherches récentes et tes profils sont enregistrés dans ton compte.' }}
           Tu les retrouves sur chaque appareil où tu te connectes.
         </p>
         <div class="actions">
@@ -41,13 +49,21 @@ async function run(action: () => Promise<void>) {
           <button type="button" class="button" :disabled="busy" @click="run(signOut)">Me déconnecter</button>
         </div>
       </div>
+      <div v-if="invited" class="message">
+        <h2>Inviter</h2>
+        <p>
+          Donne ce lien à tes proches.
+          {{ invited.count ? `${invited.count} compte${invited.count > 1 ? 's' : ''} créé${invited.count > 1 ? 's' : ''} avec lui.` : 'Aucun compte créé avec lui pour l’instant.' }}
+        </p>
+        <CopyLink :link="inviteLink" label="Ton lien d’invitation" />
+      </div>
       <button v-if="!confirming" type="button" class="text-button danger" @click="confirming = true">
         <Icon name="trash" :size="16" />Supprimer mon compte
       </button>
       <div v-else class="notice" role="alert">
         <p>
-          Ton nom, ton adresse e-mail et ta sélection enregistrée seront effacés du serveur, sans retour possible. La
-          copie de ta sélection dans ce navigateur est conservée.
+          Ton nom, ton adresse e-mail, ta sélection et tes profils enregistrés seront effacés du serveur, sans retour possible. La
+          copie gardée dans ce navigateur est conservée.
         </p>
         <div class="actions">
           <button type="button" class="button" :disabled="busy" @click="run(remove)">Supprimer définitivement</button>
@@ -59,12 +75,12 @@ async function run(action: () => Promise<void>) {
     <template v-else-if="available">
       <h1 tabindex="-1">Se connecter</h1>
       <p class="intro">
-        Un compte garde ta sélection et tes recherches récentes, pour les retrouver sur ton téléphone comme sur ton
+        Un compte garde ta sélection, tes recherches récentes et tes profils du mode infini, pour les retrouver sur ton téléphone comme sur ton
         ordinateur. Tout le reste fonctionne sans compte.
       </p>
       <GoogleButton />
       <p class="hint">
-        Google transmet seulement ton nom et ton adresse e-mail. Ce que tu as déjà mis de côté ici sera ajouté à ton compte.
+        Google transmet seulement ton nom et ton adresse e-mail. Ce que tu as déjà ici sera ajouté à ton compte.
       </p>
     </template>
 

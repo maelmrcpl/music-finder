@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from backend.app.scoring import camelot
-from backend.app.scoring.engine import CRITERIA, Profile, blend, build_profile, compare, mood_similarity, tempo_similarity, total
+from backend.app.scoring.engine import CRITERIA, DEFAULT_WEIGHTS, Profile, blend, build_profile, compare, mood_similarity, tempo_similarity, total
 from backend.app.scoring.tags import TagSpace, clean
 
 CASES = json.loads((Path(__file__).parent / "scoring-cases.json").read_text())
@@ -15,6 +15,22 @@ RECCO = MOOD | {"tempo": 120.0, "key": 9, "mode": 0}
 @pytest.mark.parametrize("case", CASES, ids=lambda c: c["name"])
 def test_total_partage_avec_le_frontend(case):
     assert total(case["criteria"], case["weights"]) == pytest.approx(case["expected"], abs=1e-6)
+
+
+def test_memes_poids_par_defaut_que_le_frontend():
+    assert [c["weights"] for c in CASES if c.get("defaults")] == [DEFAULT_WEIGHTS]
+
+
+def test_la_proximite_des_radios_prime():
+    def culture(tags=None, **links):
+        other = Profile(tags=tags or {}, **links)
+        return compare(Profile(tags={"rap": 1, "drill": 1}), other, TagSpace([{"rap": 1, "drill": 1}] * 3))["culture"]
+
+    near, cited, unseen = culture(proximity=0.9), culture(proximity=0.4, listening=1), culture(proximity=0.0, listening=1, tags={"rap": 1, "drill": 1})
+    assert (near["score"], near["confidence"], cited["score"]) == (0.9, 1.0, 0.4)
+    assert unseen["score"] <= 0.5 and unseen["confidence"] == 1, "absent des radios : en retrait, même très lié ailleurs"
+    assert culture(proximity=0.0)["confidence"] == 1 and culture()["confidence"] == 0, "sans radio, l'absence ne dit rien"
+    assert "mêmes personnes" in near["text"]
 
 
 def test_tempo_identique_et_equivalent():

@@ -13,8 +13,8 @@ const PAGES = ['/', '/?page=a-propos', '/?page=confidentialite', '/?page=mention
 const publicAddress: Plugin = {
   name: 'adresse-publique',
   apply: 'build',
-  transformIndexHtml: () =>
-    site
+  transformIndexHtml: (_, { path }) =>
+    site && path === '/index.html'
       ? [
           { tag: 'meta', attrs: { property: 'og:url', content: `${site}/` }, injectTo: 'head' },
           { tag: 'meta', attrs: { property: 'og:image', content: `${site}/partage.png` }, injectTo: 'head' },
@@ -25,7 +25,7 @@ const publicAddress: Plugin = {
     this.emitFile({
       type: 'asset',
       fileName: 'robots.txt',
-      source: `User-agent: *\nDisallow: /api/\nDisallow: /lecteur-spotify.html\n${site ? `\nSitemap: ${site}/sitemap.xml\n` : ''}`,
+      source: `User-agent: *\nDisallow: /api/\nDisallow: /lecteur-spotify.html\nDisallow: /lecteur-youtube.html\n${site ? `\nSitemap: ${site}/sitemap.xml\n` : ''}`,
     })
     if (!site) return
     const urls = PAGES.map((page) => `  <url><loc>${site}${page}</loc></url>`).join('\n')
@@ -38,7 +38,9 @@ const publicAddress: Plugin = {
 }
 
 export default defineConfig({
-  plugins: [vue(), publicAddress],
+  // Les tests n'ont pas besoin du fichier : sous Windows, son adresse sans disque les empêche de démarrer.
+  plugins: [vue({ template: { transformAssetUrls: !process.env.VITEST } }), publicAddress],
+  build: { rollupOptions: { input: ['index.html', 'lecteur-youtube.html'] } },
   test: { environment: 'happy-dom', setupFiles: './src/testing.ts' },
   server: { proxy: { '/api': api } },
 })

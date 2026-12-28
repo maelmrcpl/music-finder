@@ -2,11 +2,19 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
+import { useMini } from '../useMini'
+import { useProfiles } from '../useProfiles'
+import { useRadio } from '../useRadio'
 import Icon from './Icon.vue'
+import MiniPlayer from './MiniPlayer.vue'
+import VerdictButtons from './VerdictButtons.vue'
 
-const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, retry, listenExcerpts } = useFull()
+const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts } = useFull()
 
+const { current: endless, choose: switchProfile } = useRadio()
+const { profiles, profile } = useProfiles()
 const stage = ref<HTMLElement>()
+const { pane, supported, open: openMini, close: closeMini } = useMini()
 // Hauteur réelle du lecteur : la page réserve la même place, pour que rien ne reste caché dessous.
 const card = ref<HTMLElement>()
 const reserve = (height: number) => document.documentElement.style.setProperty('--player', `${Math.ceil(height)}px`)
@@ -17,10 +25,11 @@ watch(card, (element) => {
   else reserve(0)
 }, { flush: 'post' })
 // La scène n'existe que pendant une écoute.
-watch(stage, (element) => attach(element ?? null), { flush: 'post' })
+watch(stage, (element, before) => (element ? attach(element) : before && detach(before)), { flush: 'post' })
 onBeforeUnmount(() => {
   sizes?.disconnect()
-  attach(null)
+  if (stage.value) detach(stage.value)
+  closeMini()
 })
 
 const service = computed(() => (state.service ? SERVICES[state.service] : null))
@@ -69,6 +78,9 @@ const pick = (id: Service) => state.service !== id && choose(id)
         <strong>{{ state.track.title }}</strong>
         <span>{{ state.folded ? 'Titre entier en pause' : state.track.artist }}</span>
       </p>
+      <button v-if="supported && !state.folded && !pane && state.service === 'youtube'" type="button" class="icon" aria-label="Petite fenêtre au premier plan" title="Petite fenêtre au premier plan" @click="openMini">
+        <Icon name="window" :size="18" />
+      </button>
       <button v-if="!state.folded" type="button" class="icon" aria-label="Mettre en pause et réduire" title="Mettre en pause et réduire" @click="fold">
         <Icon name="chevron" :size="18" />
       </button>
@@ -79,7 +91,12 @@ const pick = (id: Service) => state.service !== id && choose(id)
 
     <div v-show="!state.folded" class="screen">
       <!-- Rien ne se pose sur le lecteur du service : les messages le remplacent ou se placent dessous. -->
-      <div v-show="state.phase === 'playing'" ref="stage" class="stage" />
+      <div v-if="!pane" v-show="state.phase === 'playing'" ref="stage" class="stage" />
+      <div v-else class="cover-stage">
+        <p>La vidéo joue dans la petite fenêtre.</p>
+        <button type="button" class="button" @click="closeMini">La remettre ici</button>
+      </div>
+      <MiniPlayer v-if="pane" />
       <div v-if="state.phase === 'searching'" class="cover-stage" role="status">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
         <p><span class="spinner" />{{ state.message || 'Recherche du titre entier' }}</p>
@@ -116,6 +133,13 @@ const pick = (id: Service) => state.service !== id && choose(id)
       <p v-else-if="state.service === 'deezer' && state.phase === 'playing'" class="hint">
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
       </p>
+      <VerdictButtons v-if="endless" />
+      <label v-if="endless" class="field">
+        Profil
+        <select :value="profile.id" @change="switchProfile(($event.target as HTMLSelectElement).value)">
+          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+        </select>
+      </label>
       <div class="row-of-tools">
         <button type="button" class="icon" :disabled="!previous" aria-label="Titre entier précédent" title="Titre précédent" @click="step(-1)">
           <Icon name="previous" :size="18" />

@@ -4,13 +4,18 @@ import { deezer } from './full/deezer'
 import { within, type Driver, type Listener } from './full/driver'
 import { spotify } from './full/spotify'
 import { youtube } from './full/youtube'
+import { youtubeFrame } from './full/youtube-frame'
 import { load, save } from './storage'
 import type { Playable } from './types'
 import { usePlayer } from './usePlayer'
 
 /** Écoute des titres en entier, dans le lecteur officiel d'un service. */
 export const SERVICES = {
-  youtube: { name: 'YouTube', create: youtube },
+  youtube: {
+    name: 'YouTube',
+    // La petite fenêtre a son propre document : le lecteur y vit dans une page à lui.
+    create: (host: HTMLElement, listener: Listener) => (host.ownerDocument === document ? youtube : youtubeFrame)(host, listener),
+  },
   spotify: { name: 'Spotify', create: spotify },
   deezer: { name: 'Deezer', create: deezer },
 } as const
@@ -145,7 +150,8 @@ const video = () => {
 const idFor = (service: Service): string | null => {
   if (!state.sources) return null
   if (service === 'youtube') return video()
-  return service === 'spotify' ? state.sources.spotify : String(state.sources.deezer)
+  if (service === 'spotify') return state.sources.spotify
+  return state.sources.deezer ? String(state.sources.deezer) : null
 }
 const available = computed(() => ORDER.filter((service) => !!idFor(service)))
 
@@ -157,7 +163,8 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
   if (excerpts.state.track && !waiting) excerpts.close()
-  driver()?.pause()
+  // Déjà finie, elle n'a pas à être arrêtée : page cachée, cet ordre arriverait en retard, sur la suivante.
+  if (state.playing || awaiting) driver()?.pause()
   tried.value = new Set()
   resumeAt = at
   chained = following
@@ -306,6 +313,7 @@ const listener = (box: HTMLElement): Listener => {
       if (onlyWhole.value && isPreview()) return
       state.time = 0
       remember()
+      if (state.track) leaving(state.track.id, 'fini')
       step(1)
     },
     failed(gone) {
@@ -413,6 +421,31 @@ function forgetVideo() {
   start()
 }
 
+/** Ce que l'on fait d'un titre en le quittant : laissé jusqu'au bout, ou passé. Le mode infini s'en sert. */
+type Leaving = (id: number, how: 'fini' | 'passe') => void
+let leaving: Leaving = () => undefined
+
+/** Remplace ce qui suit le titre en cours, sans le couper. */
+function replaceNext(tracks: Playable[]) {
+  if (!state.track) return
+  const known = new Set(tracks.map((t) => t.id))
+  const before = state.queue.slice(Math.max(0, index.value - MAX_QUEUE / 2), index.value).filter((t) => !known.has(t.id))
+  state.queue = [...before, state.track, ...tracks.filter((t) => t.id !== state.track?.id)]
+  prepareNext()
+}
+/** Vidéo déjà connue d'un titre : elle n'aura pas à être cherchée. */
+function provide(id: number, video: string) {
+  known.set(id, [video])
+  withoutVideo.delete(id)
+  passed.delete(id)
+  if (!found.has(id)) found.set(id, Promise.resolve({ youtube: [video], spotify: null, deezer: null }))
+}
+/** Changement de titre demandé par l'utilisateur. */
+function move(direction: 1 | -1) {
+  if (direction > 0 && state.track) leaving(state.track.id, 'passe')
+  step(direction)
+}
+
 function step(direction: 1 | -1) {
   const target = direction > 0 ? next.value : previous.value
   if (target) void listen(target, state.queue, 0, direction)
@@ -451,6 +484,29 @@ function close() {
   Object.assign(state, {
     track: null, queue: [], service: null, sources: null, phase: 'idle', message: '', playing: false, folded: false, time: 0, duration: 0,
   })
+}
+
+/** Donne au lecteur l'endroit où s'afficher. S'il jouait ailleurs, il reprend ici où il en était. */
+function attach(element: HTMLElement) {
+  if (host === element) return
+  host = element
+  if (slot) resumeAt = state.time
+  else if (!moved) return
+  release()
+  moved = false
+  if (state.phase !== 'playing' || !state.service || state.folded) return
+  void drive(state.service)
+}
+let moved = false // le lecteur vient de perdre sa place alors qu'il jouait
+function detach(element: HTMLElement) {
+  if (host !== element) return // déjà installé ailleurs
+  host = null
+  if (slot) {
+    moved = true
+    resumeAt = state.time // l'autre lecteur partira d'ici
+  }
+  release()
+  opened = 0
 }
 
 const slim = ({ id, title, artist, cover, has_preview, loudness }: Playable): Playable => ({
@@ -501,9 +557,7 @@ function withdraw() {
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole,
-  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step, fold, unfold, toggle, close, forgetHistory, withdraw,
-  attach: (element: HTMLElement | null) => {
-    host = element
-    if (!element) release()
-  },
+  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  onLeave: (callback: Leaving) => (leaving = callback),
+  attach, detach,
 })

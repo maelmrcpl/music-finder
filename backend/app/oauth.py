@@ -60,6 +60,7 @@ class Flow:
 
     service: str
     then: str
+    invitation: str = ""  # code de parrainage reçu avant de créer un compte
     state: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     verifier: str = field(default_factory=lambda: secrets.token_urlsafe(48))
     nonce: str = field(default_factory=lambda: secrets.token_urlsafe(24))

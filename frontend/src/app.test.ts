@@ -349,7 +349,7 @@ test('données locales abîmées : l’application démarre quand même', async 
   localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":"x","mood":999},"perArtist":77}')
   await openResults()
   expect(titles()).toHaveLength(3)
-  expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('15')
+  expect((wrapper.find('#weight-mood').element as HTMLInputElement).value).toBe('5')
 })
 
 test('plusieurs titres de départ : ajout, adresse et retrait', async () => {
@@ -428,10 +428,29 @@ test('l’ancien réglage par défaut laisse la place au nouveau, un choix perso
   const read = () => Number((wrapper.find('#weight-texture').element as HTMLInputElement).value)
   localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":20,"harmony":15,"mood":25,"texture":25,"culture":15}}')
   await openResults()
-  expect(read()).toBe(40)
+  expect(read()).toBe(10)
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":10,"harmony":5,"mood":15,"texture":40,"culture":30}}')
+  await openResults()
+  expect(read()).toBe(10)
   localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":20,"harmony":15,"mood":25,"texture":30,"culture":15}}')
   await openResults()
   expect(read()).toBe(30)
+})
+
+test('sans écoute des extraits : ni réglage ni ligne de texture', async () => {
+  navigate({ name: 'results', ids: [source.id] })
+  await flushPromises()
+  const silentTexture = { ...match(1).criteria, texture: { score: 0, confidence: 0, text: 'Texture sonore non analysée' } }
+  const link = 'https://www.youtube.com/watch?v=abcdefghijk'
+  FakeEventSource.last.send({ type: 'source', track: { ...source, waveform: null }, listening: false })
+  FakeEventSource.last.send({ type: 'results', tracks: [match(1, { criteria: silentTexture, waveform: null, analysed: false, link })] })
+  FakeEventSource.last.send({ type: 'done', cached: false, stats: { candidates: 30, compared: 1, analysed: 0 }, warnings: [] })
+  await flushPromises()
+  expect(wrapper.find('#weight-texture').exists()).toBe(false)
+  expect(wrapper.find('.presets').text()).not.toContain('Texture')
+  expect(wrapper.find('.duel').exists()).toBe(false)
+  expect(wrapper.find('.criteria').text()).not.toContain('Texture')
+  expect(wrapper.find('.detail').text()).toContain('Absent de Deezer (ouvre YouTube)')
 })
 
 test('plusieurs titres de départ : lien avec chacun, détail face à un seul', async () => {
@@ -453,4 +472,23 @@ test('plusieurs titres de départ : lien avec chacun, détail face à un seul', 
   expect(wrapper.find('.criteria').text()).not.toContain('Loin')
   await wrapper.findAll('.against button')[1].trigger('click')
   expect(wrapper.find('.criteria').text()).toContain('Loin tempo')
+})
+
+test('serveur sans radios : son réglage équilibré remplace celui par défaut, pas un choix personnel', async () => {
+  const weights = { tempo: 10, harmony: 5, mood: 15, texture: 40, culture: 30 }
+  const read = () => Number((wrapper.find('#weight-texture').element as HTMLInputElement).value)
+  const open = async () => {
+    navigate({ name: 'home' })
+    await flushPromises()
+    navigate({ name: 'results', ids: [source.id] })
+    await flushPromises()
+    FakeEventSource.last.send({ type: 'source', track: source, tracks: [source], listening: true, weights })
+    await flushPromises()
+  }
+  await open()
+  expect(read()).toBe(40)
+  expect(wrapper.find('.presets [aria-pressed="true"]').text()).toBe('Équilibré')
+  localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":0,"harmony":0,"mood":50,"texture":10,"culture":40}}')
+  await open()
+  expect(read()).toBe(10)
 })

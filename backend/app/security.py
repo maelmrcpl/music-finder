@@ -54,6 +54,24 @@ SPOTIFY_HEADERS = HEADERS | {
     "X-Frame-Options": "SAMEORIGIN",
 }
 
+# Dans la petite fenêtre, le lecteur YouTube vit aussi dans une page à part : la fenêtre seule n'a pas d'adresse, et
+# YouTube refuse alors de jouer.
+YOUTUBE_PAGE = "/lecteur-youtube.html"
+YOUTUBE_HEADERS = HEADERS | {
+    "Content-Security-Policy": "; ".join([
+        "default-src 'none'",
+        "script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/",
+        "style-src 'self'",
+        "style-src-attr 'unsafe-inline'",
+        "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'self'",
+    ]),
+    "X-Frame-Options": "SAMEORIGIN",
+}
+PAGES = {SPOTIFY_PAGE: SPOTIFY_HEADERS, YOUTUBE_PAGE: YOUTUBE_HEADERS}
+
 CALLBACK = re.compile(r"/api/connect/\w+/callback")
 
 
@@ -102,13 +120,13 @@ class SecurityHeaders:
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                chosen = SPOTIFY_HEADERS if scope["path"] == SPOTIFY_PAGE else HEADERS
+                chosen = PAGES.get(scope["path"], HEADERS)
                 for name, value in chosen.items():
                     headers.setdefault(name, value)
                 if scope["path"].startswith("/assets/"):
                     # Noms de fichiers signés par leur contenu : gardables indéfiniment.
                     headers["Cache-Control"] = "public, max-age=31536000, immutable"
-                elif scope["path"] in ("/", "/index.html"):
+                elif scope["path"] in ("/", "/index.html", YOUTUBE_PAGE):
                     headers["Cache-Control"] = "no-cache"
             await send(message)
 

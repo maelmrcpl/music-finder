@@ -25,7 +25,11 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, "
     "expires DOUBLE PRECISION NOT NULL)",
     "CREATE TABLE IF NOT EXISTS libraries (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
-    # Rien de personnel ici : correspondances entre titres et vidéos, partagées par tous.
+    "CREATE TABLE IF NOT EXISTS profiles (user_id TEXT PRIMARY KEY, version INTEGER NOT NULL, data TEXT NOT NULL)",
+    # Parrainage : le code de chacun, et qui a créé son compte avec lequel.
+    "CREATE TABLE IF NOT EXISTS invitations (user_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE)",
+    "CREATE TABLE IF NOT EXISTS referrals (user_id TEXT PRIMARY KEY, referrer_id TEXT NOT NULL, created DOUBLE PRECISION NOT NULL)",
+    # Rien de personnel ici : correspondances entre titres et vidéos, et contenu des liens de partage.
     "CREATE TABLE IF NOT EXISTS shared (key TEXT PRIMARY KEY, data TEXT NOT NULL, expires DOUBLE PRECISION NOT NULL)",
 )
 
@@ -105,16 +109,24 @@ class Store:
 
     # ----------------------------------------------------------------- sessions
 
-    def sign_in(self, google_sub: str, email: str, name: str) -> str:
-        """Crée ou met à jour le compte, et renvoie le jeton d'une nouvelle session."""
-        token, now = secrets.token_urlsafe(32), time.time()
+    def sign_in(self, google_sub: str, email: str, name: str, invitation: str = "") -> str:
+        """Crée ou met à jour le compte, et renvoie le jeton d'une nouvelle session.
+
+        `invitation` : code de parrainage, qui ne compte que si le compte est créé à l'instant.
+        """
+        token, now, fresh = secrets.token_urlsafe(32), time.time(), secrets.token_hex(8)
 
         def work(run: Callable[..., Any]) -> None:
             user_id = run(
                 "INSERT INTO users VALUES (?, ?, ?, ?, ?) ON CONFLICT (google_sub) "
                 "DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id",
-                secrets.token_hex(8), google_sub, email, name, now,
+                fresh, google_sub, email, name, now,
             ).fetchone()[0]
+            if invitation and user_id == fresh:
+                run(
+                    "INSERT INTO referrals SELECT ?, user_id, ? FROM invitations WHERE code = ?",
+                    user_id, now, invitation,
+                )
             run("DELETE FROM sessions WHERE expires < ?", now)
             run("INSERT INTO sessions VALUES (?, ?, ?)", _hash(token), user_id, now + SESSION_SECONDS)
 
@@ -134,24 +146,52 @@ class Store:
     def delete_user(self, user_id: str) -> None:
         def work(run: Callable[..., Any]) -> None:
             run("DELETE FROM libraries WHERE user_id = ?", user_id)
+            run("DELETE FROM profiles WHERE user_id = ?", user_id)
+            run("DELETE FROM invitations WHERE user_id = ?", user_id)
+            run("DELETE FROM referrals WHERE user_id = ? OR referrer_id = ?", user_id, user_id)
             run("DELETE FROM sessions WHERE user_id = ?", user_id)
             run("DELETE FROM users WHERE id = ?", user_id)
 
         self._do(work)
 
-    # ---------------------------------------------------------------- sélection
+    def invitation(self, user_id: str) -> dict[str, Any]:
+        """Code de parrainage, créé à la première demande, et nombre de comptes créés avec lui."""
+
+        def work(run: Callable[..., Any]) -> dict[str, Any]:
+            run("INSERT INTO invitations VALUES (?, ?) ON CONFLICT (user_id) DO NOTHING", user_id, secrets.token_urlsafe(6))
+            return {
+                "code": run("SELECT code FROM invitations WHERE user_id = ?", user_id).fetchone()[0],
+                "count": run("SELECT COUNT(*) FROM referrals WHERE referrer_id = ?", user_id).fetchone()[0],
+            }
+
+        return self._do(work)
+
+    # ----------------------------------------------------- sélection et profils
 
     def library(self, user_id: str) -> dict[str, Any]:
-        row = self._do(lambda run: run("SELECT version, data FROM libraries WHERE user_id = ?", user_id).fetchone())
-        return {"version": row[0], **json.loads(row[1])} if row else {"version": 0, "selection": [], "recents": []}
+        return self._document("libraries", user_id) or {"version": 0, "selection": [], "recents": []}
 
     def save_library(self, user_id: str, version: int, data: dict[str, Any]) -> bool:
+        return self._save_document("libraries", user_id, version, data)
+
+    def profiles(self, user_id: str) -> dict[str, Any]:
+        """Profils du mode infini : titres de départ, avis et réglages."""
+        return self._document("profiles", user_id) or {"version": 0, "profiles": [], "tired": []}
+
+    def save_profiles(self, user_id: str, version: int, data: dict[str, Any]) -> bool:
+        return self._save_document("profiles", user_id, version, data)
+
+    def _document(self, table: str, user_id: str) -> dict[str, Any] | None:
+        row = self._do(lambda run: run(f"SELECT version, data FROM {table} WHERE user_id = ?", user_id).fetchone())
+        return {"version": row[0], **json.loads(row[1])} if row else None
+
+    def _save_document(self, table: str, user_id: str, version: int, data: dict[str, Any]) -> bool:
         """Enregistre par-dessus `version`. Faux si un autre appareil a enregistré entre-temps."""
         text = json.dumps(data, ensure_ascii=False)
         if version == 0:
-            sql = "INSERT INTO libraries VALUES (?, 1, ?) ON CONFLICT (user_id) DO NOTHING"
+            sql = f"INSERT INTO {table} VALUES (?, 1, ?) ON CONFLICT (user_id) DO NOTHING"
             return self._do(lambda run: run(sql, user_id, text).rowcount) == 1
-        sql = "UPDATE libraries SET version = version + 1, data = ? WHERE user_id = ? AND version = ?"
+        sql = f"UPDATE {table} SET version = version + 1, data = ? WHERE user_id = ? AND version = ?"
         return self._do(lambda run: run(sql, text, user_id, version).rowcount) == 1
 
     # ------------------------------------------------------- mémoire partagée
@@ -168,11 +208,15 @@ class Store:
         return (json.loads(row[0]), row[1] - now) if row else None
 
     def keep(self, key: str, value: Any, seconds: float) -> None:
+        self.keep_many({key: value}, seconds)
+
+    def keep_many(self, values: dict[str, Any], seconds: float) -> None:
         def work(run: Callable[..., Any]) -> None:
             now = time.time()
-            run(
-                "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
-                key, json.dumps(value), now + seconds,
-            )
+            for key, value in values.items():
+                run(
+                    "INSERT INTO shared VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data, expires = excluded.expires",
+                    key, json.dumps(value), now + seconds,
+                )
 
         self._do(work)

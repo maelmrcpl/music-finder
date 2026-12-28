@@ -16,6 +16,10 @@ for (const c of cases) {
   })
 }
 
+test('mêmes poids par défaut que le backend', () => {
+  assert.deepEqual(cases.filter((c: { defaults?: boolean }) => c.defaults).map((c: { weights: object }) => c.weights), [DEFAULT_WEIGHTS])
+})
+
 const match = (id: number, artist: string, score: number, bpm = 120, popularity = 0.6) => {
   const criterion = { score, confidence: 1, text: `Même tempo (120 et 121 BPM)` }
   return {

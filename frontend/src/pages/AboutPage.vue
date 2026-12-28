@@ -5,9 +5,10 @@ import { href, navigate } from '../route'
 import { CRITERIA, CRITERION_INFO, type Criterion } from '../types'
 
 const SOURCES = [
-  { id: 'deezer', name: 'Deezer', url: 'https://www.deezer.com', use: 'Recherche, extraits de 30 secondes, playlists publiques, artistes proches, titres entiers' },
+  { id: 'radios', name: 'YouTube Music', url: 'https://music.youtube.com', use: 'Titres écoutés par les mêmes personnes, vidéo de chacun' },
+  { id: 'deezer', name: 'Deezer', url: 'https://www.deezer.com', use: 'Recherche, extraits de 30 secondes, titres entiers ; playlists et artistes proches en relais' },
   { id: 'reccobeats', name: 'ReccoBeats', url: 'https://reccobeats.com', use: 'BPM, tonalité, énergie, humeur' },
-  { id: 'listenbrainz', name: 'ListenBrainz', url: 'https://listenbrainz.org', use: 'Écoutes communes et tags de la communauté' },
+  { id: 'listenbrainz', name: 'ListenBrainz', url: 'https://listenbrainz.org', use: 'Tags de la communauté ; écoutes communes en relais' },
   { id: 'musicbrainz', name: 'MusicBrainz', url: 'https://musicbrainz.org', use: 'Identification des titres rares' },
   { id: 'itunes', name: 'iTunes', url: 'https://www.apple.com/itunes', use: 'Extrait de secours' },
   { id: 'youtube', name: 'YouTube', url: 'https://www.youtube.com', use: 'Titres entiers, liens que tu colles, création de playlists' },
@@ -23,8 +24,8 @@ const DETAILS: Record<Criterion, string> = {
     'Les notes sur lesquelles repose le morceau. Le code, comme 10A, vient de la roue de Camelot des DJ : deux codes identiques ou voisins (10A et 11A, 10A et 10B) s’enchaînent sans fausse note.',
   mood: 'L’énergie, l’humeur, l’envie de danser, la part d’instruments acoustiques, de chant et de texte parlé.',
   texture:
-    'Le grain du son lui-même : instruments, voix, production. Il est mesuré en écoutant les extraits, sans regarder le style annoncé.',
-  culture: 'Ce que font les auditeurs : titres écoutés à la suite, rangés dans les mêmes playlists ou décrits par les mêmes tags.',
+    'Le grain du son lui-même : instruments, voix, production. Il est mesuré en écoutant les extraits, si le serveur est réglé pour le faire.',
+  culture: 'Ce que font les auditeurs : titres écoutés par les mêmes personnes, sinon rangés dans les mêmes playlists ou décrits par les mêmes tags.',
 }
 const SHORTCUTS = [
   ['/', 'Aller à la recherche'],
@@ -34,6 +35,11 @@ const SHORTCUTS = [
   ['E', 'Écouter le résultat ciblé en entier, ou mettre en pause'],
   ['C', 'Comparer avec le titre de départ'],
   ['S', 'Ajouter à ma sélection, ou retirer'],
+  ['1', 'Mode infini : j’adore'],
+  ['2', 'Mode infini : j’aime'],
+  ['3', 'Mode infini : pas pour moi'],
+  ['4', 'Mode infini : trop entendue'],
+  ['N', 'Mode infini : passer'],
   ['?', 'Afficher cette page'],
 ]
 
@@ -60,14 +66,14 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
   <article class="page prose">
     <h1 tabindex="-1">Comment ça marche</h1>
     <p>
-      Music Finder rassemble entre 200 et 400 candidats : titres écoutés dans les mêmes sessions, présents dans les
-      mêmes playlists, ou joués par des artistes proches. Il en retient 60, écoute leurs extraits, puis note cinq
-      critères sur 100. Tes curseurs décident du poids de chacun.
+      YouTube Music sait quels titres les gens enchaînent après le tien. Music Finder lit cette suite, puis celle de
+      45 titres voisins, et les compare : plus deux suites se ressemblent, plus les deux titres ont le même public. Il
+      garde les 30 plus proches et note jusqu’à cinq critères sur 100. Tes curseurs décident du poids de chacun.
     </p>
     <p>
-      Au départ, la texture et les affinités pèsent le plus. Ce sont les deux critères qui
-      reconnaissent le mieux les titres que les gens écoutent vraiment ensemble. Le tempo et la tonalité seuls n’y arrivent pas,
-      mais comptent beaucoup pour mixer : le préréglage « Mix DJ » les met en avant.
+      Au départ, les affinités font presque tout le score : c’est le critère qui retrouve le mieux les titres que les gens
+      écoutent vraiment ensemble. Le tempo et la tonalité n’y aident pas, mais comptent beaucoup pour mixer : le
+      préréglage « Mix DJ » les met en avant.
     </p>
     <p>
       Tu peux partir de deux ou trois titres à la fois : l’outil cherche alors ce qui les relie. Un titre
@@ -79,7 +85,7 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
       Le bouton posé sur une pochette joue un extrait de 30 secondes, pratique pour comparer. « Écouter en entier » ouvre le
       lecteur officiel de YouTube, sans compte. Si aucune vidéo n’est connue, Spotify ou Deezer prend le relais, en entier
       si tu es connecté chez eux dans ce navigateur, sinon pour 30 secondes. Tu peux aussi coller toi-même le lien de la
-      bonne vidéo.
+      bonne vidéo. Un titre que Deezer n’a pas s’affiche sans pochette ni extrait, mais s’écoute en entier.
     </p>
     <p>
       La vidéo reste visible pendant l’écoute : c’est une règle de YouTube. La réduire met la musique en pause.

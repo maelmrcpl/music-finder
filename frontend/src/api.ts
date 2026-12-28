@@ -1,6 +1,7 @@
 import type { ExportTrack } from './pendingExport'
 import type { StreamEvent, Suggestion } from './types'
 import type { Recent, Saved } from './useLibrary'
+import type { Settings, Shelf, Song } from './useProfiles'
 
 /** Réponse d'erreur du serveur, avec un message prêt à afficher. */
 export class ApiError extends Error {
@@ -42,7 +43,7 @@ export async function fetchHealth(): Promise<Health> {
 export interface FullSources {
   youtube: string[]
   spotify: string | null
-  deezer: number
+  deezer: number | null
   /** Faux quand une source tardait : redemander donnera peut-être mieux. */
   complete?: boolean
 }
@@ -56,6 +57,41 @@ export const fetchFull = (id: number) => get<FullSources>(`/api/full/${id}`)
 /** Vidéos déjà connues de plusieurs titres (12 au plus). Liste vide : on ne sait pas, ou il n'y en a pas. */
 export const fetchVideos = (ids: number[]) =>
   get<Record<string, string[]>>(`/api/videos?${new URLSearchParams(ids.map((id) => ['track_id', String(id)]))}`)
+
+export interface RadioTrack {
+  id: number
+  title: string
+  artist: string
+  cover: string
+  duration: number
+  has_preview: boolean
+  video: string
+  /** Titre de départ ou adoré dont il est le plus proche. */
+  near: string
+  /** Proposé pour voir plus loin que d'habitude. */
+  discovery: boolean
+}
+/** Suite du mode infini, d'après les titres de départ et les avis. */
+export async function fetchRadio(session: object): Promise<RadioTrack[]> {
+  const response = await fetch('/api/radio', send('POST', session))
+  if (!response.ok) throw await failure(response)
+  return (await response.json()).tracks
+}
+
+export interface Playlist {
+  name: string
+  tracks: (Pick<RadioTrack, 'id' | 'title' | 'artist' | 'cover' | 'duration' | 'has_preview'> & { video?: string; asked: string })[]
+  /** Lignes non reconnues. */
+  missing: string[]
+  /** Titres laissés de côté, au-delà du maximum. */
+  left: number
+}
+/** Titres d'une playlist, d'après son lien ou une liste collée. */
+export async function readPlaylist(text: string): Promise<Playlist> {
+  const response = await fetch('/api/playlist', send('POST', { text }))
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
 
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>
@@ -75,12 +111,13 @@ export const previewUrl = (id: number) => `/api/preview/${id}`
 /** Ouvre le flux de résultats. Renvoie une fonction pour l'interrompre. */
 export function streamSimilar(
   ids: number[],
-  { refresh = false, depth = 1 },
+  { refresh = false, depth = 1, slowed = 'pareil' },
   onEvent: (event: StreamEvent) => void,
 ): () => void {
   const query = new URLSearchParams(ids.map((id) => ['track_id', String(id)]))
   if (refresh) query.set('refresh', 'true')
   if (depth > 1) query.set('depth', String(depth))
+  if (slowed !== 'pareil') query.set('slowed', slowed)
   const source = new EventSource(`/api/similar/stream?${query}`)
   source.onmessage = (message) => {
     const event = JSON.parse(message.data) as StreamEvent
@@ -141,9 +178,51 @@ export async function saveLibrary(library: Library): Promise<Library | null> {
   return null
 }
 
-/** Page d'autorisation d'un service, puis retour à l'adresse actuelle. */
-export const connectUrl = (service: string) =>
-  `/api/connect/${service}?then=${encodeURIComponent(location.pathname + location.search)}`
+export interface Profiles extends Shelf {
+  version: number
+}
+export async function fetchProfiles(): Promise<Profiles> {
+  const response = await fetch('/api/profiles')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+/** Comme `saveLibrary`, pour les profils du mode infini. */
+export async function saveProfiles(profiles: Profiles): Promise<Profiles | null> {
+  const response = await fetch('/api/profiles', send('PUT', profiles))
+  if (response.status === 409) return response.json()
+  if (!response.ok) throw await failure(response)
+  return null
+}
+
+/** Page d'autorisation d'un service, puis retour à l'adresse actuelle. `invitation` : code de parrainage reçu. */
+export const connectUrl = (service: string, invitation = '') =>
+  `/api/connect/${service}?then=${encodeURIComponent(location.pathname + location.search)}${invitation && `&parrain=${encodeURIComponent(invitation)}`}`
+
+/** Contenu d'un lien de partage. */
+export interface Share {
+  kind: 'selection' | 'radio'
+  name: string
+  tracks: Pick<Song, 'id' | 'title' | 'artist' | 'cover' | 'duration' | 'has_preview' | 'video'>[]
+  settings: Settings | null
+}
+export async function createShare(share: Share): Promise<string> {
+  const response = await fetch('/api/share', send('POST', share))
+  if (!response.ok) throw await failure(response)
+  return (await response.json()).id
+}
+export async function fetchShare(id: string): Promise<Share> {
+  const response = await fetch(`/api/share/${id}`)
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
+
+/** Code de parrainage, et nombre de comptes créés avec lui. */
+export async function fetchInvitation(): Promise<{ code: string; count: number }> {
+  const response = await fetch('/api/invitation')
+  if (!response.ok) throw await failure(response)
+  return response.json()
+}
 
 /** Services où l'on peut créer une playlist directement, avec ou sans autorisation déjà donnée. */
 export async function fetchExportServices(): Promise<Record<string, { connected: boolean }>> {

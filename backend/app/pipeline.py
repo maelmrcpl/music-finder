@@ -18,11 +18,12 @@ from .audio.pool import AudioPool
 from .broadcast import Broadcast
 from .cache import MISSING, Cache, refreshing
 from .accounts import Store
-from .config import CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST_SIZE, YOUTUBE_API_KEY
+from .config import AUDIO_ANALYSIS, CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST_SIZE, YOUTUBE_API_KEY, YOUTUBE_RADIOS
+from .endless import Endless, Session, by_energy, present
 from .fulltracks import FullTracks
 from .http import Http, SourceError
 from .scoring import camelot
-from .scoring.engine import CRITERIA, DEFAULT_WEIGHTS, Profile, blend, build_profile, compare, total
+from .scoring.engine import CLASSIC_WEIGHTS, CRITERIA, DEFAULT_WEIGHTS, Profile, blend, build_profile, compare, total
 from .scoring.tags import TagSpace, clean
 from .sources.deezer import Deezer, preview_is_allowed, preview_is_fresh
 from .sources.itunes import ITunes
@@ -30,12 +31,17 @@ from .sources.lastfm import LastFm
 from .sources.links import LinkResolver
 from .sources.listenbrainz import ListenBrainz
 from .sources.musicbrainz import MusicBrainz
+from .sources.radios import WIDTH, Radios
 from .sources.reccobeats import ReccoBeats
 from .sources.wikipedia import Wikipedia
 
 log = logging.getLogger("music-finder")
 
-RESULTS_VERSION = 11
+RESULTS_VERSION = 12
+ENOUGH = 30  # titres venus des radios à partir desquels les autres sources n'apportent plus rien
+# Titres des radios gardés par recherche. Chacun coûte un appel à Deezer ; s'il est ralenti et introuvable, les premiers
+# ont droit à un second. Le tout tient dans la même fenêtre que ci-dessous.
+SONGS, SECOND_TRY = 30, 7
 # La collecte tient en 35 appels Deezer (3 recherches, 19 playlists, 13 listes d'artistes), sous la
 # fenêtre de 38 appels par 5 s : un de plus et tout attend 5 secondes.
 # Playlists et artistes proches par titre de départ, selon le nombre de titres : le total tient dans la fenêtre.
@@ -43,14 +49,17 @@ REACH = {1: (19, 10), 2: (9, 4), 3: (5, 1)}
 MAX_SOURCES = 3  # titres de départ d'une même recherche
 MAX_DEPTH = 3  # une recherche approfondie écoute deux ou trois fois plus de titres
 FIRST = 15  # titres montrés avant toute mesure
+TOP, PER_ARTIST = 20, 2  # deux titres d'un même artiste au plus dans les vingt premiers
 EARLY = 36  # extraits écoutés d'avance, pendant que les mesures arrivent
 NICHE_RANK = 400_000  # sur 1 000 000 : environ un candidat sur cinq est en dessous
+MEASURED = 40  # titres dont on regarde l'énergie, quand le mode infini vise une intensité
+SPARE = 2  # titres demandés en plus : une vidéo peut refuser d'être lue ici
 MAX_PREVIEW_BYTES = 5_000_000  # un extrait de 30 s pèse environ 0,5 Mo
 MAX_SEARCHES = 6  # recherches menées en même temps
 SOURCE_NAMES = {
     "deezer": "Deezer", "reccobeats": "ReccoBeats", "listenbrainz": "ListenBrainz",
     "musicbrainz": "MusicBrainz", "lastfm": "Last.fm", "itunes": "iTunes", "youtube": "YouTube", "spotify": "Spotify",
-    "wikidata": "Wikidata", "wikipedia": "Wikipédia",
+    "wikidata": "Wikidata", "wikipedia": "Wikipédia", "radios": "YouTube Music",
     "audio": "Le serveur d’extraits",
 }
 
@@ -66,6 +75,9 @@ class Candidate:
     deezer: dict[str, Any] | None = None
     listening: float = 0.0
     playlists: float = 0.0
+    near: dict[int, float] = field(default_factory=dict)  # proximité à chaque titre de départ, d'après les radios
+    charted: bool = False  # titre de départ dont on connaît la radio
+    video: dict[str, Any] | None = None
     recco: dict[str, Any] | None = None
     audio: dict[str, Any] | None = None
     unheard: bool = False  # extrait existant, mais injoignable cette fois
@@ -79,6 +91,11 @@ class Candidate:
     @property
     def key(self) -> str:
         return text.song_key(self.artist, self.title)
+
+    @property
+    def bond(self) -> float:
+        """Force du meilleur lien connu avant toute mesure. Les radios passent devant."""
+        return 1 + max(self.near.values()) if self.near else max(self.listening, self.playlists)
 
     def refresh(self) -> None:
         self.profile = build_profile(self.recco, self.audio)
@@ -94,6 +111,7 @@ class Candidate:
         for index, source in enumerate(sources):
             listening, playlists = self.links.get(index, (0.0, 0.0)) if len(sources) > 1 else (self.listening, self.playlists)
             self.profile.listening, self.profile.playlists = listening * damping, playlists * damping
+            self.profile.proximity = self.near.get(index, 0.0) if source.charted else None
             self.pairs.append(compare(source.profile, self.profile, space))
         self.criteria = blend(self.pairs, [s.title for s in sources])
 
@@ -116,24 +134,29 @@ class Finder:
         self.lastfm = LastFm(http, cache, LASTFM_API_KEY)
         self.itunes = ITunes(http, cache)
         self.links = LinkResolver(http, self.deezer, self.recco)
+        self.radios = Radios(http, cache, YOUTUBE_RADIOS)
+        self.deezer.store = store
         self.full = FullTracks(
-            http, cache, self.deezer, self.recco, self.musicbrainz, youtube_key=YOUTUBE_API_KEY, store=store
+            http, cache, self.deezer, self.recco, self.musicbrainz,
+            youtube_key=YOUTUBE_API_KEY, store=store, radios=self.radios,
         )
         self.wikipedia = Wikipedia(http, cache)
-        self._running: dict[tuple[tuple[int, ...], bool, int], Broadcast] = {}
+        self.endless = Endless(self.radios)
+        self._running: dict[tuple[tuple[int, ...], bool, int, str], Broadcast] = {}
 
     # ---------------------------------------------------------------- recherche
 
     async def similar(
-        self, *track_ids: int, refresh: bool = False, depth: int = 1
+        self, *track_ids: int, refresh: bool = False, depth: int = 1, slowed: str = "pareil"
     ) -> AsyncIterator[Event]:
         """Événements successifs : progress, source, results, update, done.
 
         Avec plusieurs titres de départ, cherche ce qui est proche de tous. `depth` : 2 ou 3 pour
         écouter deux ou trois fois plus de titres. Deux demandes simultanées partagent une recherche.
+        `slowed` : titres ralentis ou accélérés, « pareil » que le départ, « oui » ou « non » (version normale à la place).
         """
         ids = tuple(dict.fromkeys(track_ids))[:MAX_SOURCES]
-        key = (ids, refresh, depth)
+        key = (ids, refresh, depth, slowed)
         shared = self._running.get(key)
         if shared is None:
             if len(self._running) >= MAX_SEARCHES:
@@ -143,9 +166,18 @@ class Finder:
                 if self._running.get(key) is shared:
                     del self._running[key]
 
-            shared = self._running[key] = Broadcast(lambda: self._search(ids, refresh, depth), forget)
+            shared = self._running[key] = Broadcast(lambda: self._search(ids, refresh, depth, slowed), forget)
         async for event in shared.listen():
             yield event
+
+    @property
+    def weights(self) -> dict[str, float]:
+        """Importance de chaque critère tant que l'utilisateur n'y touche pas."""
+        return DEFAULT_WEIGHTS if self.radios.enabled else CLASSIC_WEIGHTS
+
+    def _origin(self, tracks: list[dict[str, Any]]) -> Event:
+        """Titres de départ. `track` : le premier, pour qui n'en attend qu'un. `listening` : les extraits seront écoutés."""
+        return {"type": "source", "track": tracks[0], "tracks": tracks, "listening": AUDIO_ANALYSIS, "weights": self.weights}
 
     def stop_searches(self) -> list[asyncio.Task]:
         return [broadcast.stop() for broadcast in list(self._running.values())]
@@ -156,20 +188,22 @@ class Finder:
         await self.full.close()
         await self.cache.cancel_pending()
 
-    async def _search(self, ids: tuple[int, ...], refresh: bool, depth: int) -> AsyncIterator[Event]:
+    async def _search(self, ids: tuple[int, ...], refresh: bool, depth: int, slowed: str) -> AsyncIterator[Event]:
         started = time.monotonic()
         refreshing.set(refresh)
         size = SHORTLIST_SIZE * depth
-        # La clé Last.fm change les résultats : elle fait partie de l'identité du cache.
-        titles = "+".join(map(str, ids))
-        cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{int(self.lastfm.enabled)}|{titles}"
+        # Ces réglages changent les résultats : ils font partie de l'identité du cache.
+        options = "".join(str(int(on)) for on in (self.lastfm.enabled, self.radios.enabled, AUDIO_ANALYSIS))
+        options += "" if slowed == "pareil" else slowed
+        cache_key = f"{RESULTS_VERSION}|{analysis.VERSION}|{size}|{options}|{'+'.join(map(str, ids))}"
         if not refresh and (saved := self.cache.get("results", cache_key)) is not MISSING:
-            yield _origin(saved["sources"])
+            yield self._origin(saved["sources"])
             yield {"type": "results", "tracks": saved["tracks"]}
             yield {"type": "done", "cached": True, "stats": saved["stats"], "warnings": saved["warnings"]}
             return
 
-        self.pool.start()
+        if AUDIO_ANALYSIS:
+            self.pool.start()
         warnings: list[str] = []
         yield _progress("source", "Analyse du titre de départ" if len(ids) == 1 else "Analyse des titres de départ")
         found = await asyncio.gather(*(self.deezer.track(i, fresh_preview=True, direct=True) for i in ids))
@@ -177,43 +211,52 @@ class Finder:
             raise TrackNotFound("Ce titre n’existe pas sur Deezer." if len(ids) == 1 else "Un des titres de départ n’existe pas sur Deezer.")
         sources = [Candidate(t["artist"], t["title"], isrc=t["isrc"], deezer=t) for t in found]
         # Pochette et nom tout de suite : les mesures suivent.
-        yield _origin([self._present(s) for s in sources])
+        yield self._origin([self._present(s) for s in sources])
 
         early: dict[str, asyncio.Task] = {}  # extraits déjà en cours d'écoute, par titre
-        background = [asyncio.create_task(self._describe(s, warnings)) for s in sources]
+        background: list[asyncio.Future] = [asyncio.create_task(self._describe(s, warnings)) for s in sources]
         try:
-            mbids = await asyncio.gather(*(self._soft(self._recording_ids(s), [], warnings) for s in sources))
+            identified = asyncio.gather(*(self._soft(self._recording_ids(s), [], warnings) for s in sources))
+            background.append(identified)
             yield _progress("candidates", "Recherche de titres candidats")
-            groups = await asyncio.gather(
-                *(self._gather_candidates(s, m, warnings, share=len(sources)) for s, m in zip(sources, mbids))
-            )
-            candidates = _united(sources, groups)
+            altered = slowed == "oui" or slowed == "pareil" and any(text.speed_change(s.title) for s in sources)
+            candidates, enough = await self._soft(self._from_radios(sources, depth, altered, slowed), ([], False), warnings)
+            mbids = await identified
+            if not enough:
+                groups = await asyncio.gather(*(
+                    self._gather_candidates(s, m, warnings, share=len(sources), altered=altered)
+                    for s, m in zip(sources, mbids)
+                ))
+                candidates = _completed(candidates, _united(sources, groups))
             if not candidates:
                 await asyncio.gather(*background)
-                yield _origin([self._present(s) for s in sources])
+                yield self._origin([self._present(s) for s in sources])
                 yield {"type": "results", "tracks": []}
                 yield {"type": "done", "cached": False, "stats": {"candidates": 0}, "warnings": _unique(warnings)}
                 return
 
             yield _progress("features", f"Comparaison de {len(candidates)} candidats")
             # Les titres les plus liés seront presque sûrement retenus : autant les écouter dès maintenant.
-            likely = sorted(candidates, key=lambda c: -max(c.listening, c.playlists))
+            likely = sorted(candidates, key=lambda c: -c.bond)
+            await self._identify(likely, warnings)
             self._listen_ahead(likely, early, EARLY)
-            # De quoi lire et écouter sans attendre : les titres les plus liés, encore sans mesure.
-            linked = [c for c in likely if c.deezer and c.deezer["preview"] and max(c.listening, c.playlists) > 0][:FIRST]
+            # De quoi lire et écouter sans attendre : les titres les plus liés, encore sans mesure. Venus des radios,
+            # ils ont déjà l'essentiel de leur score.
+            linked = [c for c in likely if c.deezer and (c.deezer["preview"] or c.video) and c.bond > 0]
+            linked = linked if enough else linked[:FIRST]
             for c in linked:
                 c.compare(sources, TagSpace([]))
             if linked:
-                yield {"type": "results", "tracks": [self._present(c) for c in linked], "unmeasured": True}
+                yield {"type": "results", "tracks": [self._present(c) for c in linked], "unmeasured": not enough}
             space = await self._enrich(sources, mbids, candidates, warnings)
             await asyncio.gather(*background)
             for c in candidates:
                 c.compare(sources, space)
 
             selected = self._shortlist([c for c in candidates if not _is_cover(sources, c)], size)
-            yield _origin([self._present(s) for s in sources])
+            yield self._origin([self._present(s) for s in sources])
             # Les titres déjà connus de Deezer s'affichent sans attendre les autres.
-            ready = [c for c in selected if c.deezer and c.deezer["preview"]]
+            ready = [c for c in selected if c.deezer and (c.deezer["preview"] or c.video)]
             yield {"type": "results", "tracks": [self._present(c) for c in ready]}
             self._listen_ahead(ready, early, size)
 
@@ -221,48 +264,38 @@ class Finder:
             await self._complete_features(shortlist, warnings)
             for source in sources:
                 shortlist = _without_versions(source, shortlist)
-            shortlist = shortlist[:size]
+            shortlist = _one_per_song(shortlist)[:size]
             self.deezer.keep([c.deezer for c in shortlist])
-            self.full.prepare([c.deezer["artist_id"] for c in (*sources, *shortlist)])
+            self.full.learn({c.deezer["id"]: c.video["id"] for c in shortlist if c.video})
+            self.full.prepare([c.deezer["artist_id"] for c in (*sources, *shortlist) if not c.video])
             if self.lastfm.enabled:
                 await self._lastfm_tags(sources, shortlist, warnings)
                 space = TagSpace([*(s.tags for s in sources), *(c.tags for c in candidates)])
             for c in shortlist:
                 c.compare(sources, space)
-            yield {"type": "results", "tracks": [self._present(c) for c in shortlist]}
-
-            done, analysed, batch = 0, 0, []
-            yield _progress("audio", "Écoute des extraits", 0, len(shortlist))
-            listening = [asyncio.create_task(self._listen(c, early.get(c.key))) for c in shortlist]
-            background += listening
-            for task in asyncio.as_completed(listening):
-                candidate = await task
-                done += 1
-                if candidate.audio:
-                    analysed += 1
-                    candidate.compare(sources, space)
-                    batch.append(self._present(candidate))
-                if len(batch) >= 6 or (done == len(listening) and batch):
-                    yield {"type": "update", "tracks": batch}
-                    yield _progress("audio", "Écoute des extraits", done, len(listening))
-                    batch = []
+            if AUDIO_ANALYSIS:
+                yield {"type": "results", "tracks": [self._present(c) for c in shortlist]}
+                async for event in self._listen_to(shortlist, sources, space, early, background):
+                    yield event
         finally:
             for task in (*background, *early.values()):
                 task.cancel()
 
         listened = shortlist
         # La texture révèle des versions que les titres ne montraient pas.
-        shortlist = sorted(shortlist, key=lambda c: -total(c.criteria))
+        shortlist = sorted(shortlist, key=lambda c: -total(c.criteria, self.weights))
         for source in sources:
             shortlist = _without_versions(source, shortlist)
+        shortlist = _spread(_one_per_song(shortlist))
         yield {"type": "results", "tracks": [self._present(c) for c in shortlist]}
-        if analysed < len(shortlist) / 2:
+        analysed = sum(c.audio is not None for c in shortlist)
+        if AUDIO_ANALYSIS and analysed < len(shortlist) / 2:
             warnings.append("Peu d’extraits audio disponibles : la texture sonore est moins fiable.")
         stats = {
             "candidates": len(candidates), "compared": len(shortlist),
-            "analysed": sum(c.audio is not None for c in shortlist),
-            # Rien de plus à écouter : inutile de proposer d'aller plus loin.
-            "more": depth < MAX_DEPTH and len(selected) >= size,
+            "analysed": analysed,
+            # Rien de plus à comparer : inutile de proposer d'aller plus loin.
+            "more": depth < MAX_DEPTH and (enough or len(selected) >= size),
             "seconds": round(time.monotonic() - started, 1),
         }
         payload = {
@@ -285,17 +318,38 @@ class Finder:
             self._soft(self.recco.features([source.isrc] if source.isrc else []), {}, warnings), self._audio(source)
         )
         source.recco = recco.get(source.isrc)
-        if source.audio is None:
+        if AUDIO_ANALYSIS and source.audio is None:
             warnings.append(f"L’extrait de « {source.title} », titre de départ, n’a pas pu être écouté\u00a0: la texture n’est pas comparée.")
         source.refresh()
 
     def _listen_ahead(self, candidates: list[Candidate], early: dict[str, asyncio.Task], count: int) -> None:
         """Lance l'écoute de titres probables. Sans processus dédiés, cela ralentirait le reste : on s'abstient."""
-        if getattr(self.pool, "threaded", False):
+        if not AUDIO_ANALYSIS or getattr(self.pool, "threaded", False):
             return
         for c in candidates[:count]:
             if c.key not in early and c.deezer and c.deezer["preview"]:
                 early[c.key] = asyncio.create_task(self._audio(c))
+
+    # ------------------------------------------------------------- mode infini
+
+    async def upcoming(self, session: Session, count: int) -> list[dict[str, Any]]:
+        """Prochains titres du mode infini, avec leur pochette et une vidéo lisible ici."""
+        if session.intensity == "libre":
+            picks = await self.endless.next(session, count + SPARE)
+        else:
+            ranking = await self.endless.ranked(session, count + SPARE, MEASURED)
+            measured = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in ranking.picks]
+            await self._identify(measured, [])
+            energy = await self._soft(self.recco.features([c.isrc for c in measured if c.isrc]), {}, [])
+            energies = [(energy.get(c.isrc) or {}).get("energy") for c in measured]
+            ranking.picks = by_energy(ranking.picks, energies, session.intensity)
+            picks = self.endless.sequence(session, ranking, count + SPARE)
+        candidates = [Candidate(p.video["artist"], p.video["title"], video=p.video) for p in picks]
+        await self._identify(candidates, [])
+        self.full.learn({c.deezer["id"]: c.video["id"] for c in candidates})
+        videos = await asyncio.gather(*(self.full.known_videos(c.deezer["id"]) for c in candidates))
+        tracks = [present(p, c.deezer) | {"video": v[0]} for p, c, v in zip(picks, candidates, videos) if v]
+        return tracks[:count]
 
     # --------------------------------------------------------------- candidats
 
@@ -307,10 +361,50 @@ class Finder:
             ids = [r["mbid"] for r in rows if text.norm(text.clean_title(r["title"])) == wanted]
         return ids
 
+    async def _from_radios(self, sources: list[Candidate], depth: int, altered: bool, slowed: str) -> tuple[list[Candidate], bool]:
+        """Titres écoutés par les mêmes personnes, du plus proche au moins proche, et vrai s'ils suffisent."""
+        if not self.radios.enabled:
+            return [], False
+        zones = await asyncio.gather(*(
+            self.radios.around(s.artist, s.title, s.deezer["duration"], self.full.learned(s.deezer["id"])) for s in sources
+        ))
+        found = await self.radios.compare(
+            zones, lambda v: not text.is_imitation(v["artist"], v["title"], speed_allowed=altered or slowed == "non"), WIDTH * depth,
+            same_speed=slowed == "pareil",
+        )
+        if slowed == "non":
+            normal = await self.radios.unaltered([video for video, _ in found])
+            found = [(video, near) for video, (_, near) in zip(normal, found) if video]
+        for source, zone in zip(sources, zones):
+            source.charted = zone is not None and bool(found)
+        songs = _one_per_song([Candidate(video["artist"], video["title"], near=near, video=video) for video, near in found])
+        per_artist: Counter[str] = Counter()
+        kept = []
+        for c in songs:
+            artist = text.artist_names(c.artist)[0]
+            per_artist[artist] += 1
+            if per_artist[artist] <= PER_ARTIST + 1:
+                kept.append(c)
+        return kept[: SONGS * depth], len(found) >= ENOUGH and all(zones)
+
+    async def _identify(self, candidates: list[Candidate], warnings: list[str]) -> None:
+        """Fiche Deezer des titres venus des radios. Ceux que Deezer n'a pas gardent leur seule vidéo."""
+
+        async def one(c: Candidate, insist: bool) -> None:
+            match = self.deezer.match(c.artist, c.title, c.video["duration"], insist=insist)
+            c.deezer = await self._soft(match, None, warnings) or self.deezer.adopt(c.video)
+            c.isrc = c.deezer["isrc"]
+
+        await asyncio.gather(*(one(c, rank < SECOND_TRY) for rank, c in enumerate(candidates) if c.video and not c.deezer))
+        self.full.spawn(self.deezer.save_adopted())
+
     async def _gather_candidates(
-        self, source: Candidate, mbids: list[str], warnings: list[str], *, share: int = 1
+        self, source: Candidate, mbids: list[str], warnings: list[str], *, share: int = 1, altered: bool = False
     ) -> list[Candidate]:
-        """Candidats liés à un titre de départ. `share` : nombre de titres qui se partagent le quota de Deezer."""
+        """Candidats liés à un titre de départ. `share` : nombre de titres qui se partagent le quota de Deezer.
+
+        `altered` : un des titres de départ est ralenti ou accéléré, ses semblables sont donc admis.
+        """
         groups = await asyncio.gather(
             self._soft(self._from_listening(mbids), [], warnings),
             self._soft(self._from_playlists(source, warnings, REACH[share][0]), [], warnings),
@@ -321,7 +415,7 @@ class Finder:
         for candidate in (c for group in groups for c in group):
             if (
                 not candidate.title
-                or text.is_imitation(candidate.artist, candidate.title)
+                or text.is_imitation(candidate.artist, candidate.title, speed_allowed=altered)
                 or text.is_duplicate_of(source.artist, source.title, candidate.artist, candidate.title)
             ):
                 continue
@@ -366,6 +460,8 @@ class Finder:
         songs = [{text.song_key(t["artist"], t["title"]): t for t in tracks} for tracks in playlists if tracks]
         with_source = [s for s in songs if source.key in s]
         chosen, trust = (with_source, 1.0) if len(with_source) >= 2 else (songs, 0.4)
+        if trust < 1 and text.speed_change(source.title):
+            chosen = with_source  # les autres n'ont en commun avec lui que les mots du titre d'origine
 
         counts: Counter[str] = Counter()
         tracks: dict[str, dict[str, Any]] = {}
@@ -425,7 +521,10 @@ class Finder:
             async def without_isrc() -> tuple[dict, dict]:
                 # Plusieurs éditions par titre : les trois premières sont demandées d'un coup.
                 ids = await self._soft(
-                    self.listenbrainz.spotify_ids([c.mbid for c in candidates if not c.isrc and c.mbid]), {}, warnings
+                    # Un titre ralenti y porte l'identifiant de l'original, donc un autre tempo.
+                    self.listenbrainz.spotify_ids(
+                        [c.mbid for c in candidates if not c.isrc and c.mbid and not text.speed_change(c.title)]
+                    ), {}, warnings,
                 )
                 wanted = [i for rank in range(3) for v in ids.values() for i in v[rank : rank + 1]]
                 return ids, await self._soft(self.recco.features(wanted), {}, warnings)
@@ -485,8 +584,8 @@ class Finder:
         Ainsi, un slider poussé à fond trouve encore de vrais bons résultats.
         """
         target = round(size * 1.25)  # marge pour les titres absents de Deezer
-        usable = [c for c in candidates if c.recco or c.deezer or c.listening > 0]
-        ranking = sorted(usable, key=lambda c: -total(c.criteria))
+        usable = [c for c in candidates if c.recco or c.deezer or c.bond > 0]
+        ranking = sorted(usable, key=lambda c: -total(c.criteria, self.weights))
         per_artist: Counter[str] = Counter()
         chosen: dict[str, Candidate] = {}
 
@@ -506,7 +605,7 @@ class Finder:
         queues = {
             name: iter(sorted(
                 usable,
-                key=lambda c, n=name: -(0.75 * c.criteria[n]["score"] * c.criteria[n]["confidence"] + 0.25 * total(c.criteria)),
+                key=lambda c, n=name: -(0.75 * c.criteria[n]["score"] * c.criteria[n]["confidence"] + 0.25 * total(c.criteria, self.weights)),
             ))
             for name in measured
         }
@@ -521,7 +620,7 @@ class Finder:
                     del queues[name]
                 if len(chosen) >= target:
                     break
-        return sorted(chosen.values(), key=lambda c: -total(c.criteria))
+        return sorted(chosen.values(), key=lambda c: -total(c.criteria, self.weights))
 
     async def _resolve(
         self, sources: list[Candidate], shortlist: list[Candidate], warnings: list[str]
@@ -534,7 +633,7 @@ class Finder:
                 track = await self._soft(self.deezer.by_isrc(c.isrc), None, warnings)
                 if track and not text.same_artist(track["artist"], c.artist):
                     track = None
-            if track is None or not track["preview"]:
+            if track is None or not (track["preview"] or c.video):
                 track = await self._soft(self.deezer.find(c.artist, c.title), None, warnings) or track
             if track is None:
                 return None
@@ -576,7 +675,7 @@ class Finder:
 
     async def _audio(self, candidate: Candidate) -> dict[str, Any] | None:
         track = candidate.deezer
-        if not track:
+        if not track or not AUDIO_ANALYSIS:
             return None
         key = f"{analysis.VERSION}|{track['id']}"
         saved = self.cache.get("audio", key)
@@ -600,6 +699,26 @@ class Finder:
             return None
         self.cache.set("audio", key, result, 3650 * DAY)
         return result
+
+    async def _listen_to(
+        self, shortlist: list[Candidate], sources: list[Candidate], space: TagSpace,
+        early: dict[str, asyncio.Task], background: list[asyncio.Future],
+    ) -> AsyncIterator[Event]:
+        """Écoute les extraits, et envoie les titres par petits groupes à mesure qu'ils sont comparés."""
+        done, batch = 0, []
+        yield _progress("audio", "Écoute des extraits", 0, len(shortlist))
+        listening = [asyncio.create_task(self._listen(c, early.get(c.key))) for c in shortlist]
+        background += listening
+        for task in asyncio.as_completed(listening):
+            candidate = await task
+            done += 1
+            if candidate.audio:
+                candidate.compare(sources, space)
+                batch.append(self._present(candidate))
+            if len(batch) >= 6 or (done == len(listening) and batch):
+                yield {"type": "update", "tracks": batch}
+                yield _progress("audio", "Écoute des extraits", done, len(listening))
+                batch = []
 
     async def _listen(self, candidate: Candidate, started: asyncio.Task | None = None) -> Candidate:
         candidate.audio = await (started or self._audio(candidate))
@@ -648,7 +767,7 @@ class Finder:
             result["criteria"] = c.criteria
             if len(c.pairs) > 1:
                 result["versus"] = c.pairs  # face à chaque titre de départ, dans leur ordre
-            result["score"] = round(total(c.criteria, DEFAULT_WEIGHTS), 4)
+            result["score"] = round(total(c.criteria, self.weights), 4)
         return result
 
 
@@ -692,6 +811,29 @@ def _without_versions(source: Candidate, ranked: list[Candidate]) -> list[Candid
     return kept
 
 
+def _one_per_song(ranked: list[Candidate]) -> list[Candidate]:
+    """La mieux classée des versions de chaque chanson."""
+    kept: dict[str, Candidate] = {}
+    for c in ranked:
+        name = text.song_name(c.title)
+        if not any(text.same_song(name, other) for other in kept):
+            kept[name] = c
+    return list(kept.values())
+
+
+def _spread(ranked: list[Candidate]) -> list[Candidate]:
+    """De la variété en tête : au-delà de deux titres, un artiste attend la suite de la liste."""
+    first: list[Candidate] = []
+    per_artist: Counter[str] = Counter()
+    for c in ranked:
+        artist = text.artist_names(c.deezer["artist"])[0]
+        if len(first) < TOP and per_artist[artist] < PER_ARTIST:
+            per_artist[artist] += 1
+            first.append(c)
+    chosen = {id(c) for c in first}
+    return first + [c for c in ranked if id(c) not in chosen]
+
+
 def _is_cover(sources: list[Candidate], c: Candidate) -> bool:
     """Même titre, même tempo et tonalité compatible chez un autre artiste : une reprise."""
     return any(
@@ -719,6 +861,17 @@ def _united(sources: list[Candidate], groups: list[list[Candidate]]) -> list[Can
     return list(merged.values())
 
 
+def _completed(near: list[Candidate], others: list[Candidate]) -> list[Candidate]:
+    """Ajoute aux titres des radios ceux des autres sources, en réunissant ce que l'on sait des mêmes titres."""
+    known = {c.key: c for c in others}
+    for c in near:
+        if same := known.get(c.key):
+            same.near, same.video = c.near, c.video
+        else:
+            known[c.key] = c
+    return list(known.values())
+
+
 def _scaled(rows: list[dict[str, Any]], build: Any) -> list[Candidate]:
     """Ramène des scores de co-écoute sur 0-1, en échelle logarithmique."""
     if not rows:
@@ -731,11 +884,6 @@ def _scaled(rows: list[dict[str, Any]], build: Any) -> list[Candidate]:
         candidate.listening = round(max(0.15, 1 + math.log10(max(ratio, 1e-3)) / 1.6), 3)
         candidates.append(candidate)
     return candidates
-
-
-def _origin(tracks: list[dict[str, Any]]) -> Event:
-    """Titres de départ. `track` : le premier, pour qui n'en attend qu'un."""
-    return {"type": "source", "track": tracks[0], "tracks": tracks}
 
 
 def _progress(stage: str, message: str, done: int = 0, count: int = 0) -> Event:
