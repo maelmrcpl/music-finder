@@ -77,14 +77,18 @@ async function refresh(): Promise<Song[] | null> {
 }
 
 /** Remplace ce qui suit, sans couper le titre en cours. */
-async function follow() {
+async function follow(again = true) {
   const tracks = await refresh()
   if (!tracks || !state.on) return
-  full.replaceNext(tracks.map(playable))
-  if (starved && tracks.length) {
+  // Des titres ont pu passer pendant la demande : la réponse ne le sait pas, ils ne reviennent pas.
+  const gone = new Set(station.value.played.map((t) => `${t.title}|${t.artist}`))
+  const fresh = tracks.filter((t) => !gone.has(`${named(t).title}|${named(t).artist}`))
+  full.replaceNext(fresh.map(playable))
+  if (starved && fresh.length) {
     starved = false
     full.advance()
   }
+  if (again && fresh.length < tracks.length && coming.value.length <= LOW) void follow(false)
 }
 
 async function start() {
@@ -203,8 +207,9 @@ full.onLeave((id, how) => {
   const track = current.value
   if (!track || track.id !== id) return
   if (deduced(verdict.value)) note(track, how)
+  const waiting = starved && state.loading // la suite arrive déjà : la redemander la retarderait
   starved = !full.next.value
-  if (starved) void follow()
+  if (starved && !waiting) void follow()
 })
 watch(
   () => full.state.track?.id,
@@ -222,5 +227,5 @@ watch(
 
 export const useRadio = () => ({
   station, state: readonly(state), current, verdict, coming,
-  start, stop, begin, addSeeds, removeSeed, set, judge, tire, choose, forget, restart, retry: follow,
+  start, stop, begin, addSeeds, removeSeed, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

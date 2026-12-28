@@ -30,10 +30,13 @@ let wrapper: ReturnType<typeof mount>
 let asked: Sent[]
 let batch: number // chaque réponse apporte des titres neufs
 let status: number
+let held: Promise<void> | null // réponse retenue
+let from: number | null // premier titre de la prochaine réponse
 
 beforeEach(async () => {
   asked = []
   batch = status = 0
+  held = from = null
   fake.opened.length = 0
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const reply = (code: number, body: object) => ({ ok: code < 400, status: code, json: async () => body })
@@ -47,9 +50,11 @@ beforeEach(async () => {
     asked.push(JSON.parse(String(init?.body)))
     if (status) return reply(status, { detail: 'YouTube Music ne répond pas.' })
     batch++
+    const first = from ?? batch * 100
+    await held
     return reply(200, {
       tracks: Array.from({ length: 6 }, (_, n) => {
-        const id = batch * 100 + n
+        const id = first + n
         return { id, title: `Titre ${id}`, artist: `Artiste ${id}`, cover: '', duration: 200, has_preview: true, video: video(id), near: 'Départ', discovery: n === 3 }
       }),
     })
@@ -87,6 +92,30 @@ test('part d’un titre, et l’avis change la suite sans couper le titre en cou
   expect(asked.at(-1)!.played.map((t) => t.title)).toContain('Titre 100')
   expect(useFull().state.queue.map((t) => t.id)).toEqual([100, 200, 201, 202, 203, 204, 205])
   expect(button('J’adore').attributes('aria-pressed')).toBe('true')
+})
+
+test('passer vite : un titre passé pendant la demande ne revient pas, et l’attente n’est pas rallongée', async () => {
+  await begin()
+  let release = () => {}
+  held = new Promise((done) => (release = done))
+  from = 104
+  const passer = async () => {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', bubbles: true }))
+    await flushPromises()
+  }
+  for (let i = 0; i < 5; i++) await passer() // 105 est le dernier : la suite, demandée à 103, n'est pas là
+  expect(playing()).toBe(105)
+  await passer()
+  const sent = asked.length
+  await passer()
+  await passer()
+  expect(asked.length, 'une demande en cours suffit').toBe(sent)
+  held = null
+  release()
+  await flushPromises()
+  expect(playing()).toBe(106)
+  const { queue } = useFull().state
+  expect(queue.slice(queue.findIndex((t) => t.id === 106)).map((t) => t.id)).toEqual([106, 107, 108, 109])
 })
 
 test('« Pas pour moi » passe au suivant, sans le compter comme passé, et s’annule', async () => {
