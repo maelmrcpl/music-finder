@@ -1,5 +1,7 @@
 """Radios de YouTube Music, avec de fausses réponses : proximité, recherche complète, repli et titres absents de Deezer."""
 
+import threading
+
 import httpx
 import pytest
 
@@ -260,3 +262,38 @@ async def test_titre_absent_de_deezer_garde_en_base(listen, tmp_path):
     elsewhere.deezer.store = finder.deezer.store
     assert (await elsewhere.deezer.track(track["id"]))["title"] == track["title"]
     assert await elsewhere.full._from_radios(await elsewhere.deezer.track(track["id"])) == ["proche00000"]
+
+
+async def test_radios_en_retard_sans_panne(alone, monkeypatch):
+    """Serveur qui démarre, YouTube lent : on fait avec les radios arrivées à temps, même peu nombreuses."""
+    monkeypatch.setattr("backend.app.sources.radios.PATIENCE", 0.3)
+    music = FakeMusic()
+    radios = alone(music)
+    release = threading.Event()
+
+    def slow(video):
+        if video != "proche00000":
+            release.wait(5)
+        return music.radio(video)
+
+    radios._radio = slow
+    try:
+        found = await radios._several([f"proche{n:05}" for n in range(5)])
+    finally:
+        release.set()
+    assert list(found) == ["proche00000"]
+
+
+async def test_radios_en_echec_pour_la_plupart(alone, monkeypatch):
+    monkeypatch.setattr("backend.app.sources.radios.asyncio.sleep", lambda _: _nothing())
+    music = FakeMusic()
+    radios = alone(music)
+
+    def broken(video):
+        if video != "proche00000":
+            raise ConnectionError("coupé")
+        return music.radio(video)
+
+    radios._radio = broken
+    with pytest.raises(SourceError):
+        await radios._several([f"proche{n:05}" for n in range(5)])

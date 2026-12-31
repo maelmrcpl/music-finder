@@ -13,6 +13,7 @@ const SENT = 60 // avis envoyés : les plus récents
 const AHEAD = 6 // titres demandés à la fois
 const LOW = 2 // titres restants à partir desquels on en redemande
 const MAX_HEARD = 600
+const AGAIN = 3000 // avant de redemander : le serveur a gardé ce qu'il avait déjà trouvé
 const FIRST = 10 // titres de départ joués avant la suite : une playlist entière la ferait trop attendre
 
 const { profile, profiles, chosen, station, tired, restore, rest, wake } = useProfiles()
@@ -85,8 +86,13 @@ async function refresh(): Promise<Song[] | null> {
   state.loading = true
   state.problem = ''
   try {
-    const tracks = (await ask()).map(song)
+    const answer = await ask().catch(async (error) => {
+      if (!(error instanceof ApiError) || error.status !== 502) throw error
+      await new Promise((resolve) => setTimeout(resolve, AGAIN))
+      return mine === run ? ask() : []
+    })
     if (mine !== run) return null
+    const tracks = answer.map(song)
     give(tracks)
     if (!tracks.length) state.problem = 'Plus aucun titre proche. Ajoute un titre de départ, ou retire un avis.'
     return tracks

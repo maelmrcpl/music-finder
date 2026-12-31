@@ -152,17 +152,21 @@ class Radios:
         return head["playlist"], videos
 
     async def _several(self, ids: list[str]) -> dict[str, list[Video]]:
-        """Quelques radios absentes ne gênent pas. S'il en manque plus de la moitié, la source est en panne."""
+        """Quelques radios absentes ne gênent pas. Si plus de la moitié échouent, la source est en panne.
+
+        Une radio en retard n'est pas un échec : sur un serveur qui démarre, des dizaines sont demandées à la fois.
+        """
         tasks = {i: asyncio.create_task(self.radio(i)) for i in dict.fromkeys(ids)}
         if not tasks:
             return {}
         try:
             await asyncio.wait(tasks.values(), timeout=PATIENCE)
-            found = {i: t.result() for i, t in tasks.items() if t.done() and not t.exception()}
+            done = {i: t for i, t in tasks.items() if t.done()}
+            found = {i: t.result() for i, t in done.items() if not t.exception()}
         finally:
             for task in tasks.values():
                 task.cancel()
-        if len(found) * 2 < len(tasks):
+        if not found or len(found) * 2 < len(done):
             raise SourceError("radios", "trop peu de réponses")
         return found
 

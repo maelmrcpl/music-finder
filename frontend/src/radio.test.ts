@@ -219,17 +219,37 @@ test('la suite est redemandée avant d’en manquer, et l’écoute repart aprè
   expect(asked.length).toBe(2)
   expect(useRadio().coming.value.length).toBe(6)
   status = 502
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   for (let n = 0; n < 7; n++) {
     player().playing(true)
     player().ended()
     await flushPromises()
   }
+  await vi.advanceTimersByTimeAsync(3000)
+  await flushPromises()
+  vi.useRealTimers()
   expect(wrapper.find('.notice').text()).toContain('YouTube Music ne répond pas')
   const stuck = playing()
   status = 0
   await wrapper.find('.notice button').trigger('click')
   await flushPromises()
   expect(playing()).not.toBe(stuck)
+})
+
+test('une panne passagère : la suite est redemandée sans rien dire', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  status = 502
+  const started = useRadio().begin([seed])
+  await flushPromises()
+  expect(asked.length).toBe(1)
+  status = 0
+  await vi.advanceTimersByTimeAsync(3000)
+  await started
+  await flushPromises()
+  vi.useRealTimers()
+  expect(asked.length).toBe(2)
+  expect(wrapper.find('.notice').exists()).toBe(false)
+  expect(useRadio().coming.value.length).toBeGreaterThan(0)
 })
 
 test('autre chose lancé : le mode infini s’arrête, puis reprend là où il en était', async () => {
