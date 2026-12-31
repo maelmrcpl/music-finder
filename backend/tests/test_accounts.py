@@ -259,7 +259,7 @@ PROFILE = {
     "station": {
         "seeds": [{"id": 1, "title": "Un", "artist": "X", "cover": "", "duration": 200, "has_preview": True, "video": None, "near": "", "discovery": False}],
         "opinions": [], "played": [{"title": "Deux", "artist": "Y"}],
-        "settings": {"discovery": "equilibre", "fresh": False, "slowed": "pareil", "intensity": "fond"},
+        "settings": {"discovery": "equilibre", "fresh": False, "slowed": "pareil", "intensity": "fond", "straight": True},
     },
 }
 

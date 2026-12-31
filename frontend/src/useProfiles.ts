@@ -28,6 +28,8 @@ export interface Settings {
   fresh: boolean
   slowed: keyof typeof SLOWED
   intensity: keyof typeof INTENSITY
+  /** Ne pas jouer les titres de départ : ils guident seulement la suite. */
+  straight?: boolean
 }
 /** Ce qu'une écoute retient : d'où elle part, ce qui a plu ou non, et ce qui a déjà été joué. */
 export interface Station {
@@ -85,7 +87,7 @@ const isSettings = (v: unknown): v is Settings => {
   const s = v as Settings | null
   return (
     !!s && Object.hasOwn(DISCOVERY, s.discovery) && typeof s.fresh === 'boolean' &&
-    Object.hasOwn(SLOWED, s.slowed) && Object.hasOwn(INTENSITY, s.intensity)
+    Object.hasOwn(SLOWED, s.slowed) && Object.hasOwn(INTENSITY, s.intensity) && ['undefined', 'boolean'].includes(typeof s.straight)
   )
 }
 const isStation = (v: unknown): v is Station => {

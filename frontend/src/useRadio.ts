@@ -46,6 +46,7 @@ const named = ({ title, artist }: Heard) => ({ title: title.slice(0, 300), artis
 
 /** Titres de départ pas encore joués : l'écoute commence par eux. */
 function opening(): Song[] {
+  if (station.value.settings.straight) return []
   const gone = new Set([...station.value.played, ...tired.value.map((t) => t.track)].map(key))
   return station.value.seeds.slice(0, FIRST).filter((t) => !gone.has(key(t)))
 }
@@ -223,6 +224,17 @@ function choose(id: string) {
   if (playing && station.value.seeds.length) void start()
 }
 
+/** Laisse là les titres de départ pour la suite. Rien n'en est déduit : ils la guident toujours. */
+function skipSeeds() {
+  if (!state.on) return
+  const { seeds, played } = station.value
+  const own = new Set(seeds.map(key))
+  station.value.played = [...played.filter((t) => !own.has(key(t))), ...seeds.map(named)].slice(-MAX_PLAYED)
+  full.replaceNext(coming.value.filter((t) => !isSeed(t.id)).map(playable))
+  advance()
+  if (starved && !state.loading) void follow()
+}
+
 /** Titre suivant, sans rien en déduire. */
 function advance() {
   starved = !full.next.value
@@ -270,5 +282,5 @@ watch(
 
 export const useRadio = () => ({
   station, state: readonly(state), isSeed, current, verdict, coming,
-  start, stop, begin, addSeeds, removeSeed, set, judge, tire, choose, forget, restart, retry: () => follow(),
+  start, stop, begin, addSeeds, removeSeed, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

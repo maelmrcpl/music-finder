@@ -131,6 +131,44 @@ test('les titres de départ passent d’abord, dans l’ordre, sans compter comm
   expect([9, 10, 11]).not.toContain(playing())
 })
 
+test('aller aux nouveautés : les titres de départ sont laissés, sans avis', async () => {
+  await useRadio().begin([seed, { id: 10, title: 'Deuxième', artist: 'Source', video: video(10) }])
+  await flushPromises()
+  player().playing(true)
+  await button('Aller aux nouveautés').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(useRadio().coming.value.map((t) => t.id)).not.toContain(10)
+  expect(useRadio().station.value.opinions).toEqual([])
+  useRadio().stop()
+  await useRadio().start()
+  await flushPromises()
+  expect(playing()).toBeGreaterThanOrEqual(100)
+})
+
+test('aller aux nouveautés avant que la suite arrive : elle part dès qu’elle est là', async () => {
+  let release = () => {}
+  held = new Promise((done) => (release = done))
+  void useRadio().begin([seed])
+  await flushPromises()
+  player().playing(true)
+  await button('Aller aux nouveautés').trigger('click')
+  await flushPromises()
+  release()
+  held = null
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(asked.length).toBe(1)
+})
+
+test('réglage : les titres de départ guident la suite sans être joués', async () => {
+  useRadio().set({ straight: true })
+  await useRadio().begin([seed])
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(asked[0].judged).toMatchObject([{ title: 'Départ', verdict: 'depart' }])
+})
+
 test('titre de départ sans vidéo entière : la suite prend le relais', async () => {
   await useRadio().begin([{ id: 19, title: 'Introuvable', artist: 'Source' }])
   await flushPromises()
