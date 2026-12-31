@@ -2496,6 +2496,7 @@ kbd {
 /* Petite fenêtre au premier plan */
 .mini-window {
   margin: 0;
+  padding: 0; /* la page étroite garde sinon la place du lecteur */
   background: var(--page);
 }
 .mini {
@@ -2524,6 +2525,51 @@ kbd {
 }
 .mini .verdicts {
   padding: 0 12px;
+}
+/* Boutons seulement : tient dans la plus petite fenêtre que le navigateur accepte. */
+.mini.small {
+  display: block;
+  padding: 6px 8px;
+}
+.mini.small .now {
+  display: block;
+  overflow: hidden;
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini.small .now strong {
+  color: var(--ink);
+}
+.mini.small .text-button {
+  min-height: 20px;
+}
+.mini.small .line {
+  justify-content: space-between;
+  gap: 0;
+  padding: 0;
+}
+.mini.small .icon,
+.mini.small .verdicts button {
+  width: 34px;
+  min-height: 34px;
+  height: 34px;
+}
+.mini.small .verdicts {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 0;
+}
+.mini.small .verdicts button {
+  justify-content: center;
+  padding: 0;
+  border-color: transparent;
+}
+.mini.small .verdicts button:not([aria-pressed='true'], :hover) {
+  background: none;
 }
 
 /* Mode infini */

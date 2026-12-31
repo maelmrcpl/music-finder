@@ -14,7 +14,7 @@ const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, avai
 const { current: endless, choose: switchProfile } = useRadio()
 const { profiles, profile } = useProfiles()
 const stage = ref<HTMLElement>()
-const { pane, supported, open: openMini, close: closeMini } = useMini()
+const { pane, small, supported, open: openMini, close: closeMini } = useMini()
 // Hauteur réelle du lecteur : la page réserve la même place, pour que rien ne reste caché dessous.
 const card = ref<HTMLElement>()
 const reserve = (height: number) => document.documentElement.style.setProperty('--player', `${Math.ceil(height)}px`)
@@ -91,7 +91,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
 
     <div v-show="!state.folded" class="screen">
       <!-- Rien ne se pose sur le lecteur du service : les messages le remplacent ou se placent dessous. -->
-      <div v-if="!pane" v-show="state.phase === 'playing'" ref="stage" class="stage" />
+      <div v-if="!pane || small" v-show="state.phase === 'playing'" ref="stage" class="stage" />
       <div v-else class="cover-stage">
         <p>La vidéo joue dans la petite fenêtre.</p>
         <button type="button" class="button" @click="closeMini">La remettre ici</button>
