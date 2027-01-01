@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import type { Playable } from '../types'
 import { usePlayer } from '../usePlayer'
+import AddToProfile from './AddToProfile.vue'
 import Icon from './Icon.vue'
 
 const props = defineProps<{ source: Playable | null }>()
@@ -92,6 +93,7 @@ function mute() {
         <span class="long">{{ onSource ? `Revenir à ${other.title}` : 'Comparer au départ' }}</span>
         <span class="short">{{ onSource ? 'Revenir' : 'Comparer' }}</span>
       </button>
+      <AddToProfile :tracks="[state.track]" small />
       <button
         type="button"
         class="icon"

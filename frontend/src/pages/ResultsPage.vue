@@ -13,15 +13,15 @@ import { useFull } from '../useFull'
 import { useToast } from '../useToast'
 import { useLibrary } from '../useLibrary'
 import { usePlayer } from '../usePlayer'
-import { useRadio } from '../useRadio'
+import { useProfiles } from '../useProfiles'
 
 const PAGE = 20
 const props = defineProps<{ ids: number[] }>()
 const viewKey = props.ids.join(',')
 const emit = defineEmits<{ endless: [tracks: Track[]]; source: [tracks: Track[]]; explore: [...ids: number[]]; artist: [id: number]; home: []; export: [request: ExportRequest] }>()
 
-const { station } = useRadio()
-const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, balanced, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder(() => station.value.settings.slowed)
+const { slowed } = useProfiles()
+const { sources, unmeasured, added, depth, trouble, deepening, deepen, settings, weights, listening, balanced, source, ranked, filters, clearFilters, status, progress, failure, warnings, stats, load } = useFinder(() => slowed.value)
 const { remember, toggleSaved, selectedIds } = useLibrary()
 const player = usePlayer()
 const full = useFull()
@@ -126,7 +126,7 @@ if (view) {
   )
 }
 load(props.ids, false, view?.depth)
-watch(() => station.value.settings.slowed, () => load(props.ids))
+watch(slowed, () => load(props.ids))
 onBeforeUnmount(() => views.set(viewKey, { shown: shown.value, open: openRow.value, depth: depth.value }))
 
 async function toggleRow(id: number) {

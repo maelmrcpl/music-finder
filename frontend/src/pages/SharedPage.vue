@@ -5,7 +5,6 @@ import Icon from '../components/Icon.vue'
 import type { Playable } from '../types'
 import { useFull } from '../useFull'
 import { useLibrary } from '../useLibrary'
-import { useProfiles } from '../useProfiles'
 import { useRadio } from '../useRadio'
 import { useToast } from '../useToast'
 
@@ -13,8 +12,7 @@ const props = defineProps<{ id: string }>()
 const emit = defineEmits<{ radio: []; home: [] }>()
 const { listen } = useFull()
 const { selection, selectedIds } = useLibrary()
-const { create } = useProfiles()
-const { choose, begin } = useRadio()
+const { listenFree } = useRadio()
 const { show } = useToast()
 
 const shared = ref<Share | null>(null)
@@ -32,14 +30,10 @@ void load()
 const playable = computed<Playable[]>(() => (shared.value?.tracks ?? []).map((t) => ({ ...t, waveform: null, loudness: null })))
 const missing = computed(() => (shared.value?.tracks ?? []).filter((t) => !selectedIds.value.has(t.id)))
 
-/** Dans un profil à part : ceux de la personne ne bougent pas. */
+/** Sans profil : ceux de la personne ne bougent pas. */
 function endless() {
-  const { name, tracks, settings } = shared.value!
-  const made = create(name)
-  if (!made) return show('Tu as déjà 20 profils : supprimes-en un pour écouter ce partage.')
-  if (settings) Object.assign(made.station.settings, settings)
-  choose(made.id)
-  void begin(tracks.slice(0, 50).map((t) => ({ ...t, video: t.video ?? undefined })))
+  const { tracks, settings } = shared.value!
+  void listenFree(tracks.slice(0, 50).map((t) => ({ ...t, video: t.video ?? undefined })), settings ?? {})
   emit('radio')
 }
 function keep() {

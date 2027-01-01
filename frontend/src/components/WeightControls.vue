@@ -4,6 +4,7 @@ import { PRESETS, sameWeights, shares } from '../scoring'
 import { CRITERIA, CRITERION_INFO, type Weights } from '../types'
 import type { Settings } from '../useFinder'
 import SlowedChoice from './SlowedChoice.vue'
+import { useProfiles } from '../useProfiles'
 
 // `settings` est l'objet réactif partagé de useFinder : le modifier ici met le classement à jour.
 // `weights` : les mêmes, sans la texture quand le serveur n'écoute pas les extraits (`listening`).
@@ -15,6 +16,7 @@ const presets = computed(() =>
   PRESETS.filter((p) => props.listening || p.id !== 'texture').map((p) => (p.id === 'balanced' ? { ...p, weights: props.balanced } : p)),
 )
 const criteria = computed(() => CRITERIA.filter((c) => props.listening || c !== 'texture'))
+const { slowed } = useProfiles()
 const preset = computed(() => presets.value.find((p) => sameWeights(p.weights, settings.weights))?.id)
 const apply = (weights: Weights) => Object.assign(settings.weights, weights)
 </script>
@@ -74,6 +76,6 @@ const apply = (weights: Weights) => Object.assign(settings.weights, weights)
       <label class="check"><input v-model="settings.nearKey" type="checkbox" />Tonalité compatible</label>
       <label class="check"><input v-model="settings.hideSource" type="checkbox" />Masquer {{ sourceArtist }}</label>
     </fieldset>
-    <SlowedChoice />
+    <SlowedChoice v-model="slowed" />
   </div>
 </template>

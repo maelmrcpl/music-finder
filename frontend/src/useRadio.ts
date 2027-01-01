@@ -4,7 +4,7 @@ import { load, save } from './storage'
 import type { Playable } from './types'
 import { useFull } from './useFull'
 import { useLibrary } from './useLibrary'
-import { emptyStation, isListOfHeard, MAX_OPINIONS, MAX_PLAYED, MAX_SEEDS, useProfiles, type Heard, type Settings, type Song, type Verdict } from './useProfiles'
+import { emptyStation, FREE, isListOfHeard, MAX_OPINIONS, MAX_PLAYED, MAX_SEEDS, useProfiles, type Heard, type Settings, type Song, type Verdict } from './useProfiles'
 import { useToast } from './useToast'
 
 /** Mode infini : une écoute sans fin, qui suit les avis. */
@@ -16,7 +16,7 @@ const MAX_HEARD = 600
 const AGAIN = 3000 // avant de redemander : le serveur a gardé ce qu'il avait déjà trouvé
 const FIRST = 10 // titres de départ joués avant la suite : une playlist entière la ferait trop attendre
 
-const { profile, profiles, chosen, station, tired, restore, rest, wake } = useProfiles()
+const { profile, profiles, unsaved, chosen, station, tired, restore, rest, wake } = useProfiles()
 /** Titres déjà passés, toutes écoutes confondues : « Surtout du nouveau » les fait reculer. */
 const heard = ref<Heard[]>(load('entendus', isListOfHeard, []))
 watch(heard, (value) => save('entendus', value))
@@ -125,6 +125,8 @@ async function start() {
   if (!station.value.seeds.length) return
   state.on = false
   starved = false
+  // Sans profil, rien ne se reprend : chaque lancement repart des titres choisis.
+  if (unsaved.value) station.value = { ...emptyStation(station.value.settings), seeds: station.value.seeds }
   const first = opening()
   if (first.length) {
     give(first)
@@ -150,13 +152,38 @@ function begin(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>)[]
   const before = station.value
   station.value = { ...emptyStation(before.settings), seeds: tracks.slice(0, MAX_SEEDS).map(song) }
   const { id, name } = profile.value
-  if (before.seeds.length) {
+  if (before.seeds.length && !unsaved.value) {
     show(`Nouveau départ dans le profil « ${name} »`, () => {
       stop()
       restore(id, before)
     })
   }
   return start()
+}
+
+/** Part de ces titres sans toucher aux profils, et sans rien enregistrer. */
+function listenFree(tracks: Parameters<typeof begin>[0], settings: Partial<Settings> = {}) {
+  stop()
+  chosen.value = FREE
+  Object.assign(station.value.settings, settings)
+  return begin(tracks)
+}
+
+/** Ajoute des titres au départ d'un profil, même si ce n'est pas lui qu'on écoute. */
+function addTo(id: string, tracks: Parameters<typeof begin>[0]) {
+  const target = profiles.value.find((p) => p.id === id)
+  if (!target) return
+  const here = new Set(target.station.seeds.map((t) => t.id))
+  const added = tracks.filter((t) => !here.has(t.id)).slice(0, MAX_SEEDS - here.size)
+  if (!added.length) return show(here.size >= MAX_SEEDS ? `« ${target.name} » a déjà ${MAX_SEEDS} titres de départ` : `Déjà dans « ${target.name} »`)
+  if (target.id === profile.value.id) addSeeds(added)
+  else target.station.seeds.push(...added.map(song))
+  show(`${added.length > 1 ? `${added.length} titres ajoutés` : `« ${added[0].title} » ajouté`} au profil « ${target.name} »`, () => {
+    for (const { id: track } of added) {
+      if (profile.value.id === id) removeSeed(track)
+      else restore(id, { ...target.station, seeds: target.station.seeds.filter((t) => t.id !== track) })
+    }
+  })
 }
 
 function addSeeds(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>)[]) {
@@ -216,7 +243,7 @@ function tire() {
 
 /** Change de profil. S'il a de quoi partir et qu'une écoute est en cours, elle continue avec lui. */
 function choose(id: string) {
-  if (id === profile.value.id || !profiles.value.some((p) => p.id === id)) return
+  if (id === profile.value.id || (id !== FREE && !profiles.value.some((p) => p.id === id))) return
   const playing = state.on
   stop()
   state.problem = ''
@@ -267,7 +294,7 @@ full.onLeave((id, how) => {
 function enter(track: Song) {
   const last = (list: Heard[], most: number) => [...list.filter((t) => t.title !== track.title || t.artist !== track.artist), named(track)].slice(-most)
   station.value.played = last(station.value.played, MAX_PLAYED)
-  heard.value = last(heard.value, MAX_HEARD)
+  if (!unsaved.value) heard.value = last(heard.value, MAX_HEARD)
 }
 watch(
   () => full.state.track?.id,
@@ -282,5 +309,5 @@ watch(
 
 export const useRadio = () => ({
   station, state: readonly(state), isSeed, current, verdict, coming,
-  start, stop, begin, addSeeds, removeSeed, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
+  start, stop, begin, listenFree, addTo, addSeeds, removeSeed, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

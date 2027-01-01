@@ -296,7 +296,7 @@ test('autre chose lancé : le mode infini s’arrête, puis reprend là où il e
   await flushPromises()
   expect(useRadio().state.on).toBe(false)
   expect(wrapper.find('.onair').exists()).toBe(false)
-  await wrapper.findAll('button').find((b) => b.text() === 'Reprendre')!.trigger('click')
+  await wrapper.findAll('button').find((b) => b.text() === 'Lancer')!.trigger('click')
   await flushPromises()
   expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Départ', 'Titre 100'])
 })
@@ -341,10 +341,58 @@ test('chaque profil garde ses titres, ses avis et ses réglages', async () => {
   await flushPromises()
   expect(asked.at(-1)).toMatchObject({ intensity: 'fond', judged: [{ title: 'Fonte' }] })
   // Depuis le lecteur : l'écoute continue avec l'autre profil, et ses avis.
-  await wrapper.find('.full select').setValue('quotidien')
+  await wrapper.find('.full .field select').setValue('quotidien')
   await flushPromises()
   expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart', 'adore'])
   expect(useRadio().state.on).toBe(true)
+})
+
+test('sans profil : les avis guident l’écoute, et rien n’est enregistré', async () => {
+  const before = JSON.stringify(useProfiles().all.value)
+  const heard = localStorage.getItem('music-finder:entendus')
+  await useRadio().listenFree([seed])
+  await flushPromises()
+  await button('J’adore').trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart', 'adore'])
+  expect(tab('Sans profil').attributes('aria-pressed')).toBe('true')
+  expect(JSON.stringify(useProfiles().all.value), 'aucun profil ne bouge').toBe(before)
+  expect(localStorage.getItem('music-finder:entendus')).toBe(heard)
+  expect(Object.values(useProfiles().shelf().profiles).map((p) => p.id)).not.toContain('libre')
+  // Relancer repart des titres choisis, sans les avis d'avant.
+  useRadio().stop()
+  await useRadio().start()
+  await flushPromises()
+  expect(playing()).toBe(9)
+  expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart'])
+})
+
+test('ajouter le titre écouté à un profil, sans toucher à l’écoute', async () => {
+  await useRadio().listenFree([seed])
+  await flushPromises()
+  const requests = asked.length
+  const seeds = (id: string) => useProfiles().all.value.find((p) => p.id === id)!.station.seeds.map((t) => t.id)
+  const menu = wrapper.find('.full .adding select')
+  await menu.setValue('muscu')
+  expect(seeds('muscu')).toEqual([9])
+  expect(useProfiles().unsaved.value).toBe(true)
+  expect([playing(), asked.length]).toEqual([9, requests])
+  expect(menu.find('option[value=muscu]').attributes('disabled')).toBeDefined()
+  await wrapper.find('.toast button').trigger('click')
+  expect(seeds('muscu')).toEqual([])
+  await menu.setValue('nouveau')
+  expect(useProfiles().profiles.value.at(-1)).toMatchObject({ name: 'Départ', station: { seeds: [{ id: 9 }] } })
+})
+
+test('ajouter au profil écouté : le titre y passe ensuite', async () => {
+  await begin()
+  useRadio().addTo('quotidien', [{ id: 50, title: 'En plus', artist: 'Z' }])
+  await flushPromises()
+  expect(useFull().next.value?.id).toBe(50)
+  await wrapper.find('.toast button').trigger('click')
+  await flushPromises()
+  expect(useRadio().station.value.seeds.map((t) => t.id)).toEqual([9])
+  expect(useFull().next.value?.id).not.toBe(50)
 })
 
 test('créer, renommer, supprimer un profil', async () => {
