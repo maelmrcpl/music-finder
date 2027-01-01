@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
-import { MAX_PROFILES, useProfiles } from '../useProfiles'
+import { FREE, MAX_PROFILES, useProfiles } from '../useProfiles'
 import { useRadio } from '../useRadio'
 import { useToast } from '../useToast'
 import Icon from './Icon.vue'
 
-const { profiles, profile, create, rename, remove } = useProfiles()
-const { choose } = useRadio()
+const { profiles, profile, unsaved, create, rename, remove } = useProfiles()
+const { choose, stop } = useRadio()
 const { show } = useToast()
 const editing = ref<'' | 'new' | 'rename'>('')
 const name = ref('')
@@ -30,9 +30,8 @@ function save() {
 }
 function erase() {
   const { id, name: label } = profile.value
-  const other = profiles.value.find((p) => p.id !== id)
-  if (!other) return
-  choose(other.id)
+  stop()
+  choose(FREE)
   const undo = remove(id)
   if (undo) show(`Profil « ${label} » supprimé`, () => { undo(); choose(id) })
 }
@@ -41,6 +40,7 @@ function erase() {
 <template>
   <div class="profiles">
     <div class="presets" role="group" aria-label="Profil">
+      <button type="button" :aria-pressed="unsaved" @click="choose(FREE)">Sans profil</button>
       <button v-for="p in profiles" :key="p.id" type="button" :aria-pressed="p.id === profile.id" @click="choose(p.id)">{{ p.name }}</button>
       <button v-if="profiles.length < MAX_PROFILES" type="button" @click="edit('new')">Nouveau profil</button>
     </div>
@@ -48,9 +48,12 @@ function erase() {
       <label>{{ editing === 'new' ? 'Nom du nouveau profil' : 'Nouveau nom' }}<input ref="field" v-model="name" maxlength="40" autocomplete="off" /></label>
       <button type="submit" class="button" :disabled="!name.trim()">{{ editing === 'new' ? 'Créer' : 'Renommer' }}</button>
     </form>
-    <div v-else class="tools">
+    <p class="hint">
+      {{ unsaved ? 'Rien n’est enregistré : tes titres et tes avis guident cette écoute, puis sont oubliés.' : `« ${profile.name} » retient ses titres de départ, tes avis et ses réglages pour la prochaine fois.` }}
+    </p>
+    <div v-if="!editing && !unsaved" class="tools">
       <button type="button" class="text-button" @click="edit('rename')">Renommer</button>
-      <button v-if="profiles.length > 1" type="button" class="text-button" @click="erase"><Icon name="trash" :size="16" />Supprimer ce profil</button>
+      <button type="button" class="text-button" @click="erase"><Icon name="trash" :size="16" />Supprimer ce profil</button>
     </div>
   </div>
 </template>

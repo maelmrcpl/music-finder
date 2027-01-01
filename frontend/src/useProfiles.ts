@@ -28,6 +28,8 @@ export interface Settings {
   fresh: boolean
   slowed: keyof typeof SLOWED
   intensity: keyof typeof INTENSITY
+  /** Ne pas jouer les titres de départ : ils guident seulement la suite. */
+  straight?: boolean
 }
 /** Ce qu'une écoute retient : d'où elle part, ce qui a plu ou non, et ce qui a déjà été joué. */
 export interface Station {
@@ -56,6 +58,8 @@ export interface Shelf {
   tired: Tired[]
 }
 
+/** Choix « Sans profil ». */
+export const FREE = 'libre'
 export const MAX_SEEDS = 50
 export const MAX_OPINIONS = 200
 export const MAX_PLAYED = 300
@@ -85,7 +89,7 @@ const isSettings = (v: unknown): v is Settings => {
   const s = v as Settings | null
   return (
     !!s && Object.hasOwn(DISCOVERY, s.discovery) && typeof s.fresh === 'boolean' &&
-    Object.hasOwn(SLOWED, s.slowed) && Object.hasOwn(INTENSITY, s.intensity)
+    Object.hasOwn(SLOWED, s.slowed) && Object.hasOwn(INTENSITY, s.intensity) && ['undefined', 'boolean'].includes(typeof s.straight)
   )
 }
 const isStation = (v: unknown): v is Station => {
@@ -98,6 +102,7 @@ const isProfile = (v: unknown): v is Profile => {
 }
 const isTired = (v: unknown): v is Tired => isSong((v as Tired | null)?.track) && typeof (v as Tired).until === 'number' && typeof (v as Tired).changed === 'number'
 const isName = (v: unknown): v is string => typeof v === 'string'
+const isSlowed = (v: unknown): v is Settings['slowed'] => typeof v === 'string' && Object.hasOwn(SLOWED, v)
 
 /** Avec les profils de départ, s'ils manquent. */
 const complete = (list: Profile[]) => [...list, ...starters().filter((s) => !list.some((p) => p.id === s.id))]
@@ -105,10 +110,17 @@ const recent = (list: Tired[]) => list.filter((t) => Math.max(t.until, t.changed
 
 const all = ref<Profile[]>(complete(load('profils', every(isProfile), [])))
 const resting = ref<Tired[]>(recent(load('trop-entendus', every(isTired), [])))
-const chosen = ref(load('profil', isName, 'quotidien'))
+const chosen = ref(load('profil', isName, FREE))
+/** L'écoute sans profil : elle ne vit que dans cette page, jamais dans le navigateur ni dans le compte. */
+const free = ref<Profile>({ id: FREE, name: 'Sans profil', changed: 0, station: emptyStation() })
+/** Réglage slowed de la recherche, à part de ceux des profils. */
+const slowed = ref(load('slowed', isSlowed, all.value.find((p) => p.id === chosen.value)?.station.settings.slowed ?? 'pareil'))
+save('slowed', slowed.value)
+watch(slowed, (value) => save('slowed', value))
 
 const profiles = computed(() => all.value.filter((p) => !p.deleted))
-const profile = computed(() => profiles.value.find((p) => p.id === chosen.value) ?? profiles.value[0])
+const profile = computed(() => profiles.value.find((p) => p.id === chosen.value) ?? free.value)
+const unsaved = computed(() => profile.value.id === FREE)
 const station = computed<Station>({ get: () => profile.value.station, set: (value) => (profile.value.station = value) })
 const tired = computed(() => resting.value.filter((t) => t.until > Date.now()))
 
@@ -141,7 +153,7 @@ function replace(shelf: Shelf) {
 
 /** Remet un profil dans un état précédent, même si on en a changé depuis. */
 function restore(id: string, before: Station) {
-  const found = all.value.find((p) => p.id === id)
+  const found = id === FREE ? free.value : all.value.find((p) => p.id === id)
   if (found) found.station = before
 }
 function create(name: string, from: Partial<Station> = {}): Profile | null {
@@ -158,7 +170,7 @@ function rename(id: string, name: string) {
 /** Supprime un profil. Renvoie de quoi l'annuler. */
 function remove(id: string): (() => void) | null {
   const found = all.value.find((p) => p.id === id)
-  if (!found || profiles.value.length < 2) return null
+  if (!found) return null
   const before = found.station
   Object.assign(found, { deleted: true, station: emptyStation() })
   return () => {
@@ -192,7 +204,10 @@ function receive(theirs: Shelf, first: boolean) {
   replace({ profiles: merged, tired: [...rested.values()] })
 }
 /** Repart de profils neufs : après une déconnexion, ou pour une autre personne. */
-const clear = () => replace({ profiles: [], tired: [] })
+function clear() {
+  replace({ profiles: [], tired: [] })
+  free.value.station = emptyStation()
+}
 
 function rest(track: Song) {
   resting.value = recent([...resting.value.filter((t) => t.track.id !== track.id), { track, until: Date.now() + REST, changed: Date.now() }])
@@ -202,4 +217,4 @@ function wake(id: number) {
   resting.value = resting.value.map((t) => (t.track.id === id ? { ...t, until: 0, changed: Date.now() } : t))
 }
 
-export const useProfiles = () => ({ all, profiles, profile, chosen, station, tired, resting, restore, create, rename, remove, shelf, receive, clear, rest, wake })
+export const useProfiles = () => ({ all, profiles, profile, unsaved, slowed, chosen, station, tired, resting, restore, create, rename, remove, shelf, receive, clear, rest, wake })

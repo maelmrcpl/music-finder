@@ -23,6 +23,7 @@ import { useAccount } from './useAccount'
 import { useFull } from './useFull'
 import { useLibrary } from './useLibrary'
 import { usePlayer } from './usePlayer'
+import { useProfiles } from './useProfiles'
 import { useRadio } from './useRadio'
 import { useToast } from './useToast'
 
@@ -32,6 +33,7 @@ const { available, user, start, catchUp } = useAccount()
 const { state: playing, resume, setQueue } = usePlayer()
 const full = useFull()
 const radio = useRadio()
+const { slowed } = useProfiles()
 const source = ref<Track | null>(null)
 const player = ref<InstanceType<typeof PlayerBar>>()
 const results = ref<InstanceType<typeof ResultsPage>>()
@@ -43,8 +45,10 @@ const crashed = ref(false)
 const explore = (...ids: number[]) => navigate({ name: 'results', ids })
 /** Écoute sans fin à partir de ces titres. */
 function endless(tracks: Parameters<typeof radio.begin>[0]) {
+  // Depuis une recherche, son réglage slowed suit.
+  const settings = route.value.name === 'results' ? { slowed: slowed.value } : {}
   navigate({ name: 'radio' })
-  void radio.begin(tracks)
+  void radio.listenFree(tracks, settings)
 }
 const readArtist = (id: number) => navigate({ name: 'artist', id })
 const go = (event: MouseEvent, to: Route) => {

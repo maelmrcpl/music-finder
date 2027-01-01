@@ -55,7 +55,7 @@ test('ouvrir un partage : titres gardés dans sa sélection, sans doublon', asyn
   expect(selection.value.map((t) => t.id)).toEqual([1, 2])
 })
 
-test('ouvrir un mode infini partagé : un profil à part, avec ses réglages', async () => {
+test('ouvrir un mode infini partagé : sans profil, avec ses réglages', async () => {
   const { profiles, profile } = useProfiles()
   const before = JSON.stringify(profiles.value)
   navigate({ name: 'shared', id: ID })
@@ -63,10 +63,10 @@ test('ouvrir un mode infini partagé : un profil à part, avec ses réglages', a
   await flushPromises()
   await button('Mode infini').trigger('click')
   await flushPromises()
-  expect(profile.value.name).toBe('Muscu')
+  expect(profile.value.name).toBe('Sans profil')
   expect(profile.value.station.settings).toEqual(settings)
   expect(profile.value.station.seeds.map((s) => s.id)).toEqual([1, 2])
-  expect(JSON.stringify(profiles.value.slice(0, -1)), 'les autres profils ne bougent pas').toBe(before)
+  expect(JSON.stringify(profiles.value), 'les profils ne bougent pas').toBe(before)
 })
 
 test('partage disparu : on le dit', async () => {

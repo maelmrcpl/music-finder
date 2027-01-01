@@ -24,13 +24,18 @@ vi.mock('./full/youtube-frame', () => ({ youtubeFrame: fake.mini }))
 class Pane extends EventTarget {
   document = document.implementation.createHTMLDocument('')
   close = () => this.dispatchEvent(new Event('pagehide'))
+  innerWidth = 380
+  innerHeight = 400
+  resizeBy = (x: number, y: number) => void ((this.innerWidth += x), (this.innerHeight += y))
   focus() {}
 }
 let pane: Pane
-Object.assign(window, { documentPictureInPicture: { requestWindow: async () => (pane = new Pane()) } })
+let wished: object
+Object.assign(window, { documentPictureInPicture: { requestWindow: async (size: object) => (wished = size, pane = new Pane()) } })
 
 const { default: App } = await import('./App.vue')
 const { useFull } = await import('./useFull')
+const { useMini } = await import('./useMini')
 const full = useFull()
 const track = (id: number) => ({ id, title: `Titre ${id}`, artist: 'A', cover: '', has_preview: false, loudness: null, waveform: null })
 const says = (name: string) => fake.listeners[name] as Listener
@@ -56,6 +61,8 @@ afterEach(async () => {
   full.withdraw()
   await flushPromises()
   wrapper.unmount()
+  useMini().small.value = false
+  localStorage.clear()
   vi.restoreAllMocks()
 })
 
@@ -107,4 +114,26 @@ test('lecteur fermé : la petite fenêtre se ferme avec lui', async () => {
   await flushPromises()
   expect(closed).toHaveBeenCalled()
   expect(wrapper.find('.full').exists()).toBe(false)
+})
+
+test('réduite : les boutons seuls, la vidéo revient dans la page, et le choix est retenu', async () => {
+  says('mini').playing(true)
+  says('mini').progress(60, 200)
+  pane.document.querySelector<HTMLButtonElement>('[aria-label="Boutons seulement"]')!.click()
+  await flushPromises()
+  expect([pane.innerWidth, pane.innerHeight]).toEqual([264, 76])
+  expect(fake.calls.at(-1)).toBe('page:open:video1:60')
+  expect(pane.document.querySelector('.stage')).toBeNull()
+  says('page').playing(true)
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  pane.close()
+  await flushPromises()
+  expect(full.state.folded).toBe(false)
+  await wrapper.find('[aria-label="Petite fenêtre au premier plan"]').trigger('click')
+  await flushPromises()
+  expect(wished).toEqual({ width: 264, height: 76 })
+  expect(fake.calls.at(-1)).toBe('page:open:video1:60')
+  pane.document.querySelector<HTMLButtonElement>('[aria-label="Agrandir avec la vidéo"]')!.click()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('mini:open:video1:60')
 })

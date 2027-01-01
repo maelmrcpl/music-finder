@@ -161,7 +161,11 @@ class Endless:
         accepts = self._accepts(session)
         lists = await asyncio.gather(*(
             self.radios.like_group([v for (_, v), g in zip(kept, groups) if g == group], accepts, width) for group in served
-        ))
+        ), return_exceptions=True)
+        failures = [f for f in lists if isinstance(f, BaseException)]
+        if failures and (len(failures) == len(lists) or not all(isinstance(f, SourceError) for f in failures)):
+            raise failures[0]
+        lists = [[] if isinstance(f, BaseException) else f for f in lists]  # un goût sans réponse attend la fois suivante
         familiar = {name for a in anchors if a.verdict == "depart" for name in text.artist_names(a.artist)[:1]}
         result: dict[str, Found] = {}
         for group, found in zip(served, lists):

@@ -40,7 +40,9 @@ Une écoute qui part d'un ou plusieurs titres et ne s'arrête pas. Elle commence
 
 Réglage de découverte : **Proche** ne sort pas des plus proches voisins, **Équilibré** va un peu plus loin un titre sur sept, **Découverte** un sur trois. Ces titres viennent du deuxième quart du classement et portent la mention « Découverte ». Aimé, un tel titre devient un point de départ ; passé, il ne pénalise rien. **Surtout du nouveau** fait reculer les titres déjà entendus et les artistes déjà croisés.
 
-Réglage slowed, commun au mode infini et à la recherche : **Pareil que ma musique** (des titres ralentis seulement si on part d'un titre ralenti), **Oui** (toutes les versions, une seule par chanson), **Non** (un titre ralenti ou accéléré laisse sa place à la version normale du même artiste ; sans version normale, on passe au suivant).
+Réglage slowed, un pour la recherche et un par profil : **Pareil que ma musique** (des titres ralentis seulement si on part d'un titre ralenti), **Oui** (toutes les versions, une seule par chanson), **Non** (un titre ralenti ou accéléré laisse sa place à la version normale du même artiste ; sans version normale, on passe au suivant).
+
+Sans profil : le choix de départ, et celui du mode infini lancé depuis une recherche, la sélection ou un partage. On part d'un ou plusieurs titres, les avis guident l'écoute, puis tout est oublié : ni le navigateur ni le compte ne gardent les titres, les avis ou ce qui a été joué. Seul « Trop entendue » reste retenu. « Ajouter à un profil », dans les deux lecteurs, range le titre écouté parmi les titres de départ d'un profil, sans changer l'écoute.
 
 Profils : Tous les jours, Jeu, Muscu, Voiture, Soirée, et ceux qu'on crée. Chacun garde ses titres de départ, ses avis, ce qu'il a joué et ses réglages ; seuls les titres « Trop entendue » valent partout. Ils restent dans le navigateur, et rejoignent le compte de qui se connecte : pour chaque profil, la version la plus récente gagne. L'**intensité** (de Tranquille à À fond) compare l'énergie mesurée par ReccoBeats, sans analyse de l'audio ; un titre sans mesure recule un peu.
 

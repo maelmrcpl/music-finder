@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import AddToProfile from '../components/AddToProfile.vue'
 import Icon from '../components/Icon.vue'
 import PlaylistImport from '../components/PlaylistImport.vue'
 import ProfileTabs from '../components/ProfileTabs.vue'
@@ -11,8 +12,8 @@ import { useFull } from '../useFull'
 import { DISCOVERY, INTENSITY, MAX_SEEDS, useProfiles, VERDICTS } from '../useProfiles'
 import { useRadio } from '../useRadio'
 
-const { profile, tired, wake } = useProfiles()
-const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, forget, restart, retry } = useRadio()
+const { profile, unsaved, tired, wake } = useProfiles()
+const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, skipSeeds, forget, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
 const explained = {
@@ -38,7 +39,8 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         <h2>{{ current.title }}</h2>
         <p>{{ current.artist }}</p>
         <p v-if="isSeed(current.id)" class="hint">Titre de départ</p>
-        <p v-else-if="current.near" class="hint"><span v-if="current.discovery" class="further">Découverte</span>Proche de {{ current.near }}</p>
+        <button v-if="isSeed(current.id)" type="button" class="text-button" @click="skipSeeds"><Icon name="infinite" :size="16" />Aller aux nouveautés</button>
+        <p v-if="!isSeed(current.id) && current.near" class="hint"><span v-if="current.discovery" class="further">Découverte</span>Proche de {{ current.near }}</p>
       </div>
       <button type="button" class="button" :disabled="!coming.length" @click="full.step(1)"><Icon name="next" :size="18" />Passer</button>
       <!-- Déplié, le lecteur les montre déjà. -->
@@ -62,9 +64,10 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeeds([$event])" />
         <PlaylistImport />
-        <ShareButton v-if="station.seeds.length" kind="radio" :name="profile.name" :tracks="station.seeds" :settings="station.settings" />
+        <AddToProfile v-if="unsaved && station.seeds.length" :tracks="station.seeds" label="Garder dans un profil" />
+        <ShareButton v-if="station.seeds.length" kind="radio" :name="unsaved ? 'Mode infini' : profile.name" :tracks="station.seeds" :settings="station.settings" />
         <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
-          <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : station.played.length ? 'Reprendre' : 'Lancer' }}
+          <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : 'Lancer' }}
         </button>
       </section>
 
@@ -83,7 +86,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
       </section>
 
       <section aria-labelledby="reglages">
-        <div class="heading"><h2 id="reglages">Réglages du profil</h2></div>
+        <div class="heading"><h2 id="reglages">{{ unsaved ? 'Réglages' : 'Réglages du profil' }}</h2></div>
         <fieldset class="options">
           <legend><h3>Découverte</h3></legend>
           <div class="presets">
@@ -94,6 +97,10 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
             <input type="checkbox" :checked="station.settings.fresh" @change="set({ fresh: ($event.target as HTMLInputElement).checked })" />
             Surtout du nouveau
           </label>
+          <label class="check">
+            <input type="checkbox" :checked="station.settings.straight" @change="set({ straight: ($event.target as HTMLInputElement).checked })" />
+            Ne pas jouer mes titres de départ
+          </label>
         </fieldset>
         <fieldset class="options">
           <legend><h3>Intensité</h3></legend>
@@ -101,7 +108,7 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
             <button v-for="(label, name) in INTENSITY" :key="name" type="button" :aria-pressed="station.settings.intensity === name" @click="set({ intensity: name })">{{ label }}</button>
           </div>
         </fieldset>
-        <SlowedChoice />
+        <SlowedChoice :model-value="station.settings.slowed" @update:model-value="set({ slowed: $event })" />
       </section>
 
       <section v-if="given.length" aria-labelledby="avis">

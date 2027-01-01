@@ -351,3 +351,56 @@ test('morceau de moins de 31 secondes sur YouTube : l’écoute continue', async
   await flushPromises()
   expect(full.state.track?.id).toBe(b.id)
 })
+
+test('YouTube muet : l’écoute repart toute seule, avec un lecteur neuf, là où elle en était', async () => {
+  vi.useFakeTimers()
+  const list = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb']), add(['ccccccccccc'])]
+  full.onlyWhole.value = true
+  void full.listen(list[0], list, 0, 1)
+  await vi.advanceTimersByTimeAsync(10)
+  heard('youtube').playing(true)
+  heard('youtube').ended()
+  await vi.advanceTimersByTimeAsync(3_000)
+  heard('youtube').progress(199, 200) // planté, il répète la précédente
+  await vi.advanceTimersByTimeAsync(3_100) // déjà chargé, il ne dit rien de la suivante
+  expect(full.state.message).toContain('Nouvel essai automatique')
+  await vi.advanceTimersByTimeAsync(1_100)
+  expect(fake.calls.slice(-2)).toEqual(['youtube:create', 'youtube:open:bbbbbbbbbbb:0'])
+  heard('youtube').playing(true)
+  expect(full.state).toMatchObject({ phase: 'playing', playing: true, message: '' })
+  // Le raté est oublié : la suivante part sans attendre.
+  heard('youtube').ended()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(fake.calls.at(-1)).toBe('youtube:open:ccccccccccc:0')
+})
+
+test('titre qui coince : après deux essais, le suivant', async () => {
+  vi.useFakeTimers()
+  const list = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb'])]
+  full.onlyWhole.value = true
+  void full.listen(list[0], list, 0, 1)
+  await vi.advanceTimersByTimeAsync(15_100 + 1_000 + 15_000 + 4_000 + 15_000)
+  expect(full.state.track?.id).toBe(list[0].id)
+  await vi.advanceTimersByTimeAsync(10_100)
+  expect(full.state.track?.id).toBe(list[1].id)
+})
+
+test('nouvel essai abandonné si on ferme ou replie entre-temps, et jamais sans fin', async () => {
+  vi.useFakeTimers()
+  const a = add(['aaaaaaaaaaa'])
+  full.onlyWhole.value = true
+  void full.listen(a, [a], 0, 1)
+  await vi.advanceTimersByTimeAsync(15_100)
+  full.fold()
+  const before = fake.calls.length
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(fake.calls.length).toBe(before)
+  full.unfold()
+  full.retry()
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  expect(fake.calls.filter((c) => c === 'youtube:create').length).toBe(12)
+  expect(full.state.message).toBe('YouTube ne répond pas pour le moment.')
+  full.close()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(full.state.phase).toBe('idle')
+})

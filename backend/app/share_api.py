@@ -37,6 +37,7 @@ class SharedSettings(BaseModel):
     fresh: bool = False
     slowed: Slowed = "pareil"
     intensity: Intensity = "libre"
+    straight: bool = False
 
 
 class Share(BaseModel):

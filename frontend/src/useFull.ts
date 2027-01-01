@@ -102,6 +102,7 @@ interface Slot {
   box: HTMLElement
   created: Promise<Driver>
   driver: Driver | null
+  spoke: boolean // a déjà répondu : il n'a plus à se charger
 }
 let slot: Slot | null = null
 const driver = () => slot?.driver
@@ -113,6 +114,10 @@ const AVOID = 120_000
 let strikes = 0 // échecs passagers d'affilée : au-delà de deux, c'est le service qui est en cause
 const isDown = (service: Service) => (down.get(service) ?? 0) > Date.now()
 const SILENCE = 15 // secondes sans nouvelles avant de passer à un autre service
+const HUSH = 6 // la même attente, pour un lecteur déjà chargé : il répond d'ordinaire aussitôt
+const AGAIN = [1, 4, 10, 20, 40, 60, 60, 60, 60, 60] // secondes avant chaque nouvel essai, quand un service ne répond pas
+let attempts = 0 // essais depuis la dernière lecture
+let again: ReturnType<typeof setTimeout> | undefined
 let run = 0 // une demande plus récente rend caduques les réponses des précédentes
 let resumeAt = 0
 let chained: 1 | -1 | 0 = 0 // titre arrivé par enchaînement, et non choisi
@@ -160,6 +165,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   remember() // où en était le titre que l'on quitte
   const mine = ++run
   clearTimeout(watchdog)
+  clearTimeout(again)
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
   if (excerpts.state.track && !waiting) excerpts.close()
@@ -178,7 +184,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     if (mine !== run) return
     state.sources = sources
     if (following && onlyWhole.value) {
-      if (isDown('youtube')) return fail('YouTube ne répond pas pour le moment.')
+      down.delete('youtube') // rien d'autre ne convient ici : un raté passé ne condamne pas ce titre
       // La vidéo entière d'abord, même si un autre service a été choisi auparavant.
       return video() ? start('youtube') : void seek(following)
     }
@@ -251,7 +257,7 @@ async function drive(service: Service, message = '') {
   if (slot?.service !== service) {
     release()
     const box = host.appendChild(document.createElement('div'))
-    const fresh: Slot = { service, box, driver: null, created: within(SERVICES[service].create(box, listener(box)), SILENCE) }
+    const fresh: Slot = { service, box, driver: null, spoke: false, created: within(SERVICES[service].create(box, listener(box)), SILENCE) }
     fresh.created.then((made) => {
       if (slot === fresh) fresh.driver = made
       else made.destroy() // remplacé pendant sa création
@@ -272,7 +278,7 @@ async function drive(service: Service, message = '') {
   opened = run
   awaiting = true
   clearTimeout(watchdog)
-  watchdog = setTimeout(() => slot === current && silent(service), SILENCE * 1000)
+  watchdog = setTimeout(() => slot === current && silent(service), (current.spoke ? HUSH : SILENCE) * 1000)
   current.driver?.open(id, resumeAt)
   remember()
   prepareNext()
@@ -282,6 +288,7 @@ async function drive(service: Service, message = '') {
 const listener = (box: HTMLElement): Listener => {
   const heard = () => {
     if (slot?.box !== box || !state.track) return false
+    slot.spoke = true
     clearTimeout(watchdog)
     return true
   }
@@ -293,7 +300,7 @@ const listener = (box: HTMLElement): Listener => {
       if (on && (state.folded || state.phase !== 'playing' || opened !== run)) return driver()?.pause()
       if (on) {
         awaiting = false
-        strikes = 0
+        strikes = attempts = 0
       }
       if (awaiting) return
       state.playing = on
@@ -301,7 +308,8 @@ const listener = (box: HTMLElement): Listener => {
       if (!on) remember()
     },
     progress(time, duration) {
-      if (!heard() || awaiting || opened !== run) return
+      // En attente, c'est encore la vidéo précédente : un lecteur planté la répète sans fin.
+      if (awaiting || opened !== run || !heard()) return
       const before = state.time
       Object.assign(state, { time, duration })
       if (Math.floor(time / 15) !== Math.floor(before / 15)) remember()
@@ -335,7 +343,7 @@ function silent(service: Service) {
   strikes = 0
   release() // un lecteur resté muet ne se réveille pas : le prochain essai en créera un neuf
   // En écoute continue de titres entiers, parcourir toute la liste ne servirait à rien.
-  if (chained && onlyWhole.value) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
+  if (chained && onlyWhole.value) return later(service)
   relay(service)
 }
 
@@ -351,9 +359,30 @@ function relay(service: Service) {
   // Vidéo refusée pendant un enchaînement : le titre suivant plutôt qu'un aperçu ou une demande d'accord.
   const beyond = chained < 0 ? previous.value : next.value
   if (chained && beyond && !isDown(service) && (onlyWhole.value || (other && !accepted.value.includes(other)))) return step(chained)
-  if (!other) return fail(`${SERVICES[service].name} ne répond pas pour le moment.`)
+  if (!other) return later(service)
   start(other, `${SERVICES[service].name} ne peut pas lire ce titre ici : voici ${SERVICES[other].name}.`)
 }
+
+/** Service muet : on réessaie tout seul, de moins en moins souvent, tant que rien d'autre n'est demandé. */
+function later(service: Service) {
+  const wait = AGAIN[attempts]
+  fail(`${SERVICES[service].name} ne répond pas pour le moment.${wait ? ' Nouvel essai automatique.' : ''}`)
+  if (wait) again = setTimeout(tryAgain, wait * 1000)
+}
+function tryAgain() {
+  clearTimeout(again)
+  if (state.phase !== 'failed' || state.folded || !state.track) return
+  attempts++
+  // Deux essais sur ce titre, puis le suivant : c'est peut-être lui qui coince.
+  if (attempts === 3 && chained && (chained < 0 ? previous.value : next.value)) return step(chained)
+  retry()
+}
+// De retour en ligne ou sur la page : inutile d'attendre la fin du délai.
+const hasten = () => {
+  if (attempts && state.phase === 'failed' && document.visibilityState === 'visible') tryAgain()
+}
+window.addEventListener('online', hasten)
+document.addEventListener('visibilitychange', hasten)
 
 function fail(message: string) {
   driver()?.pause()
@@ -480,6 +509,8 @@ function toggle() {
 function close() {
   remember()
   run++
+  attempts = 0
+  clearTimeout(again)
   release()
   Object.assign(state, {
     track: null, queue: [], service: null, sources: null, phase: 'idle', message: '', playing: false, folded: false, time: 0, duration: 0,
@@ -557,7 +588,7 @@ function withdraw() {
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole,
-  listen, resume, retry, listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
   onLeave: (callback: Leaving) => (leaving = callback),
   attach, detach,
 })

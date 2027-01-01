@@ -131,6 +131,44 @@ test('les titres de départ passent d’abord, dans l’ordre, sans compter comm
   expect([9, 10, 11]).not.toContain(playing())
 })
 
+test('aller aux nouveautés : les titres de départ sont laissés, sans avis', async () => {
+  await useRadio().begin([seed, { id: 10, title: 'Deuxième', artist: 'Source', video: video(10) }])
+  await flushPromises()
+  player().playing(true)
+  await button('Aller aux nouveautés').trigger('click')
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(useRadio().coming.value.map((t) => t.id)).not.toContain(10)
+  expect(useRadio().station.value.opinions).toEqual([])
+  useRadio().stop()
+  await useRadio().start()
+  await flushPromises()
+  expect(playing()).toBeGreaterThanOrEqual(100)
+})
+
+test('aller aux nouveautés avant que la suite arrive : elle part dès qu’elle est là', async () => {
+  let release = () => {}
+  held = new Promise((done) => (release = done))
+  void useRadio().begin([seed])
+  await flushPromises()
+  player().playing(true)
+  await button('Aller aux nouveautés').trigger('click')
+  await flushPromises()
+  release()
+  held = null
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(asked.length).toBe(1)
+})
+
+test('réglage : les titres de départ guident la suite sans être joués', async () => {
+  useRadio().set({ straight: true })
+  await useRadio().begin([seed])
+  await flushPromises()
+  expect(playing()).toBe(100)
+  expect(asked[0].judged).toMatchObject([{ title: 'Départ', verdict: 'depart' }])
+})
+
 test('titre de départ sans vidéo entière : la suite prend le relais', async () => {
   await useRadio().begin([{ id: 19, title: 'Introuvable', artist: 'Source' }])
   await flushPromises()
@@ -219,11 +257,15 @@ test('la suite est redemandée avant d’en manquer, et l’écoute repart aprè
   expect(asked.length).toBe(2)
   expect(useRadio().coming.value.length).toBe(6)
   status = 502
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   for (let n = 0; n < 7; n++) {
     player().playing(true)
     player().ended()
     await flushPromises()
   }
+  await vi.advanceTimersByTimeAsync(3000)
+  await flushPromises()
+  vi.useRealTimers()
   expect(wrapper.find('.notice').text()).toContain('YouTube Music ne répond pas')
   const stuck = playing()
   status = 0
@@ -232,13 +274,29 @@ test('la suite est redemandée avant d’en manquer, et l’écoute repart aprè
   expect(playing()).not.toBe(stuck)
 })
 
+test('une panne passagère : la suite est redemandée sans rien dire', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  status = 502
+  const started = useRadio().begin([seed])
+  await flushPromises()
+  expect(asked.length).toBe(1)
+  status = 0
+  await vi.advanceTimersByTimeAsync(3000)
+  await started
+  await flushPromises()
+  vi.useRealTimers()
+  expect(asked.length).toBe(2)
+  expect(wrapper.find('.notice').exists()).toBe(false)
+  expect(useRadio().coming.value.length).toBeGreaterThan(0)
+})
+
 test('autre chose lancé : le mode infini s’arrête, puis reprend là où il en était', async () => {
   await begin()
   void useFull().listen({ id: 5, title: 'Ailleurs', artist: 'X', cover: '', has_preview: false, loudness: null, waveform: null })
   await flushPromises()
   expect(useRadio().state.on).toBe(false)
   expect(wrapper.find('.onair').exists()).toBe(false)
-  await wrapper.findAll('button').find((b) => b.text() === 'Reprendre')!.trigger('click')
+  await wrapper.findAll('button').find((b) => b.text() === 'Lancer')!.trigger('click')
   await flushPromises()
   expect(asked.at(-1)!.played.map((t) => t.title)).toEqual(['Départ', 'Titre 100'])
 })
@@ -283,10 +341,58 @@ test('chaque profil garde ses titres, ses avis et ses réglages', async () => {
   await flushPromises()
   expect(asked.at(-1)).toMatchObject({ intensity: 'fond', judged: [{ title: 'Fonte' }] })
   // Depuis le lecteur : l'écoute continue avec l'autre profil, et ses avis.
-  await wrapper.find('.full select').setValue('quotidien')
+  await wrapper.find('.full .field select').setValue('quotidien')
   await flushPromises()
   expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart', 'adore'])
   expect(useRadio().state.on).toBe(true)
+})
+
+test('sans profil : les avis guident l’écoute, et rien n’est enregistré', async () => {
+  const before = JSON.stringify(useProfiles().all.value)
+  const heard = localStorage.getItem('music-finder:entendus')
+  await useRadio().listenFree([seed])
+  await flushPromises()
+  await button('J’adore').trigger('click')
+  await flushPromises()
+  expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart', 'adore'])
+  expect(tab('Sans profil').attributes('aria-pressed')).toBe('true')
+  expect(JSON.stringify(useProfiles().all.value), 'aucun profil ne bouge').toBe(before)
+  expect(localStorage.getItem('music-finder:entendus')).toBe(heard)
+  expect(Object.values(useProfiles().shelf().profiles).map((p) => p.id)).not.toContain('libre')
+  // Relancer repart des titres choisis, sans les avis d'avant.
+  useRadio().stop()
+  await useRadio().start()
+  await flushPromises()
+  expect(playing()).toBe(9)
+  expect(asked.at(-1)!.judged.map((o) => o.verdict)).toEqual(['depart'])
+})
+
+test('ajouter le titre écouté à un profil, sans toucher à l’écoute', async () => {
+  await useRadio().listenFree([seed])
+  await flushPromises()
+  const requests = asked.length
+  const seeds = (id: string) => useProfiles().all.value.find((p) => p.id === id)!.station.seeds.map((t) => t.id)
+  const menu = wrapper.find('.full .adding select')
+  await menu.setValue('muscu')
+  expect(seeds('muscu')).toEqual([9])
+  expect(useProfiles().unsaved.value).toBe(true)
+  expect([playing(), asked.length]).toEqual([9, requests])
+  expect(menu.find('option[value=muscu]').attributes('disabled')).toBeDefined()
+  await wrapper.find('.toast button').trigger('click')
+  expect(seeds('muscu')).toEqual([])
+  await menu.setValue('nouveau')
+  expect(useProfiles().profiles.value.at(-1)).toMatchObject({ name: 'Départ', station: { seeds: [{ id: 9 }] } })
+})
+
+test('ajouter au profil écouté : le titre y passe ensuite', async () => {
+  await begin()
+  useRadio().addTo('quotidien', [{ id: 50, title: 'En plus', artist: 'Z' }])
+  await flushPromises()
+  expect(useFull().next.value?.id).toBe(50)
+  await wrapper.find('.toast button').trigger('click')
+  await flushPromises()
+  expect(useRadio().station.value.seeds.map((t) => t.id)).toEqual([9])
+  expect(useFull().next.value?.id).not.toBe(50)
 })
 
 test('créer, renommer, supprimer un profil', async () => {

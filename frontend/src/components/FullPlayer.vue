@@ -5,6 +5,7 @@ import { SERVICES, useFull, type Service } from '../useFull'
 import { useMini } from '../useMini'
 import { useProfiles } from '../useProfiles'
 import { useRadio } from '../useRadio'
+import AddToProfile from './AddToProfile.vue'
 import Icon from './Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VerdictButtons from './VerdictButtons.vue'
@@ -12,9 +13,11 @@ import VerdictButtons from './VerdictButtons.vue'
 const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts } = useFull()
 
 const { current: endless, choose: switchProfile } = useRadio()
-const { profiles, profile } = useProfiles()
+const { profiles, profile, unsaved } = useProfiles()
+// Un profil sans titre de départ n'a rien à jouer : le choisir ici couperait le mode infini.
+const switchable = computed(() => [...(unsaved.value ? [profile.value] : []), ...profiles.value.filter((p) => p.id === profile.value.id || p.station.seeds.length)])
 const stage = ref<HTMLElement>()
-const { pane, supported, open: openMini, close: closeMini } = useMini()
+const { pane, small, supported, open: openMini, close: closeMini } = useMini()
 // Hauteur réelle du lecteur : la page réserve la même place, pour que rien ne reste caché dessous.
 const card = ref<HTMLElement>()
 const reserve = (height: number) => document.documentElement.style.setProperty('--player', `${Math.ceil(height)}px`)
@@ -91,7 +94,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
 
     <div v-show="!state.folded" class="screen">
       <!-- Rien ne se pose sur le lecteur du service : les messages le remplacent ou se placent dessous. -->
-      <div v-if="!pane" v-show="state.phase === 'playing'" ref="stage" class="stage" />
+      <div v-if="!pane || small" v-show="state.phase === 'playing'" ref="stage" class="stage" />
       <div v-else class="cover-stage">
         <p>La vidéo joue dans la petite fenêtre.</p>
         <button type="button" class="button" @click="closeMini">La remettre ici</button>
@@ -134,10 +137,11 @@ const pick = (id: Service) => state.service !== id && choose(id)
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
       </p>
       <VerdictButtons v-if="endless" />
-      <label v-if="endless" class="field">
-        Profil
+      <AddToProfile :tracks="[state.track]" />
+      <label v-if="endless && switchable.length > 1" class="field">
+        Profil écouté
         <select :value="profile.id" @change="switchProfile(($event.target as HTMLSelectElement).value)">
-          <option v-for="p in profiles" :key="p.id" :value="p.id">{{ p.name }}</option>
+          <option v-for="p in switchable" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
       </label>
       <div class="row-of-tools">
