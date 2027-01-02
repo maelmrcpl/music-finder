@@ -37,6 +37,7 @@ beforeEach(async () => {
       const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
       return reply(Object.fromEntries(ids.map((id) => [id, { spotify: on(id), deezer: id, identified: true }])))
     }
+    if (url.startsWith('/api/full/')) return reply({ youtube: ['video000009'], spotify: on(Number(url.split('/').at(-1))), deezer: 1, complete: true, identified: true })
     if (url !== '/api/radio') return reply(url === '/api/me' ? { available: false, user: null } : {})
     const sent = JSON.parse(String(init?.body))
     asked.push(sent)
@@ -63,7 +64,7 @@ test('choix visible avant de lancer, YouTube par défaut, retenu dans le navigat
   expect(pick('YouTube').attributes('aria-pressed')).toBe('true')
   await pick('Spotify').trigger('click')
   expect(pick('Spotify').attributes('aria-pressed')).toBe('true')
-  expect(wrapper.find('.radio').text()).toContain('Les titres absents de Spotify sont passés')
+  expect(wrapper.find('.radio').text()).toContain('Les titres introuvables sur Spotify sont passés')
   expect(localStorage.getItem('music-finder:ecoute-service') ?? '').toContain('spotify')
 })
 
@@ -86,7 +87,7 @@ test('aucun titre proche sur Spotify : on redemande sans les absents, puis on le
   await flushPromises()
   expect(asked).toHaveLength(3)
   expect(asked[1].avoid.map((t) => t.title)).toContain(`Titre ${base + 100}`)
-  expect(wrapper.find('.radio .notice').text()).toContain('Aucun des titres proches n’est sur Spotify')
+  expect(wrapper.find('.radio .notice').text()).toContain('Aucun des titres proches n’a été trouvé sur Spotify')
 })
 
 test('passer à Spotify en cours d’écoute : même titre, et la suite est revue', async () => {
@@ -160,4 +161,45 @@ test('suite prévue absente de Spotify : d’autres titres sont demandés, et l�
   await flushPromises()
   expect(fake.opened.at(-1)).toMatch(/^spotify:/)
   expect(full.state.phase).toBe('playing')
+})
+
+test('titre de départ introuvable : son lien collé est retenu, et il passe juste après', async () => {
+  has = (id) => id >= base + 100
+  await pick('Spotify').trigger('click')
+  await useRadio().begin([seed()])
+  await flushPromises()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(base + 100)
+  const seeds = wrapper.find('.songs.long')
+  expect(seeds.text()).toContain('introuvable sur Spotify')
+  await seeds.find('.relink button').trigger('click')
+  await seeds.find('.relink input').setValue('https://open.spotify.com/album/abc')
+  await seeds.find('.relink form').trigger('submit')
+  expect(seeds.find('.error').text()).toContain('Colle l’adresse d’un titre')
+  const own = 'z'.repeat(22)
+  await seeds.find('.relink input').setValue(`https://open.spotify.com/intl-fr/track/${own}?si=1`)
+  await seeds.find('.relink form').trigger('submit')
+  await flushPromises()
+  expect(seeds.text()).not.toContain('introuvable')
+  expect(useRadio().coming.value[0].id).toBe(base + 9)
+  expect(full.state.track?.id).toBe(base + 100) // le titre en cours n'est pas coupé
+  full.step(1)
+  await flushPromises()
+  expect(fake.opened.at(-1)).toBe(`spotify:${own}`)
+  expect(localStorage.getItem('music-finder:ecoute-spotify')).toContain(own)
+})
+
+test('lien Spotify collé dans le lecteur : le titre en cours repart avec lui, et on peut l’oublier', async () => {
+  await useRadio().begin([seed()])
+  await flushPromises()
+  const button = (text: string) => wrapper.findAll('.full button').find((b) => b.text() === text)!
+  await button('Mauvaise vidéo ?').trigger('click')
+  await wrapper.find('.full .paste input').setValue(`spotify:track:${'y'.repeat(22)}`)
+  await wrapper.find('.full .paste').trigger('submit')
+  await flushPromises()
+  expect(fake.opened.at(-1)).toBe(`spotify:${'y'.repeat(22)}`)
+  await button('Mauvais titre ?').trigger('click')
+  await button('Oublier mon lien Spotify').trigger('click')
+  await flushPromises()
+  expect(full.ownSpotify.has(base + 9)).toBe(false)
 })

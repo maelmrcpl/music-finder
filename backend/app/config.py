@@ -40,6 +40,8 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 # Clé d'API simple : complète la recherche de vidéos pour l'écoute intégrale.
 YOUTUBE_API_KEY = os.environ.get("YOUTUBE_API_KEY", "").strip()
 SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "").strip()
+# Facultatif : retrouver sur Spotify les titres que les bases libres ne connaissent pas.
+SPOTIFY_CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "").strip()
 SOUNDCLOUD_CLIENT_ID = os.environ.get("SOUNDCLOUD_CLIENT_ID", "").strip()
 SOUNDCLOUD_CLIENT_SECRET = os.environ.get("SOUNDCLOUD_CLIENT_SECRET", "").strip()
 

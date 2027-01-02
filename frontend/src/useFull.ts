@@ -102,6 +102,14 @@ let excerptsOk = false // extraits enchaînés à la demande : vaut pour cette �
 
 /** Identifiants chez Spotify et Deezer, pour les titres où ils sont connus avec certitude. */
 const others = reactive(new Map<number, OtherSources>())
+/** Titres Spotify indiqués par l'utilisateur. Ils l'emportent sur ce que l'on a trouvé. */
+const isLinks = (v: unknown): v is [number, string][] =>
+  Array.isArray(v) && v.every((e) => Array.isArray(e) && typeof e[0] === 'number' && /^[A-Za-z0-9]{22}$/.test(String(e[1])))
+const ownSpotify = reactive(new Map(load('ecoute-spotify', isLinks, [])))
+function know(id: number, found: OtherSources) {
+  others.set(id, { ...found, spotify: ownSpotify.get(id) ?? found.spotify })
+}
+for (const id of ownSpotify.keys()) know(id, { spotify: null, deezer: id < 5e14 ? id : null }) // au-delà, des titres que Deezer n'a pas
 /** Vrai si l'on sait que l'écoute en cours ne pourra pas jouer ce titre. */
 const lacking = (id: number): boolean => {
   if (only.value === 'spotify') return others.get(id)?.spotify === null || passed.has(id)
@@ -167,7 +175,7 @@ function lookup(id: number): Promise<FullSources> {
   asked.then((sources) => {
     if (sources.complete === false) return void found.delete(id)
     if (!sources.youtube.length) withoutVideo.add(id)
-    if (sources.identified) others.set(id, { spotify: sources.spotify, deezer: sources.deezer })
+    if (sources.identified) know(id, { spotify: sources.spotify, deezer: sources.deezer })
   }, () => found.delete(id))
   return asked
 }
@@ -177,7 +185,7 @@ async function identify(ids: number[]) {
   const unknown = ids.filter((id) => !others.has(id))
   for (let at = 0; at < unknown.length; at += 12) {
     const answer = await fetchServices(unknown.slice(at, at + 12))
-    for (const [id, { identified, ...found }] of Object.entries(answer)) if (identified) others.set(Number(id), found)
+    for (const [id, { identified, ...found }] of Object.entries(answer)) if (identified) know(Number(id), found)
   }
 }
 /** Sources d'un titre, avec ses identifiants ailleurs s'ils sont connus. Un titre du mode infini arrive avec sa seule vidéo. */
@@ -274,7 +282,7 @@ function takeMissed(): string {
   const count = missed.size
   missed.clear()
   if (!count) return ''
-  return count > 1 ? `${count} titres absents de Spotify : passés.` : `« ${first} » n’est pas sur Spotify : passé.`
+  return count > 1 ? `${count} titres introuvables sur Spotify : passés.` : `« ${first} » est introuvable sur Spotify : passé.`
 }
 
 const known = new Map<number, string[]>() // vidéos déjà demandées par groupes
@@ -309,7 +317,7 @@ async function seek(direction: 1 | -1) {
   }
   if (spotify && state.track) missed.set(state.track.id, state.track.title)
   const which = direction > 0 ? 'Plus aucun titre de la liste' : 'Aucun des titres précédents'
-  fail(`${which} ${spotify ? 'n’est sur Spotify' : 'n’a de vidéo entière connue'}.`)
+  fail(`${which} n’a ${spotify ? 'été trouvé sur Spotify' : 'de vidéo entière connue'}.`)
   state.exhausted = true
 }
 
@@ -333,7 +341,7 @@ function start(wanted?: Service, message = '') {
   if (!service) return fail('Ce titre n’est disponible en entier sur aucun service.')
   if (!message && !wanted && preferred.value === 'spotify' && service !== 'spotify' && !idFor('spotify')) {
     const sure = others.has(state.track!.id)
-    message = `${sure ? 'Ce titre n’est pas sur Spotify' : 'Titre introuvable sur Spotify pour le moment'} : voici ${SERVICES[service].name}.`
+    message = `Titre introuvable sur Spotify${sure ? '' : ' pour le moment'} : voici ${SERVICES[service].name}.`
   }
   state.service = service
   if (!accepted.value.includes(service)) {
@@ -639,6 +647,24 @@ function useVideo(id: string) {
   start('youtube')
 }
 
+/** Retient le titre Spotify indiqué par l'utilisateur, ou l'oublie. S'il est en cours, il part aussitôt. */
+function useSpotify(id: number, link: string | null) {
+  if (link) ownSpotify.set(id, link)
+  else ownSpotify.delete(id)
+  save('ecoute-spotify', [...ownSpotify].slice(-MAX_OWN_VIDEOS))
+  passed.delete(id)
+  missed.delete(id)
+  found.delete(id) // ce que l'on avait trouvé, s'il faut y revenir
+  others.delete(id)
+  if (link) know(id, { spotify: null, deezer: id < 5e14 ? id : null })
+  if (!link || state.track?.id !== id) return
+  state.sources = gathered(id, (state.sources as FullSources | null) ?? { youtube: [], spotify: null, deezer: null })
+  resumeAt = 0
+  down.delete('spotify')
+  if (slot?.service === 'spotify') release() // le lecteur tient peut-être encore le mauvais titre
+  start('spotify')
+}
+
 /** Joue les extraits de la liste à la suite, quand les titres entiers manquent. */
 function listenExcerpts() {
   const list = state.queue.filter((t) => t.has_preview) as Playable[]
@@ -818,7 +844,7 @@ const preview = computed(() => state.service === 'spotify' && excerpt.value && (
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole, main, preview, prefer, identify, lacking,
-  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, chainExcerpts, openSpotify, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, chainExcerpts, openSpotify, withoutVideo, accept, choose, useVideo, useSpotify, ownSpotify, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
   onLeave: (callback: Leaving) => (leaving = callback),
   attach, detach,
 })

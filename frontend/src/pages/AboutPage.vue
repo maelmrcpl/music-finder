@@ -91,7 +91,7 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
       Tu préfères Spotify ? Choisis-le au-dessus de « Lancer » dans le mode infini, ou en bas du lecteur : toute l’écoute passe
       alors par lui. Sur ordinateur, « Ouvrir Spotify » relie ton compte au lecteur : connecte-toi si besoin, clique une fois
       dans la page de Spotify, puis reviens. Sinon, sur téléphone et dans Safari, chaque titre s’arrête à 30 secondes. Les
-      titres absents de Spotify sont passés.
+      titres que l’on ne trouve pas sur Spotify sont passés : si tu y as le bon, colle son lien, il est retenu.
     </p>
     <p>
       La vidéo reste visible pendant l’écoute : c’est une règle de YouTube. La réduire met la musique en pause.

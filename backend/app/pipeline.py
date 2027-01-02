@@ -18,7 +18,10 @@ from .audio.pool import AudioPool
 from .broadcast import Broadcast
 from .cache import MISSING, Cache, refreshing
 from .accounts import Store
-from .config import AUDIO_ANALYSIS, CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST_SIZE, YOUTUBE_API_KEY, YOUTUBE_RADIOS
+from .config import (
+    AUDIO_ANALYSIS, CACHE_MAX_MB, DAY, LASTFM_API_KEY, SHORTLIST_SIZE, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET,
+    YOUTUBE_API_KEY, YOUTUBE_RADIOS,
+)
 from .endless import Endless, Session, by_energy, present
 from .fulltracks import FullTracks
 from .http import Http, SourceError
@@ -33,6 +36,7 @@ from .sources.listenbrainz import ListenBrainz
 from .sources.musicbrainz import MusicBrainz
 from .sources.radios import WIDTH, Radios
 from .sources.reccobeats import ReccoBeats
+from .sources.spotify import SpotifyCatalog
 from .sources.wikipedia import Wikipedia
 
 log = logging.getLogger("music-finder")
@@ -138,7 +142,9 @@ class Finder:
         self.deezer.store = store
         self.full = FullTracks(
             http, cache, self.deezer, self.recco, self.musicbrainz,
-            youtube_key=YOUTUBE_API_KEY, store=store, radios=self.radios,
+            youtube_key=YOUTUBE_API_KEY, store=store, radios=self.radios, listenbrainz=self.listenbrainz,
+            spotify=SpotifyCatalog(http, cache, SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET)
+            if SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET else None,
         )
         self.wikipedia = Wikipedia(http, cache)
         self.endless = Endless(self.radios)

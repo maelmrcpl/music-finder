@@ -22,7 +22,7 @@ function forget() {
 
     <h2>Dans ce navigateur</h2>
     <p>
-      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les vidéos que tu as corrigées. Ils
+      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les liens YouTube et Spotify que tu as corrigés. Ils
       ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection, tes recherches récentes et tes profils (titres de départ, avis, réglages et titres joués) rejoignent alors ton compte.
     </p>
     <button v-if="history.length" type="button" class="button" @click="forget">Effacer mon historique d’écoute</button>

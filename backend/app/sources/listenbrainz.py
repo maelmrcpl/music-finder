@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 from ..cache import Cache
@@ -65,6 +66,19 @@ class ListenBrainz:
         return await self.cache.remember(
             "lb_ids2", f"{norm(artist)}|{norm(title)}", 30 * DAY, produce, discovery=True
         )
+
+    async def spotify_id(self, artist: str, album: str, title: str) -> str | None:
+        """Identifiant Spotify d'après les noms, pour un titre dont le code ISRC est inconnu ailleurs."""
+
+        async def produce() -> str | None:
+            rows = await self._post(
+                "spotify-id-from-metadata", [{"artist_name": artist, "release_name": album, "track_name": title}]
+            )
+            with expecting("listenbrainz"):
+                found = (rows[0].get("spotify_track_ids") or [None])[0] if rows else None
+            return found if found and re.fullmatch(r"[A-Za-z0-9]{22}", str(found)) else None
+
+        return await self.cache.remember("lb_spotify", f"{norm(artist)}|{norm(album)}|{norm(title)}", 7 * DAY, produce)
 
     async def similar(self, recording_ids: list[str]) -> list[dict[str, Any]]:
         """Titres écoutés dans les mêmes sessions, avec un score de co-écoute."""

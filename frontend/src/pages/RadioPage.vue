@@ -8,13 +8,14 @@ import SearchBox from '../components/SearchBox.vue'
 import ServiceChoice from '../components/ServiceChoice.vue'
 import ShareButton from '../components/ShareButton.vue'
 import SlowedChoice from '../components/SlowedChoice.vue'
+import SpotifyLink from '../components/SpotifyLink.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
 import { DISCOVERY, INTENSITY, MAX_SEEDS, useProfiles, VERDICTS } from '../useProfiles'
 import { useRadio } from '../useRadio'
 
 const { profile, unsaved, tired, wake } = useProfiles()
-const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, skipSeeds, forget, restart, retry } = useRadio()
+const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, bringBack, skipSeeds, forget, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
 // Avec Spotify, on dit d'avance quels titres de départ il n'a pas.
@@ -65,8 +66,9 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         <ul v-if="station.seeds.length" class="songs long">
           <li v-for="track in station.seeds" :key="track.id">
             <img v-if="track.cover" :src="track.cover" alt="" width="40" height="40" /><span v-else class="blank" />
-            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}<template v-if="full.main.value === 'spotify' && full.lacking(track.id)">, absent de Spotify</template></span></span>
+            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}<template v-if="full.main.value === 'spotify' && full.lacking(track.id)">, introuvable sur Spotify</template></span></span>
             <button type="button" class="icon" :aria-label="`Retirer ${track.title} du départ`" title="Retirer" @click="removeSeed(track.id)"><Icon name="close" :size="16" /></button>
+            <SpotifyLink v-if="full.main.value === 'spotify' && full.lacking(track.id)" :track="track" @found="bringBack" />
           </li>
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeeds([$event])" />

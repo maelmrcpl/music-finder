@@ -14,9 +14,11 @@ from backend.app.cache import Cache
 from backend.app.fulltracks import FullTracks
 from backend.app.http import Http, SourceError
 from backend.app.sources.deezer import Deezer
+from backend.app.sources.listenbrainz import ListenBrainz
 from backend.app.sources.musicbrainz import MusicBrainz
 from backend.app.sources.radios import Radios
 from backend.app.sources.reccobeats import ReccoBeats
+from backend.app.sources.spotify import SpotifyCatalog
 from backend.app.sources.wikipedia import sections
 from backend.tests.test_pipeline import make  # noqa: F401
 
@@ -362,3 +364,85 @@ def test_limite_selon_le_cout():
 
     limit = Throttle(10)
     assert limit.allows("a", 8) and not limit.allows("a", 8) and limit.allows("a", 2) and limit.allows("b", 8)
+
+
+# ------------------------------------------------------- correspondance Spotify
+
+
+def by_name(recco=(), names=(), catalogue=(), down=()):
+    """Les trois sources de correspondance, et le journal des appels."""
+    calls = []
+
+    def web(request):
+        host, path = request.url.host, request.url.path
+        calls.append(host)
+        if host in down:
+            return httpx.Response(503)
+        if host == "api.deezer.com":
+            return httpx.Response(200, json=track())
+        if host == "api.reccobeats.com":
+            return httpx.Response(200, json={"content": [{"href": f"https://open.spotify.com/track/{i}"} for i in recco]})
+        if host == "labs.api.listenbrainz.org":
+            return httpx.Response(200, json=[{"spotify_track_ids": list(names)}])
+        if host == "accounts.spotify.com":
+            assert request.headers["authorization"].startswith("Basic ")
+            return httpx.Response(200, json={"access_token": "jeton", "expires_in": 3600})
+        if host == "api.spotify.com":
+            assert request.headers["authorization"] == "Bearer jeton" and path == "/v1/search"
+            items = [{"uri": f"spotify:track:{i}", "name": "Chanson", "artists": [{"name": "Groupe"}]} for i in catalogue]
+            return httpx.Response(200, json={"tracks": {"items": items}})
+        return httpx.Response(404)
+
+    def make_full(key=False):
+        http, cache = Http(httpx.MockTransport(web)), Cache(":memory:")
+        return FullTracks(
+            http, cache, Deezer(http, cache), ReccoBeats(http, cache), MusicBrainz(http, cache),
+            listenbrainz=ListenBrainz(http, cache), spotify=SpotifyCatalog(http, cache, "id", "secret") if key else None,
+        )
+
+    return make_full, calls
+
+
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    async def no_wait(*_):
+        return None
+
+    monkeypatch.setattr("backend.app.http.RateLimiter.wait", no_wait)
+
+
+async def test_inconnu_de_reccobeats_retrouve_par_son_nom():
+    make_full, calls = by_name(names=["b" * 22])
+    full = make_full()
+    for _ in range(2):
+        assert await full.elsewhere(7) == {"spotify": "b" * 22, "deezer": 7, "identified": True}
+    assert calls.count("labs.api.listenbrainz.org") == 1, "réponse gardée"
+
+
+async def test_avec_la_cle_du_site_la_recherche_de_spotify_passe_avant():
+    make_full, calls = by_name(names=["b" * 22], catalogue=["c" * 22])
+    full = make_full(key=True)
+    assert (await full.elsewhere(7))["spotify"] == "c" * 22
+    assert "labs.api.listenbrainz.org" not in calls
+    await full.spotify._access()
+    assert calls.count("accounts.spotify.com") == 1, "un jeton sert jusqu'à son terme"
+
+
+async def test_connu_de_reccobeats_rien_d_autre_n_est_demande():
+    make_full, calls = by_name(recco=["a" * 22], names=["b" * 22])
+    assert (await make_full().elsewhere(7))["spotify"] == "a" * 22
+    assert "labs.api.listenbrainz.org" not in calls
+
+
+async def test_recherche_par_nom_en_panne_ou_illisible(monkeypatch):
+    monkeypatch.setattr("backend.app.http.asyncio.sleep", lambda *_: _nothing())
+    make_full, _ = by_name(down=("labs.api.listenbrainz.org",))
+    assert await make_full().elsewhere(7) == {"spotify": None, "deezer": 7, "identified": True}
+    make_full, _ = by_name(names=["../../pas un titre"])
+    assert (await make_full().elsewhere(7))["spotify"] is None
+    make_full, _ = by_name(names=["b" * 22], down=("api.reccobeats.com",))
+    assert await make_full().elsewhere(7) == {"spotify": "b" * 22, "deezer": 7, "identified": True}
+
+
+async def _nothing():
+    return None

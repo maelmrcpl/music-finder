@@ -22,9 +22,11 @@ from .config import DAY
 from .http import Http, SourceError, expecting
 from .sources.deezer import ELSEWHERE, Deezer
 from .sources.links import matches_video, parse_link
+from .sources.listenbrainz import ListenBrainz
 from .sources.musicbrainz import MusicBrainz
 from .sources.radios import Radios
 from .sources.reccobeats import ReccoBeats
+from .sources.spotify import SpotifyCatalog
 from .sources.wikidata import Wikidata
 from .text import versions
 
@@ -50,11 +52,13 @@ class FullTracks:
     def __init__(
         self, http: Http, cache: Cache, deezer: Deezer, reccobeats: ReccoBeats, musicbrainz: MusicBrainz,
         *, youtube_key: str = "", store: Store | None = None, radios: Radios | None = None,
+        listenbrainz: ListenBrainz | None = None, spotify: SpotifyCatalog | None = None,
     ):
         self.http, self.cache = http, cache
         self.deezer, self.reccobeats, self.musicbrainz = deezer, reccobeats, musicbrainz
         self.wikidata = Wikidata(http, cache)
         self.youtube_key, self.store, self.radios = youtube_key, store, radios
+        self.listenbrainz, self.spotify = listenbrainz, spotify
         self._paused_until = 0.0
         self._unmatched_until = 0.0
         self._warming: set[asyncio.Task] = set()
@@ -299,4 +303,20 @@ class FullTracks:
                 # peut venir de notre propre file d'attente : il ne dit rien d'elle.
                 if isinstance(exc, SourceError) and exc.status not in (400, 404) and time.time() >= self._unmatched_until:
                     self._unmatched_until = time.time() + RESPITE
+        if spotify is None and (spotify := await self._matched(track)):
+            identified = True
         return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "identified": identified}
+
+    async def _matched(self, track: dict[str, Any]) -> str | None:
+        """Le même titre cherché par son nom. ReccoBeats ignore près d'un titre sur deux dans les genres de niche."""
+        if self.spotify:
+            search = self.spotify.track_id(track)
+        elif self.listenbrainz:
+            search = self.listenbrainz.spotify_id(track["artist"], track["album"] or "", track["title"])
+        else:
+            return None
+        try:
+            return await asyncio.wait_for(search, PATIENCE)
+        except (SourceError, TimeoutError) as exc:
+            log.info("Spotify de %s par son nom : %r", track["id"], exc)
+            return None

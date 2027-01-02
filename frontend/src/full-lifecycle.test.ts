@@ -425,7 +425,7 @@ test('Spotify choisi : un titre absent est passé, jamais remplacé par sa vidé
   await flushPromises()
   expect(full.state.track?.id).toBe(c.id)
   expect(fake.calls.filter((call) => call.includes(':open:'))).toEqual([`spotify:open:${SPOTIFY}:0`, `spotify:open:${'u'.repeat(22)}:0`])
-  expect(full.state.message).toBe(`« T${b.id} » n’est pas sur Spotify : passé.`)
+  expect(full.state.message).toBe(`« T${b.id} » est introuvable sur Spotify : passé.`)
 })
 
 test('extrait terminé : l’écoute s’arrête en le disant, puis continue comme on veut', async () => {
@@ -474,7 +474,7 @@ test('Spotify choisi, plus rien chez lui : on le dit, et YouTube reprend en un c
   heard('spotify').playing(true)
   full.step(1)
   await flushPromises()
-  expect(full.state).toMatchObject({ phase: 'failed', exhausted: true, message: 'Plus aucun titre de la liste n’est sur Spotify.' })
+  expect(full.state).toMatchObject({ phase: 'failed', exhausted: true, message: 'Plus aucun titre de la liste n’a été trouvé sur Spotify.' })
   full.prefer('youtube')
   await flushPromises()
   expect(fake.calls.at(-1)).toBe('youtube:open:bbbbbbbbbbb:0')
@@ -511,7 +511,7 @@ test('titre choisi absent de Spotify : la vidéo, en le disant', async () => {
   await full.listen(a)
   await flushPromises()
   expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
-  expect(full.state.message).toBe('Ce titre n’est pas sur Spotify : voici YouTube.')
+  expect(full.state.message).toBe('Titre introuvable sur Spotify : voici YouTube.')
 })
 
 test('aperçu de 30 secondes : reconnu, et YouTube repart du début', async () => {
@@ -592,7 +592,7 @@ test('« précédent » ne mène pas aux titres absents ; de retour à YouTube, 
   await full.listen(a, [a, b, c, d], 0, 1)
   await flushPromises()
   await flushPromises()
-  expect(full.state).toMatchObject({ track: { id: c.id }, message: '2 titres absents de Spotify : passés.' })
+  expect(full.state).toMatchObject({ track: { id: c.id }, message: '2 titres introuvables sur Spotify : passés.' })
   expect(full.previous.value).toBeNull()
   full.step(1)
   await flushPromises()

@@ -115,7 +115,7 @@ async function refresh(): Promise<Song[] | null> {
     }
     if (!tracks.length) {
       state.problem = received
-        ? 'Aucun des titres proches n’est sur Spotify. Ajoute un titre de départ, ou écoute avec YouTube.'
+        ? 'Aucun des titres proches n’a été trouvé sur Spotify. Ajoute un titre de départ, ou écoute avec YouTube.'
         : 'Plus aucun titre proche. Ajoute un titre de départ, ou retire un avis.'
     }
     return tracks
@@ -217,6 +217,13 @@ function addSeeds(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>
   if (!state.on) return
   line(coming.value)
   void follow()
+}
+/** Titre de départ passé faute d'être trouvé, puis retrouvé : il revient juste après celui en cours. */
+function bringBack(id: number) {
+  const seed = station.value.seeds.find((t) => t.id === id)
+  if (!state.on || !seed || full.state.track?.id === id) return
+  station.value.played = station.value.played.filter((t) => key(t) !== key(seed))
+  line(coming.value)
 }
 function removeSeed(id: number) {
   station.value.seeds = station.value.seeds.filter((t) => t.id !== id)
@@ -342,5 +349,5 @@ watch(full.main, () => state.on && void follow())
 
 export const useRadio = () => ({
   station, state: readonly(state), isSeed, current, verdict, coming,
-  start, stop, begin, listenFree, addTo, addSeeds, removeSeed, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
+  start, stop, begin, listenFree, addTo, addSeeds, removeSeed, bringBack, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

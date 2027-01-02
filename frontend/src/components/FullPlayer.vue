@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
 import { excerptsOnly } from '../device'
+import { searchOn, spotifyId } from '../links'
 import { SERVICES, useFull, type Service } from '../useFull'
 import { useMini } from '../useMini'
 import { useProfiles } from '../useProfiles'
@@ -12,7 +13,7 @@ import Icon from './Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VerdictButtons from './VerdictButtons.vue'
 
-const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts, chainExcerpts, openSpotify } = useFull()
+const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, useSpotify, ownSpotify, step, fold, unfold, close, attach, detach, retry, listenExcerpts, chainExcerpts, openSpotify } = useFull()
 
 const { current: endless, state: radio, choose: switchProfile } = useRadio()
 const { show } = useToast()
@@ -42,11 +43,12 @@ const advice = excerptsOnly
   ? 'Pour des titres entiers, choisis YouTube.'
   : 'Pour les titres entiers, ouvre Spotify, connecte-toi si besoin, clique une fois dans sa page, puis reviens ici.'
 const service = computed(() => (state.service ? SERVICES[state.service] : null))
-const searchLink = computed(
-  () => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${state.track?.artist} ${state.track?.title}`)}`,
-)
-
-/* Vidéo indiquée par l'utilisateur */
+/* Vidéo ou titre Spotify indiqué par l'utilisateur */
+const pasteLabel = computed(() => {
+  if (state.service === 'spotify') return 'Mauvais titre ?'
+  if (main.value === 'spotify' && !available.value.includes('spotify')) return 'J’ai son lien Spotify'
+  return available.value.includes('youtube') ? 'Mauvaise vidéo ?' : 'Ajouter un lien'
+})
 const pasting = ref(false)
 const link = ref('')
 const problem = ref('')
@@ -57,6 +59,12 @@ watch(() => state.track?.id, () => {
 })
 async function submit() {
   const id = state.track?.id
+  const spotify = spotifyId(link.value)
+  if (id && spotify) {
+    pasting.value = false
+    link.value = problem.value = ''
+    return useSpotify(id, spotify)
+  }
   checking.value = true
   problem.value = ''
   try {
@@ -124,7 +132,7 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
       <MiniPlayer v-if="pane" />
       <div v-if="state.phase === 'searching' || replacing" class="cover-stage" role="status">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
-        <p><span class="spinner" />{{ replacing ? (main === 'spotify' ? `« ${state.track.title} » n’est pas sur Spotify. Recherche d’un titre proche.` : 'Recherche d’un titre proche') : state.message || 'Recherche du titre entier' }}</p>
+        <p><span class="spinner" />{{ replacing ? (main === 'spotify' ? `« ${state.track.title} » est introuvable sur Spotify. Recherche d’un titre proche.` : 'Recherche d’un titre proche') : state.message || 'Recherche du titre entier' }}</p>
       </div>
       <div v-else-if="state.phase === 'asking' && service" class="cover-stage ask">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
@@ -205,17 +213,20 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
             {{ SERVICES[id].name }}
           </button>
         </div>
-        <button v-if="state.service === 'youtube' || !available.includes('youtube')" type="button" class="text-button" :aria-expanded="pasting" @click="pasting = !pasting">
-          {{ available.includes('youtube') ? 'Mauvaise vidéo ?' : 'Ajouter une vidéo' }}
-        </button>
+        <button type="button" class="text-button" :aria-expanded="pasting" @click="pasting = !pasting">{{ pasteLabel }}</button>
       </div>
       <form v-if="pasting" class="paste" @submit.prevent="submit">
         <label>
-          <span>Lien YouTube du bon titre. <a :href="searchLink" target="_blank" rel="noopener noreferrer">Le chercher sur YouTube</a></span>
-          <input v-model="link" type="text" inputmode="url" maxlength="300" required autocomplete="off" placeholder="https://youtu.be/…" />
+          <span>
+            Lien YouTube ou Spotify du bon titre. Le chercher sur
+            <a :href="searchOn('youtube', state.track)" target="_blank" rel="noopener noreferrer">YouTube</a> ou
+            <a :href="searchOn('spotify', state.track)" target="_blank" rel="noopener noreferrer">Spotify</a>
+          </span>
+          <input v-model="link" type="text" inputmode="url" maxlength="300" required autocomplete="off" :placeholder="main === 'spotify' ? 'https://open.spotify.com/track/…' : 'https://youtu.be/…'" />
         </label>
         <button type="submit" class="button" :disabled="checking">{{ checking ? 'Vérification' : 'Utiliser' }}</button>
         <button v-if="ownVideos.has(state.track.id)" type="button" class="text-button" @click="pasting = false, forgetVideo()">Revenir à la vidéo d’origine</button>
+        <button v-if="ownSpotify.has(state.track.id)" type="button" class="text-button" @click="pasting = false, useSpotify(state.track!.id, null), retry()">Oublier mon lien Spotify</button>
         <p v-if="problem" class="error" role="alert">{{ problem }}</p>
       </form>
     </footer>

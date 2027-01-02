@@ -19,7 +19,7 @@ const CHOICES: MainService[] = ['youtube', 'spotify']
       </template>
       <template v-else>
         Pour les titres entiers, ouvre Spotify, connecte-toi si besoin, clique une fois dans sa page, puis reviens ici.
-        Sinon, 30 secondes par titre. Les titres absents de Spotify sont passés.
+        Sinon, 30 secondes par titre. Les titres introuvables sur Spotify sont passés.
       </template>
     </p>
     <button v-if="main === 'spotify' && !excerptsOnly" type="button" class="button" @click="openSpotify">Ouvrir Spotify</button>
