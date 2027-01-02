@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
 import { SERVICES, useFull, type Service } from '../useFull'
 import { useMini } from '../useMini'
 import { useProfiles } from '../useProfiles'
 import { useRadio } from '../useRadio'
+import { useToast } from '../useToast'
 import AddToProfile from './AddToProfile.vue'
 import Icon from './Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VerdictButtons from './VerdictButtons.vue'
 
-const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts } = useFull()
+const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts, chainExcerpts } = useFull()
 
-const { current: endless, choose: switchProfile } = useRadio()
+const { current: endless, state: radio, choose: switchProfile } = useRadio()
+const { show } = useToast()
 const { profiles, profile, unsaved } = useProfiles()
 // Un profil sans titre de départ n'a rien à jouer : le choisir ici couperait le mode infini.
 const switchable = computed(() => [...(unsaved.value ? [profile.value] : []), ...profiles.value.filter((p) => p.id === profile.value.id || p.station.seeds.length)])
@@ -66,7 +68,19 @@ async function submit() {
   }
 }
 const options = ref(false) // sur mobile, la place manque : les réglages se déplient
-const pick = (id: Service) => state.service !== id && choose(id)
+function pick(id: Service) {
+  if (state.service === id) return
+  choose(id)
+  if (state.queue.length > 1 || endless.value) show(id === 'deezer' ? 'Deezer pour ce titre seulement' : `${SERVICES[id].name} pour toute l’écoute`)
+}
+/** Autre service avant d'avoir donné son accord : le bouton change de sens, le clavier reste dessus. */
+async function switchOffer(id: Service) {
+  choose(id)
+  await nextTick()
+  card.value?.querySelector<HTMLElement>('.ask .primary')?.focus()
+}
+// Plus rien chez Spotify dans la liste, mais le mode infini cherche déjà d'autres titres : ce n'est pas une panne.
+const replacing = computed(() => state.exhausted && !!endless.value && radio.loading)
 </script>
 
 <template>
@@ -98,9 +112,9 @@ const pick = (id: Service) => state.service !== id && choose(id)
         <button type="button" class="button" @click="closeMini">La remettre ici</button>
       </div>
       <MiniPlayer v-if="pane" />
-      <div v-if="state.phase === 'searching'" class="cover-stage" role="status">
+      <div v-if="state.phase === 'searching' || replacing" class="cover-stage" role="status">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
-        <p><span class="spinner" />{{ state.message || 'Recherche du titre entier' }}</p>
+        <p><span class="spinner" />{{ replacing ? (main === 'spotify' ? `« ${state.track.title} » n’est pas sur Spotify. Recherche d’un titre proche.` : 'Recherche d’un titre proche') : state.message || 'Recherche du titre entier' }}</p>
       </div>
       <div v-else-if="state.phase === 'asking' && service" class="cover-stage ask">
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
@@ -110,8 +124,8 @@ const pick = (id: Service) => state.service !== id && choose(id)
           Avec {{ service.name }} : en entier si tu y es connecté, sinon 30 secondes.
         </p>
         <button type="button" class="button primary" @click="accept"><Icon name="play" :size="18" />Écouter avec {{ service.name }}</button>
-        <button v-if="state.service === 'youtube' && available.includes('spotify')" type="button" class="text-button" @click="choose('spotify')">Plutôt avec Spotify</button>
-        <button v-else-if="state.service === 'spotify' && available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Plutôt avec YouTube</button>
+        <button v-if="state.service === 'youtube' && available.includes('spotify')" type="button" class="text-button" @click="switchOffer('spotify')">Plutôt avec Spotify</button>
+        <button v-else-if="state.service === 'spotify' && available.includes('youtube')" type="button" class="text-button" @click="switchOffer('youtube')">Plutôt avec YouTube</button>
         <p class="hint">
           Le lecteur vient de {{ service.name }}, qui peut déposer des cookies. Ton accord est retenu, et se retire dans
           « Confidentialité ».
@@ -125,23 +139,32 @@ const pick = (id: Service) => state.service !== id && choose(id)
         <button v-else-if="state.exhausted" type="button" class="button primary" @click="listenExcerpts">
           <Icon name="play" :size="18" />Écouter les extraits
         </button>
-        <button v-else type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
+        <template v-else>
+          <button type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
+          <button v-if="main === 'spotify' && available.includes('youtube')" type="button" class="button" @click="prefer('youtube')">Écouter avec YouTube</button>
+        </template>
       </div>
     </div>
 
     <footer v-show="!state.folded">
       <p v-if="state.message && state.phase === 'playing'" class="hint" role="status">{{ state.message }}</p>
-      <div v-if="preview" class="hint" role="status">
-        <p>
-          Spotify ne joue que 30 secondes ici.
-          <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">Connecte-toi à Spotify</a>
-          dans ce navigateur. Déjà connecté ? Lance le titre avec le bouton du lecteur Spotify.
-        </p>
-        <button v-if="available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Revenir à YouTube</button>
+      <p v-if="state.waking && state.phase === 'playing' && service" class="hint waking" role="status"><span class="spinner" />Chargement de {{ service.name }}</p>
+      <div v-if="state.cut" class="advice" role="status">
+        <p>Extrait terminé. Sans compte Spotify connecté, chaque titre s’arrête à 30 secondes.</p>
+        <button type="button" class="button primary" @click="prefer('youtube')">Continuer avec YouTube</button>
+        <button v-if="next || endless" type="button" class="button" @click="chainExcerpts">Enchaîner les extraits</button>
       </div>
-      <div v-else-if="state.stalled" class="hint" role="status">
+      <div v-else-if="preview" class="advice" role="status">
+        <p>
+          Extrait de 30 secondes. Pour le titre entier,
+          <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">connecte-toi à Spotify</a>, puis appuie sur
+          lecture dans son lecteur.
+        </p>
+        <button v-if="available.includes('youtube')" type="button" class="button" @click="choose('youtube')">Revenir à YouTube</button>
+      </div>
+      <div v-else-if="state.stalled" class="advice" role="status">
         <p>Spotify attend : appuie sur lecture dans son lecteur.</p>
-        <button v-if="available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Revenir à YouTube</button>
+        <button v-if="available.includes('youtube')" type="button" class="button" @click="choose('youtube')">Revenir à YouTube</button>
       </div>
       <p v-else-if="state.service === 'deezer' && state.phase === 'playing'" class="hint">
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
@@ -169,7 +192,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
       </div>
       <label v-if="state.queue.length > 1" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Titres entiers seulement</label>
       <div v-if="state.sources" class="services" :class="{ tucked: !options }">
-        <div class="presets" role="group" aria-label="Écouter avec">
+        <div v-if="state.phase !== 'asking'" class="presets" role="group" aria-label="Écouter avec">
           <button v-for="id in available" :key="id" type="button" :aria-pressed="state.service === id" @click="pick(id)">
             {{ SERVICES[id].name }}
           </button>

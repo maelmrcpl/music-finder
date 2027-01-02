@@ -1926,6 +1926,15 @@ kbd {
   .keyboard {
     display: none;
   }
+  .full .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .full .presets button,
+  .options .presets button,
+  .full .text-button {
+    min-height: 44px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -2044,6 +2053,27 @@ kbd {
 .full .check {
   font-size: 0.875rem;
 }
+.advice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+}
+.advice p {
+  flex-basis: 100%;
+}
+.waking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.keep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
 .full .services {
   display: flex;
   flex-wrap: wrap;
@@ -2081,6 +2111,9 @@ kbd {
 @media (min-width: 960px) {
   /* Bord droit aligné sur la colonne de réglages : les résultats restent entièrement libres. */
   .full {
+    /* Une fenêtre basse : le lecteur défile, il ne monte pas sur l'en-tête. */
+    max-height: calc(100dvh - 84px);
+    overflow-y: auto;
     --edge: calc(max(0px, (100vw - 1240px) / 2) + 350px);
     width: min(480px, calc(var(--edge) - 12px));
     margin-left: calc(var(--edge) - min(480px, var(--edge) - 12px));

@@ -425,6 +425,43 @@ test('Spotify choisi : un titre absent est passé, jamais remplacé par sa vidé
   await flushPromises()
   expect(full.state.track?.id).toBe(c.id)
   expect(fake.calls.filter((call) => call.includes(':open:'))).toEqual([`spotify:open:${SPOTIFY}:0`, `spotify:open:${'u'.repeat(22)}:0`])
+  expect(full.state.message).toBe(`« T${b.id} » n’est pas sur Spotify : passé.`)
+})
+
+test('extrait terminé : l’écoute s’arrête en le disant, puis continue comme on veut', async () => {
+  const [a, b, c] = [add(['aaaaaaaaaaa'], SPOTIFY), add([], 't'.repeat(22)), add(['ccccccccccc'])]
+  full.onlyWhole.value = true
+  full.prefer('spotify')
+  const excerpt = async () => {
+    await flushPromises()
+    heard('spotify').playing(true)
+    heard('spotify').progress(29, 29.7)
+    heard('spotify').ended()
+    await flushPromises()
+  }
+  await full.listen(a, [a, b, c])
+  await excerpt()
+  expect(full.state).toMatchObject({ cut: true, track: { id: a.id } })
+  full.chainExcerpts()
+  await flushPromises()
+  expect(full.state).toMatchObject({ cut: false, track: { id: b.id } })
+  full.onlyWhole.value = true
+  await excerpt()
+  full.prefer('youtube') // B n'a pas de vidéo : la suite reprend au titre d'après
+  await flushPromises()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:ccccccccccc:0')
+})
+
+test('Deezer essayé sur un titre : Spotify reste le service de l’écoute', async () => {
+  const a = add([], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a)
+  await flushPromises()
+  full.choose('deezer')
+  await flushPromises()
+  expect(full.state.service).toBe('deezer')
+  expect(full.main.value).toBe('spotify')
 })
 
 test('Spotify choisi, plus rien chez lui : on le dit, et YouTube reprend en un clic', async () => {
@@ -494,10 +531,11 @@ test('Spotify affiché mais muet : on demande un clic ; s’il jouait déjà, on
   const list = [add([], SPOTIFY), add([], 't'.repeat(22)), add([], 'u'.repeat(22))]
   full.prefer('spotify')
   void full.listen(list[0], list, 0, 1)
-  await vi.advanceTimersByTimeAsync(10)
+  await vi.advanceTimersByTimeAsync(14_000)
+  expect(full.state).toMatchObject({ stalled: false, waking: true }) // rien à l'écran : pas de consigne impossible à suivre
   heard('spotify').alive()
   await vi.advanceTimersByTimeAsync(12_100)
-  expect(full.state).toMatchObject({ stalled: true, phase: 'playing' })
+  expect(full.state).toMatchObject({ stalled: true, waking: false, phase: 'playing' })
   heard('spotify').playing(true)
   expect(full.state.stalled).toBe(false)
   full.step(1)

@@ -83,13 +83,14 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
     <h2>Extraits et titres entiers</h2>
     <p>
       Le bouton posé sur une pochette joue un extrait de 30 secondes, pratique pour comparer. « Écouter en entier » ouvre le
-      lecteur officiel de YouTube, sans compte. Si aucune vidéo n’est connue, Spotify ou Deezer prend le relais, en entier
+      lecteur officiel de YouTube, sans compte, sauf si tu as choisi Spotify. Si aucune vidéo n’est connue, Spotify ou Deezer prend le relais, en entier
       si tu es connecté chez eux dans ce navigateur, sinon pour 30 secondes. Tu peux aussi coller toi-même le lien de la
       bonne vidéo. Un titre que Deezer n’a pas s’affiche sans pochette ni extrait, mais s’écoute en entier.
     </p>
     <p>
-      Tu préfères Spotify ? Choisis-le dans les réglages du mode infini, ou dans les options du lecteur : toute l’écoute passe
-      alors par lui. Connecte-toi d’abord chez Spotify dans ce navigateur. Les titres qu’il n’a pas sont passés.
+      Tu préfères Spotify ? Choisis-le au-dessus de « Lancer » dans le mode infini, ou en bas du lecteur : toute l’écoute passe
+      alors par lui. Connecte-toi d’abord à Spotify dans ce navigateur, sur ordinateur ; sinon, chaque titre s’arrête à
+      30 secondes. Les titres absents de Spotify sont passés.
     </p>
     <p>
       La vidéo reste visible pendant l’écoute : c’est une règle de YouTube. La réduire met la musique en pause.

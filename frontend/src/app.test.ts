@@ -487,7 +487,7 @@ test('serveur sans radios : son réglage équilibré remplace celui par défaut,
   }
   await open()
   expect(read()).toBe(40)
-  expect(wrapper.find('.presets [aria-pressed="true"]').text()).toBe('Équilibré')
+  expect(wrapper.find('.presets [aria-pressed="true"]').text()).toBe('Par défaut')
   localStorage.setItem('music-finder:reglages', '{"weights":{"tempo":0,"harmony":0,"mood":50,"texture":10,"culture":40}}')
   await open()
   expect(read()).toBe(10)

@@ -82,6 +82,10 @@ const state = reactive({
   playing: false,
   /** Lecteur affiché, mais qui ne démarre pas : il attend peut-être un clic sur son propre bouton. */
   stalled: false,
+  /** Lecteur en cours de chargement : rien n'est encore à l'écran. */
+  waking: false,
+  /** Extrait de 30 secondes terminé : l'écoute attend qu'on choisisse comment continuer. */
+  cut: false,
   /** Replié : arrêté et masqué. Un lecteur YouTube n'a pas le droit de jouer sans être visible. */
   folded: false,
   time: 0,
@@ -195,6 +199,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   clearTimeout(again)
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
+  if (!following) missed.clear()
   if (excerpts.state.track && !waiting) excerpts.close()
   // Déjà finie, elle n'a pas à être arrêtée : page cachée, cet ordre arriverait en retard, sur la suivante.
   if (state.playing || awaiting) driver()?.pause()
@@ -204,7 +209,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   Object.assign(state, {
     track,
     queue: list.some((t) => t.id === track.id) ? [...list] : [track, ...list],
-    sources: null, phase: 'searching', message: '', exhausted: false, playing: false, folded: waiting, time: at, duration: 0,
+    sources: null, phase: 'searching', message: '', exhausted: false, cut: false, playing: false, folded: waiting, time: at, duration: 0,
   })
   try {
     const sources = await lookup(track.id)
@@ -215,7 +220,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     void asked.then(() => mine === run && state.sources && (state.sources = gathered(track.id, sources)))
     if (following && only.value) {
       down.delete(only.value) // rien d'autre ne convient ici : un raté passé ne condamne pas ce titre
-      return idFor(only.value) ? start(only.value) : void seek(following)
+      return idFor(only.value) ? start(only.value, takeMissed()) : void seek(following)
     }
     // Pendant un enchaînement, on passe un titre qui demanderait un nouvel accord : l'écoute s'arrêterait.
     if (following && accepted.value.length && !accepted.value.includes(pick()!)) {
@@ -228,6 +233,16 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     return
   }
   start()
+}
+
+/** Titres passés faute d'être sur Spotify, à annoncer avec le prochain qui joue. */
+const missed = new Map<number, string>()
+function takeMissed(): string {
+  const [first] = missed.values()
+  const count = missed.size
+  missed.clear()
+  if (!count) return ''
+  return count > 1 ? `${count} titres absents de Spotify : passés.` : `« ${first} » n’est pas sur Spotify : passé.`
 }
 
 const known = new Map<number, string[]>() // vidéos déjà demandées par groupes
@@ -253,9 +268,12 @@ async function seek(direction: 1 | -1) {
     const target = group.find((t) => usable(t.id))
     // Correspondance en panne : ces titres sont peut-être sur Spotify, on ne les écarte pas.
     if (!target && spotify && group.some((t) => !others.has(t.id))) return later('spotify')
-    for (const t of group.slice(0, target ? group.indexOf(target) : undefined)) passed.add(t.id)
+    const without = group.slice(0, target ? group.indexOf(target) : undefined)
+    for (const t of without) passed.add(t.id)
+    if (spotify) for (const t of [state.track!, ...without]) missed.set(t.id, t.title)
     if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
   }
+  if (spotify && state.track) missed.set(state.track.id, state.track.title)
   fail(spotify ? 'Plus aucun titre de la liste n’est sur Spotify.' : 'Plus aucun titre de la liste n’a de vidéo entière connue.')
   state.exhausted = true
 }
@@ -300,6 +318,7 @@ async function drive(service: Service, message = '') {
       else made.destroy() // remplacé pendant sa création
     }, () => undefined)
     slot = fresh
+    state.waking = true
   }
   const current = slot
   try {
@@ -318,13 +337,18 @@ async function drive(service: Service, message = '') {
   watchdog = setTimeout(() => slot === current && silent(service), (current.spoke ? HUSH : SILENCE) * 1000)
   current.driver?.open(id, resumeAt)
   settle()
-  if (service === 'spotify') stall = setTimeout(stuck, STALL * 1000)
+  if (current.spoke) expectStart()
   remember()
   prepareNext()
 }
 
+/** Le lecteur est affiché : s'il ne joue pas bientôt, il faudra un geste. */
+function expectStart() {
+  if (awaiting && !stall && slot?.service === 'spotify') stall = setTimeout(stuck, STALL * 1000)
+}
 function settle() {
   clearTimeout(stall)
+  stall = undefined
   state.stalled = false
 }
 /** Spotify est affiché mais ne joue pas : navigateur qui exige un clic, ou titre interdit dans ce pays. */
@@ -340,7 +364,9 @@ const listener = (box: HTMLElement): Listener => {
   const heard = () => {
     if (slot?.box !== box || !state.track) return false
     slot.spoke = true
+    state.waking = false
     clearTimeout(watchdog)
+    expectStart()
     return true
   }
   return {
@@ -353,6 +379,7 @@ const listener = (box: HTMLElement): Listener => {
         awaiting = false
         strikes = attempts = 0
         slot!.played = true
+        state.cut = false
         settle()
       }
       if (awaiting) return
@@ -365,17 +392,15 @@ const listener = (box: HTMLElement): Listener => {
       if (awaiting || opened !== run || !heard()) return
       const before = state.time
       Object.assign(state, { time, duration })
+      if (state.service === 'spotify' && duration) excerpt.value = duration < PREVIEW
       if (Math.floor(time / 15) !== Math.floor(before / 15)) remember()
     },
     ended() {
       if (!heard() || awaiting || opened !== run) return
       state.playing = false
       // Fin d'un aperçu de 30 secondes : on reste sur le titre, avec l'explication à l'écran.
-      if (onlyWhole.value && isPreview()) return
-      state.time = 0
-      remember()
-      if (state.track) leaving(state.track.id, 'fini')
-      step(1)
+      if (onlyWhole.value && isPreview()) return void (state.cut = true)
+      finish()
     },
     failed(gone) {
       if (!heard() || opened !== run) return
@@ -387,6 +412,20 @@ const listener = (box: HTMLElement): Listener => {
       fallback(slot!.service)
     },
   }
+}
+
+/** Titre terminé : au suivant. */
+function finish() {
+  state.time = 0
+  remember()
+  if (state.track) leaving(state.track.id, 'fini')
+  step(1)
+}
+/** Accepte d'enchaîner les extraits de 30 secondes, et passe au suivant. */
+function chainExcerpts() {
+  onlyWhole.value = false
+  state.cut = false
+  finish()
 }
 
 /** Service bloqué ou muet : ses autres titres n'iraient pas mieux. On l'évite un moment. */
@@ -446,6 +485,7 @@ function fail(message: string) {
 function release() {
   clearTimeout(watchdog)
   const old = slot
+  state.waking = false
   slot = null // d'abord : ce que dit un lecteur qui se ferme ne compte plus
   old?.driver?.destroy()
   old?.box.remove()
@@ -457,11 +497,12 @@ function accept() {
   void drive(state.service)
 }
 
-/** Change de service, et s'en souvient pour les titres suivants. */
+/** Change de service, et s'en souvient pour les titres suivants. Deezer, qui ne s'enchaîne pas, ne remplace pas Spotify. */
 function choose(service: Service) {
   // Un aperçu est pris au milieu du titre : sa position ne vaut pas ailleurs.
   resumeAt = service === 'deezer' || isPreview() ? 0 : state.time
-  preferred.value = service
+  if (service !== 'deezer' || preferred.value !== 'spotify') preferred.value = service
+  state.cut = false
   down.delete(service) // demandé exprès : on lui redonne sa chance
   start(service)
 }
@@ -470,8 +511,9 @@ function choose(service: Service) {
 function prefer(service: MainService) {
   if (state.track && state.service !== service && idFor(service)) return choose(service)
   preferred.value = service
-  // L'écoute était arrêtée faute de titres chez l'autre service.
-  if (state.phase === 'failed') retry()
+  // L'écoute était arrêtée, faute de titres ou de titres entiers chez l'autre service.
+  if (state.cut) void listen(state.track as Playable, state.queue as Playable[], 0, 1)
+  else if (state.phase === 'failed') retry()
   else prepareNext()
 }
 
@@ -581,7 +623,7 @@ function close() {
   settle()
   release()
   Object.assign(state, {
-    track: null, queue: [], service: null, sources: null, phase: 'idle', message: '', playing: false, folded: false, time: 0, duration: 0,
+    track: null, queue: [], service: null, sources: null, phase: 'idle', message: '', exhausted: false, cut: false, playing: false, folded: false, time: 0, duration: 0,
   })
 }
 
@@ -655,12 +697,14 @@ function withdraw() {
 
 /** Service de l'écoute continue, tel qu'on le montre : YouTube si rien n'a été choisi. */
 const main = computed<MainService>(() => (preferred.value === 'spotify' ? 'spotify' : 'youtube'))
-const preview = computed(isPreview)
+/** Spotify s'en tient aux extraits. Reste vrai d'un titre à l'autre, pour que l'explication ne clignote pas. */
+const excerpt = ref(false)
+const preview = computed(() => state.service === 'spotify' && excerpt.value && (state.phase === 'playing' || state.phase === 'searching'))
 
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole, main, preview, prefer, identify, lacking,
-  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, chainExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
   onLeave: (callback: Leaving) => (leaving = callback),
   attach, detach,
 })

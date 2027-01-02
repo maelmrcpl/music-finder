@@ -14,7 +14,7 @@ export const FORMER_DEFAULTS: Weights[] = [
 export const sameWeights = (a: Weights, b: Weights) => ORDER.every((c) => a[c] === b[c])
 
 export const PRESETS: { id: string; label: string; weights: Weights }[] = [
-  { id: 'balanced', label: 'Équilibré', weights: DEFAULT_WEIGHTS },
+  { id: 'balanced', label: 'Par défaut', weights: DEFAULT_WEIGHTS },
   { id: 'tempo', label: 'Tempo', weights: { tempo: 70, harmony: 10, mood: 10, texture: 10, culture: 5 } },
   { id: 'mix', label: 'Mix DJ', weights: { tempo: 45, harmony: 45, mood: 10, texture: 10, culture: 0 } },
   { id: 'mood', label: 'Ambiance', weights: { tempo: 10, harmony: 5, mood: 70, texture: 15, culture: 10 } },
