@@ -112,7 +112,8 @@ const index = computed(() => state.queue.findIndex((t) => t.id === state.track?.
 const next = computed(() => (index.value >= 0 ? (state.queue[index.value + 1] ?? null) : null))
 /** Titre annoncé : ceux que l'on sait absents seront passés. */
 const upcoming = computed(() => (only.value && index.value >= 0 ? (state.queue.slice(index.value + 1).find((t) => !lacking(t.id)) ?? null) : next.value))
-const previous = computed(() => state.queue[index.value - 1] ?? null)
+/** Ceux que l'on sait absents ne comptent pas : y revenir arrêterait l'écoute. */
+const previous = computed(() => state.queue.slice(0, Math.max(0, index.value)).reverse().find((t) => !lacking(t.id)) ?? null)
 
 let host: HTMLElement | null = null // fourni par le composant FullPlayer
 /** Lecteur en place, ou en cours de création. Un seul à la fois, dans son propre cadre. */
@@ -303,7 +304,8 @@ async function seek(direction: 1 | -1) {
     if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
   }
   if (spotify && state.track) missed.set(state.track.id, state.track.title)
-  fail(spotify ? 'Plus aucun titre de la liste n’est sur Spotify.' : 'Plus aucun titre de la liste n’a de vidéo entière connue.')
+  const which = direction > 0 ? 'Plus aucun titre de la liste' : 'Aucun des titres précédents'
+  fail(`${which} ${spotify ? 'n’est sur Spotify' : 'n’a de vidéo entière connue'}.`)
   state.exhausted = true
 }
 

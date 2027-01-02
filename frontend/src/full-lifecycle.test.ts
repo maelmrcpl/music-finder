@@ -548,6 +548,39 @@ test('un extrait essayé au milieu d’un titre : YouTube reprend où il en éta
   expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
 })
 
+test('reprise à 1 min 30 avec Spotify, qui n’a qu’un extrait : YouTube repart bien de 1 min 30', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.history.value = [{ track: a, time: 90, duration: 200 }]
+  full.prefer('spotify')
+  await full.resume(full.history.value[0])
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('« précédent » ne mène pas aux titres absents ; de retour à YouTube, plus d’annonce sur Spotify', async () => {
+  const [a, b, c, d] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb']), add(['ccccccccccc'], SPOTIFY), add(['ddddddddddd'])]
+  full.prefer('spotify')
+  await full.listen(a, [a, b, c, d], 0, 1)
+  await flushPromises()
+  await flushPromises()
+  expect(full.state).toMatchObject({ track: { id: c.id }, message: '2 titres absents de Spotify : passés.' })
+  expect(full.previous.value).toBeNull()
+  full.step(1)
+  await flushPromises()
+  expect(full.state.exhausted).toBe(true)
+  full.prefer('youtube')
+  await flushPromises()
+  full.step(-1)
+  await flushPromises()
+  expect(full.state).toMatchObject({ track: { id: c.id }, service: 'youtube', message: '' })
+  expect(full.previous.value?.id).toBe(b.id)
+})
+
 test('Spotify choisi sur un titre qu’il n’a pas : le titre continue, et on dit quand il prendra la suite', async () => {
   const a = add(['aaaaaaaaaaa'])
   await full.listen(a, [a, add([], SPOTIFY)])
