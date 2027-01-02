@@ -798,3 +798,26 @@ test('qui écoute avec YouTube n’attend rien de la correspondance Spotify', as
   await flushPromises()
   expect(urls).toEqual([`/api/full/${a.id}`, `/api/full/${b.id}`])
 })
+
+test('« Ouvrir Spotify » : la fenêtre reste liée au site, et le titre repart dans un lecteur neuf au retour', async () => {
+  const a = add([], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a, [a], 90)
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+  full.openSpotify()
+  expect(open.mock.calls[0]).toEqual(['https://open.spotify.com/', 'spotify']) // ni noopener ni noreferrer : Firefox l'exige
+  fake.calls.length = 0
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(fake.calls).toEqual(['spotify:destroy', 'spotify:create', `spotify:open:${SPOTIFY}:90`])
+  heard('spotify').playing(true)
+  heard('spotify').progress(91, 200)
+  window.dispatchEvent(new Event('focus')) // plus tard : rien à refaire
+  await flushPromises()
+  expect(fake.calls).toHaveLength(3)
+  expect(full.preview.value).toBe(false)
+  open.mockRestore()
+})

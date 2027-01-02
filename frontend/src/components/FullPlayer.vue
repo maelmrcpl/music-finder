@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
-import { phone } from '../device'
+import { excerptsOnly } from '../device'
 import { SERVICES, useFull, type Service } from '../useFull'
 import { useMini } from '../useMini'
 import { useProfiles } from '../useProfiles'
@@ -12,7 +12,7 @@ import Icon from './Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VerdictButtons from './VerdictButtons.vue'
 
-const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts, chainExcerpts } = useFull()
+const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts, chainExcerpts, openSpotify } = useFull()
 
 const { current: endless, state: radio, choose: switchProfile } = useRadio()
 const { show } = useToast()
@@ -38,6 +38,9 @@ onBeforeUnmount(() => {
   closeMini()
 })
 
+const advice = excerptsOnly
+  ? 'Pour des titres entiers, choisis YouTube.'
+  : 'Pour les titres entiers, ouvre Spotify, connecte-toi si besoin, clique une fois dans sa page, puis reviens ici.'
 const service = computed(() => (state.service ? SERVICES[state.service] : null))
 const searchLink = computed(
   () => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${state.track?.artist} ${state.track?.title}`)}`,
@@ -157,17 +160,14 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
       <p v-if="state.message && state.phase === 'playing'" class="hint" role="status">{{ state.message }}</p>
       <p v-if="state.waking && state.phase === 'playing' && service" class="hint waking" role="status"><span class="spinner" />Chargement de {{ service.name }}</p>
       <div v-if="state.cut" class="advice" role="status">
-        <p>Extrait terminé. Sans compte Spotify connecté, chaque titre s’arrête à 30 secondes.</p>
-        <button type="button" class="button primary" @click="act(() => prefer('youtube'))">Continuer avec YouTube</button>
+        <p>Extrait terminé. {{ advice }}</p>
+        <button v-if="!excerptsOnly" type="button" class="button primary" @click="openSpotify">Ouvrir Spotify</button>
+        <button type="button" class="button" :class="{ primary: excerptsOnly }" @click="act(() => prefer('youtube'))">Continuer avec YouTube</button>
         <button v-if="next || endless" type="button" class="button" @click="act(chainExcerpts)">Enchaîner les extraits</button>
       </div>
       <div v-else-if="preview" class="advice" role="status">
-        <p v-if="phone">Extrait de 30 secondes. Pour des titres entiers, choisis YouTube.</p>
-        <p v-else>
-          Extrait de 30 secondes. Pour le titre entier,
-          <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">connecte-toi à Spotify</a>, puis appuie sur
-          lecture dans son lecteur.
-        </p>
+        <p>Extrait de 30 secondes. {{ advice }}</p>
+        <button v-if="!excerptsOnly" type="button" class="button primary" @click="openSpotify">Ouvrir Spotify</button>
         <button v-if="available.includes('youtube')" type="button" class="button" @click="act(() => choose('youtube'))">Revenir à YouTube</button>
       </div>
       <div v-else-if="state.stalled" class="advice" role="status">

@@ -38,6 +38,10 @@ function forget() {
       Music Finder utilise les services API de YouTube. En écoutant une vidéo ou en créant une playlist YouTube, tu acceptes les
       <a href="https://www.youtube.com/t/terms?hl=fr" target="_blank" rel="noopener noreferrer">conditions de YouTube</a>.
     </p>
+    <p>
+      « Ouvrir Spotify » permet à son lecteur de reconnaître ton compte sur ce site. Firefox garde cette permission 30 jours ;
+      elle s’efface depuis le cadenas de la barre d’adresse. Music Finder ne voit ni ton compte ni ta connexion.
+    </p>
     <template v-if="accepted.length">
       <p>Tu as accepté : {{ accepted.map((s) => SERVICES[s].name).join(', ') }}.</p>
       <button type="button" class="button" @click="refuse">Retirer mon accord</button>

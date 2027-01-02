@@ -551,6 +551,30 @@ function release() {
   old?.box.remove()
 }
 
+/**
+ * Ouvre Spotify dans une fenêtre liée à la nôtre, pour que son lecteur intégré reconnaisse le compte. Firefox cache la
+ * connexion aux lecteurs intégrés. Il la montre, trente jours, à un service que le site a ouvert lui-même et où l'on a
+ * cliqué : d'où le lien gardé entre les fenêtres, et le clic demandé. Sans cela, chaque titre retombe en extrait.
+ * https://developer.mozilla.org/docs/Web/Privacy/Guides/State_Partitioning
+ */
+function openSpotify() {
+  const opened = window.open('https://open.spotify.com/', 'spotify')
+  if (!opened) return // bloquée par le navigateur, qui le signale lui-même
+  const back = () => {
+    clearInterval(closed)
+    window.removeEventListener('focus', back)
+    // Le lecteur en place a été chargé sans la connexion : il en faut un neuf.
+    if (slot?.service !== 'spotify' || !(excerpt.value || state.cut)) return
+    release()
+    state.cut = false
+    resumeAt = place.id === state.track?.id ? place.time : 0
+    Object.assign(state, { time: resumeAt, duration: 0, playing: false })
+    if (state.phase === 'playing' && !state.folded) void drive('spotify')
+  }
+  const closed = setInterval(() => opened.closed && back(), 500)
+  window.addEventListener('focus', back)
+}
+
 function accept() {
   if (!state.service) return
   accepted.value = [...new Set([...accepted.value, state.service])]
@@ -794,7 +818,7 @@ const preview = computed(() => state.service === 'spotify' && excerpt.value && (
 export const useFull = () => ({
   state: readonly(state),
   next, previous, upcoming, available, ownVideos, history, accepted, onlyWhole, main, preview, prefer, identify, lacking,
-  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, chainExcerpts, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
+  listen, resume, retry: () => ((attempts = 0), retry()), listenExcerpts, chainExcerpts, openSpotify, withoutVideo, accept, choose, useVideo, forgetVideo, step: move, advance: () => step(1), replaceNext, provide, fold, unfold, toggle, close, forgetHistory, withdraw,
   onLeave: (callback: Leaving) => (leaving = callback),
   attach, detach,
 })

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { phone } from '../device'
+import { excerptsOnly } from '../device'
 import { SERVICES, useFull, type MainService } from '../useFull'
 
-const { main, prefer } = useFull()
+const { main, prefer, openSpotify } = useFull()
 const CHOICES: MainService[] = ['youtube', 'spotify']
 </script>
 
@@ -14,13 +14,14 @@ const CHOICES: MainService[] = ['youtube', 'spotify']
     </div>
     <p class="hint" aria-live="polite">
       <template v-if="main === 'youtube'">Avec la vidéo, en entier et sans compte.</template>
-      <template v-else-if="phone">
-        Sur téléphone, Spotify s’arrête souvent à 30 secondes par titre. Pour des titres entiers, choisis YouTube.
+      <template v-else-if="excerptsOnly">
+        Dans ce navigateur, Spotify s’arrête à 30 secondes par titre. Pour des titres entiers, choisis YouTube.
       </template>
       <template v-else>
-        <a href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Connecte-toi d’abord à Spotify</a> dans ce navigateur. Sinon,
-        30 secondes par titre. Les titres absents de Spotify sont passés.
+        Pour les titres entiers, ouvre Spotify, connecte-toi si besoin, clique une fois dans sa page, puis reviens ici.
+        Sinon, 30 secondes par titre. Les titres absents de Spotify sont passés.
       </template>
     </p>
+    <button v-if="main === 'spotify' && !excerptsOnly" type="button" class="button" @click="openSpotify">Ouvrir Spotify</button>
   </fieldset>
 </template>

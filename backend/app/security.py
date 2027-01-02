@@ -34,7 +34,9 @@ HEADERS = {
     # YouTube refuse de jouer sans savoir quel site l'intègre : le référent se limite au nom du site.
     "Referrer-Policy": "strict-origin-when-cross-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-    "Cross-Origin-Opener-Policy": "same-origin",
+    # « allow-popups » : la fenêtre Spotify doit garder un lien avec le site, sans quoi Firefox ne laisse jamais son
+    # lecteur voir que l'on est connecté (voir openSpotify dans useFull.ts). Les autres liens sont en noopener.
+    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
 }
 
 # Le script de Spotify a besoin d'« eval » : il vit dans une page à part, seule à l'autoriser.
@@ -52,6 +54,7 @@ SPOTIFY_HEADERS = HEADERS | {
         "frame-ancestors 'self'",
     ]),
     "X-Frame-Options": "SAMEORIGIN",
+    "Cross-Origin-Opener-Policy": "same-origin",
 }
 
 # Dans la petite fenêtre, le lecteur YouTube vit aussi dans une page à part : la fenêtre seule n'a pas d'adresse, et
@@ -69,6 +72,7 @@ YOUTUBE_HEADERS = HEADERS | {
         "frame-ancestors 'self'",
     ]),
     "X-Frame-Options": "SAMEORIGIN",
+    "Cross-Origin-Opener-Policy": "same-origin",
 }
 PAGES = {SPOTIFY_PAGE: SPOTIFY_HEADERS, YOUTUBE_PAGE: YOUTUBE_HEADERS}
 
