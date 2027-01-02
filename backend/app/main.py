@@ -247,6 +247,14 @@ async def videos(request: Request, track_ids: LookAhead) -> dict[str, list[str]]
     return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
 
 
+@app.get("/api/services")
+async def services(request: Request, track_ids: LookAhead) -> dict[str, dict[str, Any]]:
+    """Identifiants Spotify et Deezer de plusieurs titres d'un coup, pour qui n'écoute pas avec YouTube."""
+    _limit(LOOKUPS, request, len(track_ids))
+    found = await asyncio.gather(*(_finder(request).full.elsewhere(i) for i in dict.fromkeys(track_ids)))
+    return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
+
+
 @app.get("/api/video")
 async def video(request: Request, url: str = Query(min_length=1, max_length=300)) -> dict[str, str]:
     """Vérifie une vidéo YouTube proposée par l'utilisateur."""

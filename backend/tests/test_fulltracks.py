@@ -234,6 +234,20 @@ async def test_video_cherchee_sur_youtube_music(build):
     assert (await full.find(7))["youtube"] == [OFFICIAL] and "query.wikidata.org" not in web.calls
 
 
+async def test_ailleurs_sans_chercher_de_video(build):
+    full, web = build()
+    assert await full.elsewhere(7) == {"spotify": "a" * 22, "deezer": 7, "complete": True}
+    assert "www.youtube.com" not in web.calls and "query.wikidata.org" not in web.calls
+    assert await full.elsewhere(999) == {"spotify": None, "deezer": None, "complete": True}
+
+
+async def test_correspondance_spotify_en_panne(build):
+    full, _ = build(wikidata=[("Chanson", OFFICIAL)], down=("api.reccobeats.com",))
+    assert await full.elsewhere(7) == {"spotify": None, "deezer": 7, "complete": False}, "une panne n'est pas une absence"
+    found = await full.find(7)
+    assert found["youtube"] == [OFFICIAL] and not found["complete"], "réponse à ne pas garder"
+
+
 async def test_titre_inconnu(build):
     full, _ = build()
     assert await full.find(999) is None

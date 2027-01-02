@@ -1,0 +1,110 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { Driver, Listener } from './full/driver'
+import { navigate } from './route'
+
+/** Mode infini avec Spotify : la moitié des titres proposés n'y sont pas. */
+const fake = vi.hoisted(() => ({ opened: [] as string[], listener: null as unknown }))
+const create = (name: string) => async (_: HTMLElement, listener: unknown) => {
+  fake.listener = listener
+  return { open: (id: string) => void fake.opened.push(`${name}:${id}`), play() {}, pause() {}, destroy() {} } satisfies Driver
+}
+vi.mock('./full/youtube', () => ({ youtube: create('youtube') }))
+vi.mock('./full/spotify', () => ({ spotify: create('spotify') }))
+const { default: App } = await import('./App.vue')
+const { useFull } = await import('./useFull')
+const { useRadio } = await import('./useRadio')
+const { useProfiles } = await import('./useProfiles')
+
+const full = useFull()
+const on = (id: number) => (has(id) ? String(id).padStart(22, '0') : null)
+let has: (id: number) => boolean
+let asked: { count: number; avoid: { title: string }[] }[]
+let base = 0 // les identifiants connus le restent d'un test à l'autre
+let batch: number
+let wrapper: ReturnType<typeof mount>
+const seed = () => ({ id: base + 9, title: 'Départ', artist: 'Source', video: 'video000009' })
+
+beforeEach(async () => {
+  base += 10_000
+  asked = []
+  batch = 0
+  has = (id) => id % 2 === 1
+  fake.opened.length = 0
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    const reply = (body: object) => ({ ok: true, status: 200, json: async () => body })
+    if (url.startsWith('/api/services')) {
+      const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
+      return reply(Object.fromEntries(ids.map((id) => [id, { spotify: on(id), deezer: id, complete: true }])))
+    }
+    if (url !== '/api/radio') return reply(url === '/api/me' ? { available: false, user: null } : {})
+    const sent = JSON.parse(String(init?.body))
+    asked.push(sent)
+    const first = base + ++batch * 100
+    const tracks = Array.from({ length: sent.count }, (_, n) => ({
+      id: first + n, title: `Titre ${first + n}`, artist: `Artiste ${first + n}`, cover: '', duration: 200, has_preview: true, video: 'video000001', near: 'Départ', discovery: false,
+    }))
+    return reply({ tracks })
+  })
+  navigate({ name: 'radio' })
+  wrapper = mount(App, { attachTo: document.body })
+  full.accepted.value = ['youtube', 'spotify']
+  await flushPromises()
+})
+afterEach(() => {
+  full.withdraw()
+  useRadio().stop()
+  useProfiles().clear()
+  wrapper.unmount()
+})
+const pick = (text: string) => wrapper.findAll('.radio .presets button').find((b) => b.text() === text)!
+
+test('choix visible avant de lancer, YouTube par défaut, retenu dans le navigateur', async () => {
+  expect(pick('YouTube').attributes('aria-pressed')).toBe('true')
+  await pick('Spotify').trigger('click')
+  expect(pick('Spotify').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.find('.radio').text()).toContain('Les titres absents de Spotify sont passés')
+  expect(localStorage.getItem('music-finder:ecoute-service') ?? '').toContain('spotify')
+})
+
+test('mode infini avec Spotify : seuls ses titres sont prévus, et joués par lui', async () => {
+  await pick('Spotify').trigger('click')
+  await useRadio().begin([seed()])
+  await flushPromises()
+  expect(asked[0].count).toBe(12)
+  expect(useRadio().coming.value.map((t) => t.id - base)).toEqual([101, 103, 105, 107, 109, 111])
+  ;(fake.listener as Listener).playing(true)
+  full.step(1)
+  await flushPromises()
+  expect(fake.opened).toEqual([`spotify:${on(base + 9)}`, `spotify:${on(base + 101)}`])
+})
+
+test('aucun titre proche sur Spotify : on redemande sans les absents, puis on le dit', async () => {
+  has = (id) => id === base + 9
+  await pick('Spotify').trigger('click')
+  await useRadio().begin([seed()])
+  await flushPromises()
+  expect(asked).toHaveLength(3)
+  expect(asked[1].avoid.map((t) => t.title)).toContain(`Titre ${base + 100}`)
+  expect(wrapper.find('.radio .notice').text()).toContain('Aucun des titres proches n’est sur Spotify')
+})
+
+test('passer à Spotify en cours d’écoute : même titre, et la suite est revue', async () => {
+  await useRadio().begin([seed()])
+  await flushPromises()
+  expect(fake.opened).toEqual(['youtube:video000009'])
+  await pick('Spotify').trigger('click')
+  await flushPromises()
+  expect(fake.opened.at(-1)).toBe(`spotify:${on(base + 9)}`)
+  expect(useRadio().coming.value.every((t) => has(t.id))).toBe(true)
+})
+
+test('premier accord : Spotify se propose à côté de YouTube', async () => {
+  full.accepted.value = []
+  await useRadio().begin([seed()])
+  await flushPromises()
+  const plain = wrapper.findAll('.full button').find((b) => b.text() === 'Plutôt avec Spotify')!
+  await plain.trigger('click')
+  expect(wrapper.find('.full .ask').text()).toContain('en entier si tu y es connecté')
+  expect(fake.opened).toEqual([]) // rien de chargé sans accord
+})

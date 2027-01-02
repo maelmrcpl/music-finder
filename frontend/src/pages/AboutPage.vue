@@ -88,6 +88,10 @@ function status(id: string): { label: string; state: 'ok' | 'down' | 'idle' } {
       bonne vidéo. Un titre que Deezer n’a pas s’affiche sans pochette ni extrait, mais s’écoute en entier.
     </p>
     <p>
+      Tu préfères Spotify ? Choisis-le dans les réglages du mode infini, ou dans les options du lecteur : toute l’écoute passe
+      alors par lui. Connecte-toi d’abord chez Spotify dans ce navigateur. Les titres qu’il n’a pas sont passés.
+    </p>
+    <p>
       La vidéo reste visible pendant l’écoute : c’est une règle de YouTube. La réduire met la musique en pause.
     </p>
 

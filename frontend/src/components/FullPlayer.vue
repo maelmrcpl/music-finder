@@ -10,7 +10,7 @@ import Icon from './Icon.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import VerdictButtons from './VerdictButtons.vue'
 
-const { state, onlyWhole, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts } = useFull()
+const { state, onlyWhole, main, preview, prefer, next, previous, upcoming, ownVideos, forgetVideo, available, accept, choose, useVideo, step, fold, unfold, close, attach, detach, retry, listenExcerpts } = useFull()
 
 const { current: endless, choose: switchProfile } = useRadio()
 const { profiles, profile, unsaved } = useProfiles()
@@ -36,8 +36,6 @@ onBeforeUnmount(() => {
 })
 
 const service = computed(() => (state.service ? SERVICES[state.service] : null))
-// Spotify et Deezer n'offrent que 30 s à qui n'est pas connecté chez eux : on le dit dès qu'on le voit.
-const previewOnly = computed(() => state.service === 'spotify' && state.phase === 'playing' && state.duration > 0 && state.duration < 31)
 const searchLink = computed(
   () => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${state.track?.artist} ${state.track?.title}`)}`,
 )
@@ -108,10 +106,12 @@ const pick = (id: Service) => state.service !== id && choose(id)
         <img v-if="state.track.cover" :src="state.track.cover" alt="" width="96" height="96" />
         <p v-if="state.message" role="status">{{ state.message }}</p>
         <p v-if="state.service !== 'youtube'">
-          {{ state.message ? '' : 'Pas de vidéo entière connue pour ce titre.' }}
+          {{ state.message || available.includes('youtube') ? '' : 'Pas de vidéo entière connue pour ce titre.' }}
           Avec {{ service.name }} : en entier si tu y es connecté, sinon 30 secondes.
         </p>
         <button type="button" class="button primary" @click="accept"><Icon name="play" :size="18" />Écouter avec {{ service.name }}</button>
+        <button v-if="state.service === 'youtube' && available.includes('spotify')" type="button" class="text-button" @click="choose('spotify')">Plutôt avec Spotify</button>
+        <button v-else-if="state.service === 'spotify' && available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Plutôt avec YouTube</button>
         <p class="hint">
           Le lecteur vient de {{ service.name }}, qui peut déposer des cookies. Ton accord est retenu, et se retire dans
           « Confidentialité ».
@@ -119,7 +119,10 @@ const pick = (id: Service) => state.service !== id && choose(id)
       </div>
       <div v-else-if="state.phase === 'failed'" class="cover-stage" role="alert">
         <p>{{ state.message }}</p>
-        <button v-if="state.exhausted" type="button" class="button primary" @click="listenExcerpts">
+        <button v-if="state.exhausted && main === 'spotify'" type="button" class="button primary" @click="prefer('youtube')">
+          <Icon name="play" :size="18" />Continuer avec YouTube
+        </button>
+        <button v-else-if="state.exhausted" type="button" class="button primary" @click="listenExcerpts">
           <Icon name="play" :size="18" />Écouter les extraits
         </button>
         <button v-else type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
@@ -128,11 +131,18 @@ const pick = (id: Service) => state.service !== id && choose(id)
 
     <footer v-show="!state.folded">
       <p v-if="state.message && state.phase === 'playing'" class="hint" role="status">{{ state.message }}</p>
-      <p v-if="previewOnly" class="hint" role="status">
-        Spotify ne joue que 30 secondes ici.
-        <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">Connecte-toi à Spotify</a>
-        dans ce navigateur pour le titre entier<template v-if="!onlyWhole">, ou coche « Vidéos entières seulement »</template>.
-      </p>
+      <div v-if="preview" class="hint" role="status">
+        <p>
+          Spotify ne joue que 30 secondes ici.
+          <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">Connecte-toi à Spotify</a>
+          dans ce navigateur. Déjà connecté ? Lance le titre avec le bouton du lecteur Spotify.
+        </p>
+        <button v-if="available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Revenir à YouTube</button>
+      </div>
+      <div v-else-if="state.stalled" class="hint" role="status">
+        <p>Spotify attend : appuie sur lecture dans son lecteur.</p>
+        <button v-if="available.includes('youtube')" type="button" class="text-button" @click="choose('youtube')">Revenir à YouTube</button>
+      </div>
       <p v-else-if="state.service === 'deezer' && state.phase === 'playing'" class="hint">
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
       </p>
@@ -157,7 +167,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
         </p>
         <button type="button" class="text-button more-options" :aria-expanded="options" @click="options = !options">Options</button>
       </div>
-      <label v-if="state.queue.length > 1" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Vidéos entières seulement</label>
+      <label v-if="state.queue.length > 1" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Titres entiers seulement</label>
       <div v-if="state.sources" class="services" :class="{ tucked: !options }">
         <div class="presets" role="group" aria-label="Écouter avec">
           <button v-for="id in available" :key="id" type="button" :aria-pressed="state.service === id" @click="pick(id)">

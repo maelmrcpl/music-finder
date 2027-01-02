@@ -93,6 +93,17 @@ export async function readPlaylist(text: string): Promise<Playlist> {
   return response.json()
 }
 
+/** Où trouver un titre ailleurs que sur YouTube. */
+export type OtherSources = Pick<FullSources, 'spotify' | 'deezer'>
+/** Identifiants Spotify et Deezer de plusieurs titres. `complete` : faux si une source n'a pas répondu. */
+export async function fetchServices(ids: number[]): Promise<Record<string, OtherSources & { complete: boolean }>> {
+  const found = {}
+  for (let at = 0; at < ids.length; at += 12) {
+    Object.assign(found, await get(`/api/services?${new URLSearchParams(ids.slice(at, at + 12).map((id) => ['track_id', String(id)]))}`))
+  }
+  return found
+}
+
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>
   get<{ id: string; title: string; channel: string }>(`/api/video?url=${encodeURIComponent(link)}`)

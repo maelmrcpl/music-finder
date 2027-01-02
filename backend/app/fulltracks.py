@@ -69,9 +69,8 @@ class FullTracks:
         track = await self.deezer.track(track_id, direct=True)
         if track is None:
             return None
-        (youtube, complete), spotify = await asyncio.gather(self._youtube(track, who), self._spotify(track))
-        deezer = track_id if track_id < ELSEWHERE else None
-        return {"youtube": youtube, "spotify": spotify, "deezer": deezer, "complete": complete}
+        (youtube, complete), others = await asyncio.gather(self._youtube(track, who), self._others(track))
+        return {"youtube": youtube, **others, "complete": complete and others["complete"]}
 
     async def known_videos(self, track_id: int) -> list[str]:
         """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
@@ -80,6 +79,14 @@ class FullTracks:
             return (await self._youtube(track, None))[0] if track else []
         except SourceError:
             return []
+
+    async def elsewhere(self, track_id: int) -> dict[str, Any]:
+        """Identifiants chez Spotify et Deezer, sans chercher de vidéo. `complete` : faux si une source n'a pas répondu."""
+        try:
+            track = await self.deezer.track(track_id)
+        except SourceError:
+            return {"spotify": None, "deezer": None, "complete": False}
+        return await self._others(track) if track else {"spotify": None, "deezer": None, "complete": True}
 
     def learn(self, videos: dict[int, str]) -> None:
         """Retient la vidéo des titres venus des radios : il n'y aura plus à la chercher."""
@@ -273,13 +280,13 @@ class FullTracks:
             except StoreError:
                 pass
 
-    # ------------------------------------------------------------------ Spotify
+    # -------------------------------------------------------- Spotify et Deezer
 
-    async def _spotify(self, track: dict[str, Any]) -> str | None:
-        if not track["isrc"]:
-            return None
+    async def _others(self, track: dict[str, Any]) -> dict[str, Any]:
+        spotify, complete = None, True
         try:
-            return await self.reccobeats.spotify_id(track["isrc"])
+            spotify = await self.reccobeats.spotify_id(track["isrc"]) if track["isrc"] else None
         except SourceError as exc:
             log.info("Spotify de %s : %s", track["id"], exc)
-            return None
+            complete = False
+        return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "complete": complete}

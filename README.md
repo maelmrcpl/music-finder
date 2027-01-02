@@ -8,7 +8,13 @@ Donne un titre, l'outil trouve des morceaux qui s'en rapprochent vraiment, expli
 ./run.sh
 ```
 
-Puis ouvrir <http://localhost:8000>. Le premier lancement installe les dépendances. Il faut Python 3.11 à 3.13 et Node.js. Pour un autre port : `PORT=9000 ./run.sh`.
+Sous Windows, avec [Git](https://git-scm.com/download/win) installé, depuis PowerShell :
+
+```powershell
+.\run.cmd
+```
+
+Puis ouvrir <http://localhost:8000>. Le premier lancement installe les dépendances. Il faut Python 3.11 à 3.14 et Node.js. Pour un autre port : `PORT=9000 ./run.sh`, ou `$env:PORT=9000; .\run.cmd`.
 
 Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env.example` en `.env` et y mettre une [clé gratuite](https://www.last.fm/api/account/create).
 
@@ -81,6 +87,8 @@ Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant
 1. **YouTube** : la vidéo est celle qu'a donnée la radio. Sinon, elle est cherchée sur YouTube Music, puis dans Wikidata, MusicBrainz et l'API YouTube si `YOUTUBE_API_KEY` est renseignée. Chaque vidéo est vérifiée (elle existe, son auteur permet l'intégration, ce n'est ni un concert ni un remix).
 2. **Spotify**, puis **Deezer** : en entier pour qui est connecté chez eux dans son navigateur, 30 secondes sinon.
 3. L'utilisateur peut coller lui-même le lien de la bonne vidéo. Son navigateur la retient.
+
+**Service d'écoute** (Mode infini, et « Options » du lecteur) : YouTube par défaut, ou Spotify. Spotify choisi, l'écoute continue et le mode infini ne passent que par lui. Un titre qu'il n'a pas est passé, jamais remplacé par une vidéo : ses [règles](https://developer.spotify.com/policy) interdisent de mêler ses titres à ceux d'un autre service. Le mode infini écarte d'avance ceux qu'il n'a pas, d'après ReccoBeats (`/api/services`). Rien n'est connecté à Music Finder : le lecteur utilise la session Spotify déjà ouverte dans le navigateur. S'il ne donne que 30 secondes, le site le dit et propose YouTube. Deezer reste au choix, titre par titre : son lecteur ne dit pas quand un titre finit.
 
 Presque tous les titres ont ainsi une vidéo, sans clé. Sans les radios (`YOUTUBE_RADIOS=0`), environ un titre sur trois. Pour couvrir le reste, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
 

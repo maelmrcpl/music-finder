@@ -5,6 +5,7 @@ import Icon from '../components/Icon.vue'
 import PlaylistImport from '../components/PlaylistImport.vue'
 import ProfileTabs from '../components/ProfileTabs.vue'
 import SearchBox from '../components/SearchBox.vue'
+import ServiceChoice from '../components/ServiceChoice.vue'
 import ShareButton from '../components/ShareButton.vue'
 import SlowedChoice from '../components/SlowedChoice.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
@@ -109,6 +110,11 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           </div>
         </fieldset>
         <SlowedChoice :model-value="station.settings.slowed" @update:model-value="set({ slowed: $event })" />
+      </section>
+
+      <section aria-labelledby="service">
+        <div class="heading"><h2 id="service">Service d’écoute</h2></div>
+        <ServiceChoice />
       </section>
 
       <section v-if="given.length" aria-labelledby="avis">
