@@ -67,7 +67,8 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         <PlaylistImport />
         <AddToProfile v-if="unsaved && station.seeds.length" :tracks="station.seeds" label="Garder dans un profil" />
         <ShareButton v-if="station.seeds.length" kind="radio" :name="unsaved ? 'Mode infini' : profile.name" :tracks="station.seeds" :settings="station.settings" />
-        <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
+        <ServiceChoice />
+        <button v-if="!state.on" type="button" class="button primary" :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : 'Lancer' }}
         </button>
       </section>
@@ -110,11 +111,6 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           </div>
         </fieldset>
         <SlowedChoice :model-value="station.settings.slowed" @update:model-value="set({ slowed: $event })" />
-      </section>
-
-      <section aria-labelledby="service">
-        <div class="heading"><h2 id="service">Service d’écoute</h2></div>
-        <ServiceChoice />
       </section>
 
       <section v-if="given.length" aria-labelledby="avis">

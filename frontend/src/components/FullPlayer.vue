@@ -174,7 +174,7 @@ const pick = (id: Service) => state.service !== id && choose(id)
             {{ SERVICES[id].name }}
           </button>
         </div>
-        <button type="button" class="text-button" :aria-expanded="pasting" @click="pasting = !pasting">
+        <button v-if="state.service === 'youtube' || !available.includes('youtube')" type="button" class="text-button" :aria-expanded="pasting" @click="pasting = !pasting">
           {{ available.includes('youtube') ? 'Mauvaise vidéo ?' : 'Ajouter une vidéo' }}
         </button>
       </div>
