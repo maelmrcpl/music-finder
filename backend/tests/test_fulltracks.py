@@ -92,7 +92,7 @@ def build(monkeypatch):
 
 async def test_video_officielle_trouvee_et_gardee(build):
     full, web = build(wikidata=[("Chanson", OFFICIAL)])
-    expected = {"youtube": [OFFICIAL], "spotify": "a" * 22, "deezer": 7, "complete": True}
+    expected = {"youtube": [OFFICIAL], "spotify": "a" * 22, "deezer": 7, "complete": True, "identified": True}
     assert await full.find(7) == expected
     assert "musicbrainz.org" not in web.calls, "inutile de chercher plus loin"
     before = len(web.calls)
@@ -236,16 +236,20 @@ async def test_video_cherchee_sur_youtube_music(build):
 
 async def test_ailleurs_sans_chercher_de_video(build):
     full, web = build()
-    assert await full.elsewhere(7) == {"spotify": "a" * 22, "deezer": 7, "complete": True}
+    assert await full.elsewhere(7) == {"spotify": "a" * 22, "deezer": 7, "identified": True}
     assert "www.youtube.com" not in web.calls and "query.wikidata.org" not in web.calls
-    assert await full.elsewhere(999) == {"spotify": None, "deezer": None, "complete": True}
+    assert await full.elsewhere(999) == {"spotify": None, "deezer": None, "identified": True}
 
 
 async def test_correspondance_spotify_en_panne(build):
-    full, _ = build(wikidata=[("Chanson", OFFICIAL)], down=("api.reccobeats.com",))
-    assert await full.elsewhere(7) == {"spotify": None, "deezer": 7, "complete": False}, "une panne n'est pas une absence"
+    full, web = build(wikidata=[("Chanson", OFFICIAL)], down=("api.reccobeats.com",))
+    assert await full.elsewhere(7) == {"spotify": None, "deezer": 7, "identified": False}, "une panne n'est pas une absence"
+    asked = web.calls.count("api.reccobeats.com")
     found = await full.find(7)
-    assert found["youtube"] == [OFFICIAL] and not found["complete"], "réponse à ne pas garder"
+    assert found["youtube"] == [OFFICIAL] and found["complete"] and not found["identified"]
+    assert web.calls.count("api.reccobeats.com") == asked, "en panne il y a un instant : on ne fait pas attendre pour elle"
+    web.down, full._unmatched_until = (), 0.0
+    assert (await full.elsewhere(7))["identified"]
 
 
 async def test_titre_inconnu(build):

@@ -134,6 +134,7 @@ let strikes = 0 // échecs passagers d'affilée : au-delà de deux, c'est le ser
 const isDown = (service: Service) => (down.get(service) ?? 0) > Date.now()
 const STALL = 12 // secondes avant de dire qu'un lecteur affiché attend un clic
 let stall: ReturnType<typeof setTimeout> | undefined
+let jumped = false // un titre vient d'être passé parce qu'il ne démarrait pas
 const SILENCE = 15 // secondes sans nouvelles avant de passer à un autre service
 const HUSH = 6 // la même attente, pour un lecteur déjà chargé : il répond d'ordinaire aussitôt
 const AGAIN = [1, 4, 10, 20, 40, 60, 60, 60, 60, 60] // secondes avant chaque nouvel essai, quand un service ne répond pas
@@ -164,7 +165,7 @@ function lookup(id: number): Promise<FullSources> {
   asked.then((sources) => {
     if (sources.complete === false) return void found.delete(id)
     if (!sources.youtube.length) withoutVideo.add(id)
-    others.set(id, { spotify: sources.spotify, deezer: sources.deezer })
+    if (sources.identified) others.set(id, { spotify: sources.spotify, deezer: sources.deezer })
   }, () => found.delete(id))
   return asked
 }
@@ -172,8 +173,10 @@ function lookup(id: number): Promise<FullSources> {
 /** Demande à quels titres correspondent ces numéros chez Spotify et Deezer. Sans réponse sûre, un titre reste inconnu. */
 async function identify(ids: number[]) {
   const unknown = ids.filter((id) => !others.has(id))
-  if (!unknown.length) return
-  for (const [id, { complete, ...found }] of Object.entries(await fetchServices(unknown))) if (complete) others.set(Number(id), found)
+  for (let at = 0; at < unknown.length; at += 12) {
+    const answer = await fetchServices(unknown.slice(at, at + 12))
+    for (const [id, { identified, ...found }] of Object.entries(answer)) if (identified) others.set(Number(id), found)
+  }
 }
 /** Sources d'un titre, avec ses identifiants ailleurs s'ils sont connus. Un titre du mode infini arrive avec sa seule vidéo. */
 const gathered = (id: number, sources: FullSources): FullSources => ({ ...sources, ...others.get(id) })
@@ -212,12 +215,17 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     sources: null, phase: 'searching', message: '', exhausted: false, cut: false, playing: false, folded: waiting, time: at, duration: 0,
   })
   try {
-    const sources = await lookup(track.id)
-    const asked = identify([track.id]).catch(() => undefined) // sans réponse, la vidéo suffit
-    if (preferred.value && preferred.value !== 'youtube') await asked
+    let trouble: unknown
+    if (preferred.value && preferred.value !== 'youtube') await identify([track.id]).catch((error: unknown) => (trouble = error))
+    if (mine !== run) return
+    // Spotify a le titre : il part sans attendre qu'on ait cherché sa vidéo.
+    const quick = preferred.value === 'spotify' && !!others.get(track.id)?.spotify
+    const asked = lookup(track.id)
+    const sources = quick ? { youtube: [], spotify: null, deezer: null } : await asked
     if (mine !== run) return
     state.sources = gathered(track.id, sources)
-    void asked.then(() => mine === run && state.sources && (state.sources = gathered(track.id, sources)))
+    void fill(track.id, asked)
+    if (following && only.value === 'spotify' && !others.has(track.id)) return unmatched(trouble)
     if (following && only.value) {
       down.delete(only.value) // rien d'autre ne convient ici : un raté passé ne condamne pas ce titre
       return idFor(only.value) ? start(only.value, takeMissed()) : void seek(following)
@@ -235,6 +243,22 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   start()
 }
 
+/** Complète ce que l'on sait du titre en cours : sa vidéo, et ses identifiants ailleurs. */
+async function fill(id: number, asked: Promise<FullSources>) {
+  const mine = run
+  const update = (sources: FullSources) => mine === run && state.sources && (state.sources = gathered(id, sources))
+  try {
+    const sources = await asked
+    update(sources)
+    // Un titre du mode infini arrive avec sa seule vidéo. Ailleurs, le serveur a déjà cherché.
+    if (sources.identified !== undefined) return
+    await identify([id])
+    update(sources)
+  } catch {
+    // Le titre joue déjà : tant pis pour les autres services.
+  }
+}
+
 /** Titres passés faute d'être sur Spotify, à annoncer avec le prochain qui joue. */
 const missed = new Map<number, string>()
 function takeMissed(): string {
@@ -247,9 +271,11 @@ function takeMissed(): string {
 
 const known = new Map<number, string[]>() // vidéos déjà demandées par groupes
 
+let hunt = 0 // recherche en cours dans la liste : un titre lancé entre-temps l'annule
 /** Prochain titre de la liste que le service écouté peut jouer en entier, cherché par groupes. */
 async function seek(direction: 1 | -1) {
   const mine = run
+  const current = ++hunt
   const spotify = only.value === 'spotify'
   const rest = direction > 0 ? state.queue.slice(index.value + 1) : state.queue.slice(0, Math.max(0, index.value)).reverse()
   state.message = spotify ? 'Recherche du prochain titre présent sur Spotify' : 'Recherche du prochain titre avec une vidéo entière'
@@ -263,12 +289,12 @@ async function seek(direction: 1 | -1) {
   for (let at = 0; at < rest.length; at += 12) {
     const group = rest.slice(at, at + 12)
     const problem = await ask(group.map((t) => t.id)).then(() => null, (error: unknown) => error)
-    if (mine !== run) return
-    if (problem) return fail(problem instanceof ApiError ? problem.message : 'Le serveur ne répond pas.')
+    if (mine !== run || current !== hunt) return
+    if (problem && !spotify) return fail(problem instanceof ApiError ? problem.message : 'Le serveur ne répond pas.')
     const target = group.find((t) => usable(t.id))
-    // Correspondance en panne : ces titres sont peut-être sur Spotify, on ne les écarte pas.
-    if (!target && spotify && group.some((t) => !others.has(t.id))) return later('spotify')
     const without = group.slice(0, target ? group.indexOf(target) : undefined)
+    // Correspondance en panne : ces titres sont peut-être sur Spotify, on ne les écarte pas.
+    if (spotify && without.some((t) => !others.has(t.id))) return unmatched(problem)
     for (const t of without) passed.add(t.id)
     if (spotify) for (const t of [state.track!, ...without]) missed.set(t.id, t.title)
     if (target) return void listen(target as Playable, state.queue as Playable[], 0, direction)
@@ -291,9 +317,14 @@ function pick(wanted = preferred.value): Service | undefined {
 function start(wanted?: Service, message = '') {
   clearTimeout(watchdog)
   settle()
+  hunt++
+  state.exhausted = false
   const service = wanted ?? pick()
   if (!service) return fail('Ce titre n’est disponible en entier sur aucun service.')
-  if (!message && preferred.value === 'spotify' && service !== 'spotify' && !idFor('spotify')) message = `Ce titre n’est pas sur Spotify : voici ${SERVICES[service].name}.`
+  if (!message && !wanted && preferred.value === 'spotify' && service !== 'spotify' && !idFor('spotify')) {
+    const sure = others.has(state.track!.id)
+    message = `${sure ? 'Ce titre n’est pas sur Spotify' : 'Titre introuvable sur Spotify pour le moment'} : voici ${SERVICES[service].name}.`
+  }
   state.service = service
   if (!accepted.value.includes(service)) {
     driver()?.pause()
@@ -355,7 +386,11 @@ function settle() {
 function stuck() {
   if (!awaiting || opened !== run || state.phase !== 'playing' || state.folded) return
   const beyond = chained < 0 ? previous.value : next.value
-  if (slot?.played && chained && beyond) return step(chained)
+  // Un seul titre passé ainsi : si le suivant ne part pas non plus, c'est le navigateur qui attend un geste.
+  if (slot?.played && !jumped && chained && beyond) {
+    jumped = true
+    return step(chained)
+  }
   state.stalled = true
 }
 
@@ -378,7 +413,8 @@ const listener = (box: HTMLElement): Listener => {
       if (on) {
         awaiting = false
         strikes = attempts = 0
-        slot!.played = true
+        if (!state.stalled) slot!.played = true
+        jumped = false
         state.cut = false
         settle()
       }
@@ -457,21 +493,33 @@ function relay(service: Service) {
 
 /** Service muet : on réessaie tout seul, de moins en moins souvent, tant que rien d'autre n'est demandé. */
 function later(service: Service) {
-  const wait = AGAIN[attempts]
-  fail(`${SERVICES[service].name} ne répond pas pour le moment.${wait ? ' Nouvel essai automatique.' : ''}`)
-  if (wait) again = setTimeout(tryAgain, wait * 1000)
+  waitAndRetry(`${SERVICES[service].name} ne répond pas pour le moment.`)
 }
+/** On ne sait pas quels titres sont sur Spotify : on attend, sans en écarter aucun. */
+function unmatched(problem?: unknown) {
+  const busy = problem instanceof ApiError && problem.status === 429
+  waitAndRetry(busy ? problem.message : 'Impossible de retrouver les titres sur Spotify pour le moment.', busy ? 60 : 0)
+  matching = true
+}
+function waitAndRetry(message: string, least = 0) {
+  const wait = AGAIN[attempts]
+  matching = false
+  clearTimeout(again)
+  fail(`${message}${wait ? ' Nouvel essai automatique.' : ''}`)
+  if (wait) again = setTimeout(tryAgain, Math.max(wait, least) * 1000)
+}
+let matching = false // c'est la correspondance qui manque, pas un titre qui coince
 function tryAgain() {
   clearTimeout(again)
   if (state.phase !== 'failed' || state.folded || !state.track) return
   attempts++
   // Deux essais sur ce titre, puis le suivant : c'est peut-être lui qui coince.
-  if (attempts === 3 && chained && (chained < 0 ? previous.value : next.value)) return step(chained)
+  if (attempts === 3 && !matching && chained && (chained < 0 ? previous.value : next.value)) return step(chained)
   retry()
 }
 // De retour en ligne ou sur la page : inutile d'attendre la fin du délai.
 const hasten = () => {
-  if (attempts && state.phase === 'failed' && document.visibilityState === 'visible') tryAgain()
+  if ((attempts || matching) && state.phase === 'failed' && document.visibilityState === 'visible') tryAgain()
 }
 window.addEventListener('online', hasten)
 document.addEventListener('visibilitychange', hasten)
@@ -509,12 +557,25 @@ function choose(service: Service) {
 
 /** Service de toute l'écoute, choisi d'avance. Le titre en cours change de lecteur s'il y est, sinon le choix vaut pour la suite. */
 function prefer(service: MainService) {
+  attempts = 0
+  clearTimeout(again)
   if (state.track && state.service !== service && idFor(service)) return choose(service)
   preferred.value = service
+  if (!state.track) return
+  const { id } = state.track
   // L'écoute était arrêtée, faute de titres ou de titres entiers chez l'autre service.
-  if (state.cut) void listen(state.track as Playable, state.queue as Playable[], 0, 1)
-  else if (state.phase === 'failed') retry()
-  else prepareNext()
+  if (state.cut) return void listen(state.track as Playable, state.queue as Playable[], 0, 1)
+  if (state.phase === 'searching') return void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
+  if (state.phase === 'failed') return retry()
+  prepareNext()
+  if (service !== 'spotify' || others.has(id)) return
+  // On ne sait pas encore si Spotify a le titre en cours : il changera de lecteur dès qu'on le saura.
+  const mine = run
+  identify([id]).then(() => {
+    if (mine !== run || preferred.value !== 'spotify' || state.service === 'spotify' || !state.sources) return
+    state.sources = gathered(id, state.sources as FullSources)
+    if (idFor('spotify')) choose('spotify')
+  }, () => undefined)
 }
 
 /** Retient la vidéo indiquée par l'utilisateur pour ce titre. */
@@ -590,12 +651,12 @@ function step(direction: 1 | -1) {
 function prepareNext() {
   if (!next.value) return
   const { id } = next.value
-  lookup(id).catch(() => undefined)
-  if (only.value === 'spotify') identify([id]).catch(() => undefined)
+  ;(only.value === 'spotify' ? identify([id]) : lookup(id)).catch(() => undefined)
 }
 
 function fold() {
   driver()?.pause()
+  settle()
   Object.assign(state, { folded: true, playing: false })
   remember()
 }
@@ -604,8 +665,10 @@ function unfold(play = true) {
   if (excerpts.state.track) excerpts.close()
   state.folded = false
   if (!play || state.phase !== 'playing' || !state.service) return
-  if (opened === run && slot?.service === state.service) driver()?.play()
-  else void drive(state.service) // replié avant d'avoir démarré
+  if (opened === run && slot?.service === state.service) {
+    driver()?.play()
+    expectStart()
+  } else void drive(state.service) // replié avant d'avoir démarré
 }
 /** Lecture ou pause du titre entier. */
 function toggle() {

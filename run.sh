@@ -32,7 +32,9 @@ if [ ! -x "$VENV" ]; then
     if command -v "$command" >/dev/null 2>&1 &&
       "$command" $version -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then
       echo "Création de l'environnement Python..."
-      "$command" $version -m venv .venv
+      had=$([ -e .venv ] && echo 1 || true)
+      # Interrompu en route, un environnement à moitié fait passerait ensuite pour bon.
+      "$command" $version -m venv .venv || { [ -n "$had" ] || rm -rf .venv; echo "Environnement Python impossible à créer." >&2; exit 1; }
       CREATED=1
       break
     fi

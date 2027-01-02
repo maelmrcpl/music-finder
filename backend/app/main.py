@@ -234,7 +234,7 @@ async def full_track(
     if found is None:
         raise HTTPException(404, "Titre introuvable.")
     # Les mêmes titres reviennent souvent : l'hébergeur peut répondre à notre place.
-    shared = 86_400 if found["youtube"] else 3600
+    shared = 86_400 if found["youtube"] and found["identified"] else 3600
     response.headers["Cache-Control"] = f"public, max-age=300, s-maxage={shared}" if found["complete"] else "no-store"
     return found
 

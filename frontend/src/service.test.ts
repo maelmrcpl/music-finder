@@ -35,7 +35,7 @@ beforeEach(async () => {
     const reply = (body: object) => ({ ok: true, status: 200, json: async () => body })
     if (url.startsWith('/api/services')) {
       const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
-      return reply(Object.fromEntries(ids.map((id) => [id, { spotify: on(id), deezer: id, complete: true }])))
+      return reply(Object.fromEntries(ids.map((id) => [id, { spotify: on(id), deezer: id, identified: true }])))
     }
     if (url !== '/api/radio') return reply(url === '/api/me' ? { available: false, user: null } : {})
     const sent = JSON.parse(String(init?.body))
@@ -96,6 +96,7 @@ test('passer à Spotify en cours d’écoute : même titre, et la suite est revu
   await pick('Spotify').trigger('click')
   await flushPromises()
   expect(fake.opened.at(-1)).toBe(`spotify:${on(base + 9)}`)
+  expect(useRadio().coming.value).toHaveLength(6)
   expect(useRadio().coming.value.every((t) => has(t.id))).toBe(true)
 })
 
@@ -107,4 +108,33 @@ test('premier accord : Spotify se propose à côté de YouTube', async () => {
   await plain.trigger('click')
   expect(wrapper.find('.full .ask').text()).toContain('en entier si tu y es connecté')
   expect(fake.opened).toEqual([]) // rien de chargé sans accord
+})
+
+test('plus rien chez Spotify : « Continuer avec YouTube » joue le titre, et la suite ne le coupe pas', async () => {
+  has = () => false
+  await pick('Spotify').trigger('click')
+  await useRadio().begin([seed()])
+  await flushPromises()
+  expect(full.state.exhausted).toBe(true)
+  await wrapper.findAll('.full button').find((b) => b.text() === 'Continuer avec YouTube')!.trigger('click')
+  await flushPromises()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(base + 9)
+  expect(fake.opened).toEqual(['youtube:video000009'])
+  expect(useRadio().coming.value).toHaveLength(6)
+})
+
+test('suite prévue absente de Spotify : d’autres titres sont demandés, et l’écoute continue', async () => {
+  await useRadio().begin([seed()])
+  await flushPromises()
+  ;(fake.listener as Listener).playing(true)
+  // La suite déjà reçue n'y est pas, la prochaine y sera.
+  has = (id) => id >= base + 200
+  await pick('Spotify').trigger('click')
+  await flushPromises()
+  full.step(1)
+  await flushPromises()
+  await flushPromises()
+  expect(fake.opened.at(-1)).toMatch(/^spotify:/)
+  expect(full.state.phase).toBe('playing')
 })

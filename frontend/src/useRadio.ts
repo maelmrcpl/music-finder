@@ -161,7 +161,7 @@ async function start() {
   const tracks = await refresh()
   if (!tracks?.length) return
   state.on = true
-  void full.listen(playable(tracks[0]), tracks.map(playable))
+  void full.listen(playable(tracks[0]), tracks.map(playable), 0, 1)
 }
 
 function stop() {

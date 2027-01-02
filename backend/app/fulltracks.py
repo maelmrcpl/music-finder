@@ -38,6 +38,7 @@ SHARE = 25  # recherches YouTube par visiteur et par jour, sur les 100 du site
 PAUSE = 3600  # quota de YouTube épuisé : inutile de redemander avant une heure
 
 
+RESPITE = 20  # secondes sans interroger la correspondance Spotify après une panne
 OUTAGE = 300  # source en panne : on redemande vite
 
 
@@ -55,6 +56,7 @@ class FullTracks:
         self.wikidata = Wikidata(http, cache)
         self.youtube_key, self.store, self.radios = youtube_key, store, radios
         self._paused_until = 0.0
+        self._unmatched_until = 0.0
         self._warming: set[asyncio.Task] = set()
         self._searching: dict[str, asyncio.Task] = {}
         self._asking_musicbrainz = 0
@@ -64,13 +66,13 @@ class FullTracks:
         """Identifiants du titre chez YouTube, Spotify et Deezer. None si le titre n'existe pas.
 
         `who` : visiteur, pour partager équitablement les recherches YouTube. `complete` : faux si
-        une source tardait encore.
+        une source de vidéos tardait encore. `identified` : faux si l'on n'a pas pu chercher chez Spotify.
         """
         track = await self.deezer.track(track_id, direct=True)
         if track is None:
             return None
         (youtube, complete), others = await asyncio.gather(self._youtube(track, who), self._others(track))
-        return {"youtube": youtube, **others, "complete": complete and others["complete"]}
+        return {"youtube": youtube, **others, "complete": complete}
 
     async def known_videos(self, track_id: int) -> list[str]:
         """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
@@ -81,12 +83,12 @@ class FullTracks:
             return []
 
     async def elsewhere(self, track_id: int) -> dict[str, Any]:
-        """Identifiants chez Spotify et Deezer, sans chercher de vidéo. `complete` : faux si une source n'a pas répondu."""
+        """Identifiants chez Spotify et Deezer, sans chercher de vidéo. `identified` : faux si une source n'a pas répondu."""
         try:
             track = await self.deezer.track(track_id)
         except SourceError:
-            return {"spotify": None, "deezer": None, "complete": False}
-        return await self._others(track) if track else {"spotify": None, "deezer": None, "complete": True}
+            return {"spotify": None, "deezer": None, "identified": False}
+        return await self._others(track) if track else {"spotify": None, "deezer": None, "identified": True}
 
     def learn(self, videos: dict[int, str]) -> None:
         """Retient la vidéo des titres venus des radios : il n'y aura plus à la chercher."""
@@ -283,10 +285,16 @@ class FullTracks:
     # -------------------------------------------------------- Spotify et Deezer
 
     async def _others(self, track: dict[str, Any]) -> dict[str, Any]:
-        spotify, complete = None, True
-        try:
-            spotify = await self.reccobeats.spotify_id(track["isrc"]) if track["isrc"] else None
-        except SourceError as exc:
-            log.info("Spotify de %s : %s", track["id"], exc)
-            complete = False
-        return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "complete": complete}
+        spotify, identified = None, True
+        if track["isrc"]:
+            try:
+                if time.time() < self._unmatched_until:
+                    raise SourceError("reccobeats", "en panne il y a un instant")
+                spotify = await asyncio.wait_for(self.reccobeats.spotify_id(track["isrc"]), PATIENCE)
+            except (SourceError, TimeoutError) as exc:
+                log.info("Spotify de %s : %r", track["id"], exc)
+                identified = False
+                # En panne, elle ferait attendre chaque titre, même pour qui écoute avec YouTube.
+                if time.time() >= self._unmatched_until and getattr(exc, "status", None) not in (400, 404):
+                    self._unmatched_until = time.time() + RESPITE
+        return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "identified": identified}

@@ -43,12 +43,10 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
     const over = data.duration > 0 && data.position >= data.duration - END
     if (!data.paused && !over) started = true
     listener.progress(data.position / 1000, data.duration / 1000)
-    if (started && over) {
-      started = false
-      listener.ended()
-    } else {
-      listener.playing(!data.paused)
-    }
+    // La fin est annoncée plusieurs fois, et sans pause : une seule compte, et rien ne joue plus.
+    if (!over) return listener.playing(!data.paused)
+    if (started) listener.ended()
+    started = false
   }
   window.addEventListener('message', receive)
   host.append(frame)
