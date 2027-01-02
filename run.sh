@@ -45,8 +45,11 @@ if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed 
   touch .venv/.installed
 fi
 
-backend/scripts/fetch_model.sh ||
-  echo "La texture sonore reposera sur librosa seul." >&2
+# Le modèle ne sert qu'à l'écoute des extraits, coupée par défaut (AUDIO_ANALYSIS).
+if "$VENV" -c 'import sys; from backend.app.config import AUDIO_ANALYSIS; sys.exit(not AUDIO_ANALYSIS)'; then
+  backend/scripts/fetch_model.sh ||
+    echo "La texture sonore reposera sur librosa seul." >&2
+fi
 
 if [ ! -f frontend/dist/index.html ] ||
   [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html | head -1)" ]; then
