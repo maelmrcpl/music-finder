@@ -110,6 +110,18 @@ test('premier accord : Spotify se propose à côté de YouTube', async () => {
   expect(fake.opened).toEqual([]) // rien de chargé sans accord
 })
 
+test('lancé lecteur replié, sans titre de départ à jouer : le lecteur se rouvre et joue', async () => {
+  await useRadio().begin([seed()])
+  await flushPromises()
+  full.fold()
+  useRadio().set({ straight: true })
+  await useRadio().start()
+  await flushPromises()
+  expect(full.state.folded).toBe(false)
+  expect(fake.opened).toHaveLength(2)
+  useRadio().set({ straight: false })
+})
+
 test('plus rien chez Spotify : « Continuer avec YouTube » joue le titre, et la suite ne le coupe pas', async () => {
   has = () => false
   await pick('Spotify').trigger('click')

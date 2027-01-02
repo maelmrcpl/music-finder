@@ -287,14 +287,16 @@ class FullTracks:
     async def _others(self, track: dict[str, Any]) -> dict[str, Any]:
         spotify, identified = None, True
         if track["isrc"]:
+            known = self.cache.get("rb_spotify", track["isrc"])
             try:
-                if time.time() < self._unmatched_until:
+                if known is MISSING and time.time() < self._unmatched_until:
                     raise SourceError("reccobeats", "en panne il y a un instant")
                 spotify = await asyncio.wait_for(self.reccobeats.spotify_id(track["isrc"]), PATIENCE)
             except (SourceError, TimeoutError) as exc:
                 log.info("Spotify de %s : %r", track["id"], exc)
                 identified = False
-                # En panne, elle ferait attendre chaque titre, même pour qui écoute avec YouTube.
-                if time.time() >= self._unmatched_until and getattr(exc, "status", None) not in (400, 404):
+                # En panne, elle ferait attendre chaque titre, même pour qui écoute avec YouTube. Un délai dépassé
+                # peut venir de notre propre file d'attente : il ne dit rien d'elle.
+                if isinstance(exc, SourceError) and exc.status not in (400, 404) and time.time() >= self._unmatched_until:
                     self._unmatched_until = time.time() + RESPITE
         return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "identified": identified}

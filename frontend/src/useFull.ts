@@ -97,7 +97,7 @@ const withoutVideo = reactive(new Set<number>())
 
 /** Titres passés par l'enchaînement : le service écouté ne les a pas. */
 const passed = reactive(new Set<number>())
-watch(only, () => passed.clear(), { flush: 'sync' })
+watch(only, () => (passed.clear(), missed.clear()), { flush: 'sync' })
 
 /** Identifiants chez Spotify et Deezer, pour les titres où ils sont connus avec certitude. */
 const others = reactive(new Map<number, OtherSources>())
@@ -203,6 +203,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
   if (!following) missed.clear()
+  place = { id: track.id, time: at }
   if (excerpts.state.track && !waiting) excerpts.close()
   // Déjà finie, elle n'a pas à être arrêtée : page cachée, cet ordre arriverait en retard, sur la suivante.
   if (state.playing || awaiting) driver()?.pause()
@@ -237,6 +238,7 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     }
   } catch (error) {
     if (mine !== run) return
+    if (following && only.value === 'spotify') return unmatched(error)
     fail(error instanceof ApiError ? error.message : 'Le serveur ne répond pas.')
     return
   }
@@ -375,7 +377,7 @@ async function drive(service: Service, message = '') {
 
 /** Le lecteur est affiché : s'il ne joue pas bientôt, il faudra un geste. */
 function expectStart() {
-  if (awaiting && !stall && slot?.service === 'spotify') stall = setTimeout(stuck, STALL * 1000)
+  if (awaiting && !stall && !state.folded && slot?.service === 'spotify') stall = setTimeout(stuck, STALL * 1000)
 }
 function settle() {
   clearTimeout(stall)
@@ -384,6 +386,7 @@ function settle() {
 }
 /** Spotify est affiché mais ne joue pas : navigateur qui exige un clic, ou titre interdit dans ce pays. */
 function stuck() {
+  stall = undefined
   if (!awaiting || opened !== run || state.phase !== 'playing' || state.folded) return
   const beyond = chained < 0 ? previous.value : next.value
   // Un seul titre passé ainsi : si le suivant ne part pas non plus, c'est le navigateur qui attend un geste.
@@ -551,6 +554,7 @@ let place = { id: 0, time: 0 } // où en était le vrai titre, avant un extrait
 function choose(service: Service) {
   // Un aperçu est pris au milieu du titre : sa position ne vaut pas ailleurs. On revient à celle d'avant lui.
   const id = state.track?.id ?? 0
+  remember()
   if (!isPreview() && state.service !== 'deezer' && state.time) place = { id, time: state.time }
   resumeAt = service !== 'deezer' && place.id === id ? place.time : 0
   Object.assign(state, { time: resumeAt, duration: 0 })
@@ -560,8 +564,10 @@ function choose(service: Service) {
   start(service)
 }
 
+let promised = '' // annonce d'un changement de service au prochain titre
 /** Service de toute l'écoute, choisi d'avance. Le titre en cours change de lecteur s'il y est, sinon le choix vaut pour la suite. */
 function prefer(service: MainService) {
+  if (state.message === promised) state.message = ''
   attempts = 0
   clearTimeout(again)
   if (state.track && state.service !== service && idFor(service)) return choose(service)
@@ -573,12 +579,15 @@ function prefer(service: MainService) {
   if (state.phase === 'searching') return void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
   if (state.phase === 'failed') return retry()
   prepareNext()
-  const wait = () => state.phase === 'playing' && state.service !== service && (state.message = `${SERVICES[service].name} prendra la suite au prochain titre.`)
+  const wait = () => {
+    if (state.phase === 'playing' && state.service !== service) state.message = promised = `${SERVICES[service].name} prendra la suite au prochain titre.`
+  }
   if (service !== 'spotify' || others.has(id)) return void wait()
   // On ne sait pas encore si Spotify a le titre en cours : il changera de lecteur dès qu'on le saura.
   const mine = run
+  const before = state.service
   identify([id]).then(() => {
-    if (mine !== run || preferred.value !== 'spotify' || state.service === 'spotify' || !state.sources) return
+    if (mine !== run || preferred.value !== 'spotify' || state.service !== before || !state.sources) return
     state.sources = gathered(id, state.sources as FullSources)
     if (idFor('spotify')) choose('spotify')
     else wait()
@@ -732,7 +741,7 @@ function remember() {
   if (isPreview() || (known && state.service === 'deezer')) return // n'écrase pas une vraie position
   // Deezer ne dit pas où il en est : on le croit. Ailleurs, un aperçu ou quelques secondes ne comptent pas.
   if (state.service !== 'deezer' && !known && state.time < HEARD) return
-  if (known && !state.duration) return // pas encore démarré : la position retenue reste bonne
+  if (!state.duration && (known || state.service !== 'deezer')) return // pas encore démarré : la position retenue reste bonne
   const entry: Listened = {
     track: slim(state.track),
     time: Math.floor(state.time),

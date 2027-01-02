@@ -161,6 +161,7 @@ async function start() {
   const tracks = await refresh()
   if (!tracks?.length) return
   state.on = true
+  if (full.state.folded) full.unfold(false)
   void full.listen(playable(tracks[0]), tracks.map(playable), 0, 1)
 }
 

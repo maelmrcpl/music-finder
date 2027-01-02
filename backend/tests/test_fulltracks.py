@@ -250,6 +250,8 @@ async def test_correspondance_spotify_en_panne(build):
     assert web.calls.count("api.reccobeats.com") == asked, "en panne il y a un instant : on ne fait pas attendre pour elle"
     web.down, full._unmatched_until = (), 0.0
     assert (await full.elsewhere(7))["identified"]
+    full._unmatched_until = time.time() + 20
+    assert (await full.elsewhere(7))["identified"], "déjà connue : la panne n'y change rien"
 
 
 async def test_titre_inconnu(build):

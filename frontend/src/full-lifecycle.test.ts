@@ -551,6 +551,57 @@ test('Spotify choisi sur un titre qu’il n’a pas : le titre continue, et on d
   full.prefer('spotify')
   await flushPromises()
   expect(full.state).toMatchObject({ service: 'youtube', playing: true, message: 'Spotify prendra la suite au prochain titre.' })
+  full.prefer('youtube')
+  expect(full.state.message).toBe('')
+})
+
+test('Spotify puis Deezer choisis coup sur coup : la réponse tardive ne remet pas Spotify', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  sources[a.id] = { ...sources[a.id], identified: false }
+  await full.listen(a)
+  await flushPromises()
+  const door = gate()
+  const real = fetch
+  vi.stubGlobal('fetch', async (url: string) => (await door.closed, real(url)))
+  full.prefer('spotify')
+  full.choose('deezer')
+  door.open()
+  await flushPromises()
+  expect(full.state.service).toBe('deezer')
+})
+
+test('titre relancé du début : la position d’une écoute passée ne revient pas en changeant de service', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(90, 200)
+  full.choose('spotify')
+  await flushPromises()
+  await full.listen(a)
+  await flushPromises()
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]]) // jamais une durée nulle
+})
+
+test('serveur injoignable pendant l’enchaînement avec Spotify : l’écoute repart seule', async () => {
+  vi.useFakeTimers()
+  const [a, b] = [add([], SPOTIFY), add([], 't'.repeat(22))]
+  full.prefer('spotify')
+  await full.identify([a.id])
+  const real = fetch
+  vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('Failed to fetch')))
+  await full.listen(a, [a, b]) // A est connu, B ne peut pas être préparé
+  await vi.advanceTimersByTimeAsync(10)
+  heard('spotify').playing(true)
+  full.step(1)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(full.state.message).toContain('Nouvel essai automatique')
+  vi.stubGlobal('fetch', real)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(fake.calls).toContain(`spotify:open:${'t'.repeat(22)}:0`)
 })
 
 test('Spotify affiché mais muet : on demande un clic ; s’il jouait déjà, on passe un titre, pas la liste', async () => {
@@ -592,6 +643,8 @@ test('replié avant le démarrage : rouvert, le lecteur muet demande toujours un
   await vi.advanceTimersByTimeAsync(10)
   heard('spotify').alive()
   full.fold()
+  await vi.advanceTimersByTimeAsync(20_000)
+  heard('spotify').playing(false) // il confirme la pause
   await vi.advanceTimersByTimeAsync(20_000)
   full.unfold()
   await vi.advanceTimersByTimeAsync(12_100)
