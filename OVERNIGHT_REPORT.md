@@ -2,7 +2,7 @@
 
 On peut maintenant choisir Spotify comme service d'écoute, et toute l'écoute le suit : listes, sélection et mode infini. YouTube reste le choix par défaut.
 
-**Depuis :** les titres passent bien en entier avec un compte connecté. Dans Firefox, il fallait pourtant recliquer dans le lecteur à chaque titre. Le bouton « Ouvrir Spotify » règle cela en un clic, pour 30 jours.
+**Depuis :** les titres passent bien en entier avec un compte connecté. Dans Firefox, il fallait pourtant recliquer dans le lecteur à chaque titre. Le bouton « Ouvrir Spotify » règle cela en un clic, pour 30 jours. Confirmé avec un vrai compte, dans Firefox.
 
 Tout est sur la branche `overnight-service-ecoute`. `main` et `connexion-services` n'ont pas bougé, rien n'est envoyé sur GitHub ni mis en ligne.
 
@@ -40,12 +40,11 @@ Puis ouvrir <http://localhost:8000>. Avant, `run.sh` ne pouvait pas démarrer su
 
 - 285 tests serveur et 176 tests d'interface passent, et l'interface se construit sans erreur.
 - Trois audits indépendants (QA, produit, code), en deux passes, puis un dernier contrôle du code. La dernière passe ne relève ni critique ni majeur, et les cinq mineurs trouvés ensuite sont corrigés.
-- **Non testé :** Spotify connecté, vrai téléphone, Safari, Firefox, lecteur d'écran, Vercel.
+- **Non testé :** vrai téléphone, Safari, Firefox, lecteur d'écran, Vercel.
 
 ## Ce qui dépend de toi
 
-1. **Confirmer dans ton Firefox** que les titres s'enchaînent en entier après « Ouvrir Spotify ».
-2. **Tes deux fichiers non commités** (`.gitignore` et `docs/connexion-services.md`) sont intacts, et toujours non commités.
+1. **Tes deux fichiers non commités** (`.gitignore` et `docs/connexion-services.md`) sont intacts, et toujours non commités.
 
 ## Ressources externes
 
