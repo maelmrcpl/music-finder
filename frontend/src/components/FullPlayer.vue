@@ -140,15 +140,15 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
       </div>
       <div v-else-if="state.phase === 'failed'" class="cover-stage" role="alert">
         <p>{{ state.message }}</p>
-        <button v-if="state.exhausted && main === 'spotify'" type="button" class="button primary" @click="prefer('youtube')">
+        <button v-if="state.exhausted && main === 'spotify'" type="button" class="button primary" @click="act(() => prefer('youtube'))">
           <Icon name="play" :size="18" />Continuer avec YouTube
         </button>
         <button v-else-if="state.exhausted" type="button" class="button primary" @click="listenExcerpts">
           <Icon name="play" :size="18" />Écouter les extraits
         </button>
         <template v-else>
-          <button type="button" class="button" @click="retry"><Icon name="refresh" :size="18" />Réessayer</button>
-          <button v-if="main === 'spotify' && available.includes('youtube')" type="button" class="button" @click="prefer('youtube')">Écouter avec YouTube</button>
+          <button type="button" class="button" @click="act(retry)"><Icon name="refresh" :size="18" />Réessayer</button>
+          <button v-if="main === 'spotify' && available.includes('youtube')" type="button" class="button" @click="act(() => prefer('youtube'))">Écouter avec YouTube</button>
         </template>
       </div>
     </div>

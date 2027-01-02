@@ -446,10 +446,7 @@ test('extrait terminé : l’écoute s’arrête en le disant, puis continue com
   await flushPromises()
   expect(full.state).toMatchObject({ cut: false, track: { id: b.id } })
   expect(full.onlyWhole.value).toBe(true) // le réglage reste : YouTube ne mêlera pas d'extraits
-  full.prefer('spotify')
-  full.choose('youtube')
-  full.prefer('spotify') // une nouvelle écoute redemande
-  await full.listen(b, [a, b, c])
+  await full.listen(b, [a, b, c]) // titre choisi : une nouvelle écoute redemande
   await excerpt()
   expect(full.state.cut).toBe(true)
   full.prefer('youtube') // B n'a pas de vidéo : la suite reprend au titre d'après
@@ -560,6 +557,33 @@ test('reprise à 1 min 30 avec Spotify, qui n’a qu’un extrait : YouTube repa
   await flushPromises()
   expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
   expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('titre disparu de Deezer, absent de Spotify : on passe au suivant sans attendre', async () => {
+  const [a, lost, c] = [add([], SPOTIFY), track(++id), add([], 'u'.repeat(22))] // « lost » : erreur du serveur
+  full.prefer('spotify')
+  await full.listen(a, [a, lost, c])
+  await flushPromises()
+  heard('spotify').playing(true)
+  full.step(1)
+  await flushPromises()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe(`spotify:open:${'u'.repeat(22)}:0`)
+})
+
+test('Spotify en panne pendant un extrait : YouTube repart d’où en était le vrai titre', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a, [a], 90, 1)
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  heard('spotify').failed(false)
+  await flushPromises()
+  expect(full.state.phase).toBe('failed')
+  full.prefer('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
 })
 
 test('« précédent » ne mène pas aux titres absents ; de retour à YouTube, plus d’annonce sur Spotify', async () => {

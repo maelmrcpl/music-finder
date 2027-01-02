@@ -204,7 +204,10 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
   clearTimeout(again)
   // Réduit entre-temps, ou extrait lancé : le titre suivant attend qu'on rouvre le lecteur.
   const waiting = !!following && state.folded
-  if (!following) missed.clear()
+  if (!following) {
+    missed.clear()
+    excerptsOk = false
+  }
   place = { id: track.id, time: at }
   if (excerpts.state.track && !waiting) excerpts.close()
   // Déjà finie, elle n'a pas à être arrêtée : page cachée, cet ordre arriverait en retard, sur la suivante.
@@ -224,7 +227,8 @@ async function listen(track: Playable, list: Playable[] = [track], at = 0, follo
     // Spotify a le titre : il part sans attendre qu'on ait cherché sa vidéo.
     const quick = preferred.value === 'spotify' && !!others.get(track.id)?.spotify
     const asked = lookup(track.id)
-    const sources = quick ? { youtube: [], spotify: null, deezer: null } : await asked
+    const absent = !!following && only.value === 'spotify' && others.get(track.id)?.spotify === null
+    const sources = quick || absent ? { youtube: [], spotify: null, deezer: null } : await asked
     if (mine !== run) return
     state.sources = gathered(track.id, sources)
     void fill(track.id, asked)
@@ -310,7 +314,8 @@ async function seek(direction: 1 | -1) {
 }
 
 /** Spotify ne donne que 30 secondes à qui n'est pas connecté chez lui. */
-const isPreview = () => state.service === 'spotify' && state.phase === 'playing' && state.duration > 0 && state.duration < PREVIEW
+const shortened = () => state.service === 'spotify' && state.duration > 0 && state.duration < PREVIEW
+const isPreview = () => state.phase === 'playing' && shortened()
 
 /** Le service que l'utilisateur préfère, sinon le premier qui a le titre. Un service muet passe en dernier. */
 function pick(wanted = preferred.value): Service | undefined {
@@ -558,7 +563,7 @@ function choose(service: Service) {
   // Un aperçu est pris au milieu du titre : sa position ne vaut pas ailleurs. On revient à celle d'avant lui.
   const id = state.track?.id ?? 0
   remember()
-  if (!isPreview() && state.service !== 'deezer' && state.time) place = { id, time: state.time }
+  if (!shortened() && state.service !== 'deezer' && state.time) place = { id, time: state.time }
   resumeAt = service !== 'deezer' && place.id === id ? place.time : 0
   Object.assign(state, { time: resumeAt, duration: 0 })
   if (service !== 'deezer' || preferred.value !== 'spotify') preferred.value = service
@@ -623,7 +628,9 @@ function retry() {
   down.clear()
   passed.clear()
   known.clear()
-  void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
+  const accepted = excerptsOk
+  void listen(state.track as Playable, state.queue as Playable[], shortened() ? place.time : state.time, chained)
+  excerptsOk = accepted // c'est la même écoute
 }
 
 /** Oublie la vidéo indiquée par l'utilisateur et revient à celle d'origine. */

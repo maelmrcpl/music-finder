@@ -1974,6 +1974,16 @@ kbd {
   min-height: 0;
   overflow-y: auto;
 }
+/* Trop basse pour l'en-tête, la vidéo et des réglages utilisables : tout le lecteur défile. */
+@media (max-height: 340px), (min-width: 960px) and (max-height: 430px) {
+  .full.playing {
+    overflow-y: auto;
+  }
+  .full.playing > footer {
+    flex: none;
+    overflow: visible;
+  }
+}
 .full > header,
 .row-of-tools {
   display: flex;
