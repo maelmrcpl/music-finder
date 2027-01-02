@@ -500,6 +500,7 @@ function unmatched(problem?: unknown) {
   const busy = problem instanceof ApiError && problem.status === 429
   waitAndRetry(busy ? problem.message : 'Impossible de retrouver les titres sur Spotify pour le moment.', busy ? 60 : 0)
   matching = true
+  state.service = 'spotify'
 }
 function waitAndRetry(message: string, least = 0) {
   const wait = AGAIN[attempts]
@@ -545,10 +546,14 @@ function accept() {
   void drive(state.service)
 }
 
+let place = { id: 0, time: 0 } // où en était le vrai titre, avant un extrait
 /** Change de service, et s'en souvient pour les titres suivants. Deezer, qui ne s'enchaîne pas, ne remplace pas Spotify. */
 function choose(service: Service) {
-  // Un aperçu est pris au milieu du titre : sa position ne vaut pas ailleurs.
-  resumeAt = service === 'deezer' || isPreview() ? 0 : state.time
+  // Un aperçu est pris au milieu du titre : sa position ne vaut pas ailleurs. On revient à celle d'avant lui.
+  const id = state.track?.id ?? 0
+  if (!isPreview() && state.service !== 'deezer' && state.time) place = { id, time: state.time }
+  resumeAt = service !== 'deezer' && place.id === id ? place.time : 0
+  Object.assign(state, { time: resumeAt, duration: 0 })
   if (service !== 'deezer' || preferred.value !== 'spotify') preferred.value = service
   state.cut = false
   down.delete(service) // demandé exprès : on lui redonne sa chance
@@ -568,13 +573,15 @@ function prefer(service: MainService) {
   if (state.phase === 'searching') return void listen(state.track as Playable, state.queue as Playable[], state.time, chained)
   if (state.phase === 'failed') return retry()
   prepareNext()
-  if (service !== 'spotify' || others.has(id)) return
+  const wait = () => state.phase === 'playing' && state.service !== service && (state.message = `${SERVICES[service].name} prendra la suite au prochain titre.`)
+  if (service !== 'spotify' || others.has(id)) return void wait()
   // On ne sait pas encore si Spotify a le titre en cours : il changera de lecteur dès qu'on le saura.
   const mine = run
   identify([id]).then(() => {
     if (mine !== run || preferred.value !== 'spotify' || state.service === 'spotify' || !state.sources) return
     state.sources = gathered(id, state.sources as FullSources)
     if (idFor('spotify')) choose('spotify')
+    else wait()
   }, () => undefined)
 }
 

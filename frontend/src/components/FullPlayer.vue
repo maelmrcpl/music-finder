@@ -69,7 +69,7 @@ async function submit() {
 }
 const options = ref(false) // sur mobile, la place manque : les réglages se déplient
 function pick(id: Service) {
-  if (state.service === id) return
+  if (state.service === id && state.phase !== 'failed') return
   choose(id)
   if (state.queue.length > 1 || endless.value) show(id === 'deezer' ? 'Deezer pour ce titre seulement' : `${SERVICES[id].name} pour toute l’écoute`)
 }

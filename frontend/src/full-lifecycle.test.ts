@@ -526,6 +526,33 @@ test('aperçu de 30 secondes : reconnu, et YouTube repart du début', async () =
   expect(full.main.value).toBe('youtube')
 })
 
+test('un extrait essayé au milieu d’un titre : YouTube reprend où il en était, l’historique aussi', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(90, 200)
+  full.choose('spotify')
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
+  full.close()
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('Spotify choisi sur un titre qu’il n’a pas : le titre continue, et on dit quand il prendra la suite', async () => {
+  const a = add(['aaaaaaaaaaa'])
+  await full.listen(a, [a, add([], SPOTIFY)])
+  await flushPromises()
+  heard('youtube').playing(true)
+  full.prefer('spotify')
+  await flushPromises()
+  expect(full.state).toMatchObject({ service: 'youtube', playing: true, message: 'Spotify prendra la suite au prochain titre.' })
+})
+
 test('Spotify affiché mais muet : on demande un clic ; s’il jouait déjà, on passe un titre, pas la liste', async () => {
   vi.useFakeTimers()
   const list = [add([], SPOTIFY), ...'tuvwx'.split('').map((letter) => add([], letter.repeat(22)))]

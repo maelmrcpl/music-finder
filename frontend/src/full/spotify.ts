@@ -9,6 +9,7 @@ interface Playback {
 }
 type Message = { from: 'spotify' } & ({ type: 'ready' } | { type: 'loaded' } | { type: 'failed' } | Playback)
 
+const EXCERPT = 31_000 // ms : au plus long, ce que Spotify donne sans compte connecté
 const END = 400 // ms : Spotify s'arrête parfois juste avant la fin annoncée
 
 /**
@@ -40,6 +41,12 @@ export async function spotify(host: HTMLElement, listener: Listener): Promise<Dr
     }
     // Spotify peut remplacer un titre par son équivalent local : on n'écarte que le titre précédent.
     if (data.id === previous) return listener.alive()
+    // Un extrait est pris au milieu du titre : y reprendre à 1 min 30 tomberait après sa fin, sans un son.
+    if (wanted.at && data.duration > 0 && data.duration < EXCERPT) {
+      wanted = { id: wanted.id, at: 0 }
+      listener.alive()
+      return start()
+    }
     const over = data.duration > 0 && data.position >= data.duration - END
     if (!data.paused && !over) started = true
     listener.progress(data.position / 1000, data.duration / 1000)
