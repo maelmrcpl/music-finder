@@ -1,21 +1,29 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import AddToProfile from '../components/AddToProfile.vue'
 import Icon from '../components/Icon.vue'
 import PlaylistImport from '../components/PlaylistImport.vue'
 import ProfileTabs from '../components/ProfileTabs.vue'
 import SearchBox from '../components/SearchBox.vue'
+import ServiceChoice from '../components/ServiceChoice.vue'
 import ShareButton from '../components/ShareButton.vue'
 import SlowedChoice from '../components/SlowedChoice.vue'
+import SpotifyLink from '../components/SpotifyLink.vue'
 import VerdictButtons from '../components/VerdictButtons.vue'
 import { useFull } from '../useFull'
 import { DISCOVERY, INTENSITY, MAX_SEEDS, useProfiles, VERDICTS } from '../useProfiles'
 import { useRadio } from '../useRadio'
 
 const { profile, unsaved, tired, wake } = useProfiles()
-const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, skipSeeds, forget, restart, retry } = useRadio()
+const { station, state, isSeed, current, coming, start, set, addSeeds, removeSeed, bringBack, skipSeeds, forget, restart, retry } = useRadio()
 const full = useFull()
 const given = computed(() => station.value.opinions.filter((o) => o.verdict !== 'fini' && o.verdict !== 'passe').reverse())
+// Avec Spotify, on dit d'avance quels titres de départ il n'a pas.
+watch(
+  () => (full.main.value === 'spotify' ? station.value.seeds.map((t) => t.id) : []),
+  (ids) => full.identify(ids).catch(() => undefined),
+  { immediate: true },
+)
 const explained = {
   proche: 'Toujours au plus près de ce que tu aimes.',
   equilibre: 'Un titre sur sept va voir un peu plus loin.',
@@ -58,17 +66,21 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
         <ul v-if="station.seeds.length" class="songs long">
           <li v-for="track in station.seeds" :key="track.id">
             <img v-if="track.cover" :src="track.cover" alt="" width="40" height="40" /><span v-else class="blank" />
-            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}</span></span>
+            <span class="names"><strong>{{ track.title }}</strong><span>{{ track.artist }}<template v-if="full.main.value === 'spotify' && full.lacking(track.id)">, introuvable sur Spotify</template></span></span>
             <button type="button" class="icon" :aria-label="`Retirer ${track.title} du départ`" title="Retirer" @click="removeSeed(track.id)"><Icon name="close" :size="16" /></button>
+            <SpotifyLink v-if="full.main.value === 'spotify' && full.lacking(track.id)" :track="track" @found="bringBack" />
           </li>
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeeds([$event])" />
-        <PlaylistImport />
-        <AddToProfile v-if="unsaved && station.seeds.length" :tracks="station.seeds" label="Garder dans un profil" />
-        <ShareButton v-if="station.seeds.length" kind="radio" :name="unsaved ? 'Mode infini' : profile.name" :tracks="station.seeds" :settings="station.settings" />
-        <button v-if="!state.on" type="button" class="button primary"  :disabled="!station.seeds.length || state.loading" @click="start">
+        <ServiceChoice />
+        <button v-if="!state.on" type="button" class="button primary" :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : 'Lancer' }}
         </button>
+        <PlaylistImport />
+        <div v-if="station.seeds.length" class="keep">
+          <AddToProfile v-if="unsaved" :tracks="station.seeds" label="Garder dans un profil" />
+          <ShareButton kind="radio" :name="unsaved ? 'Mode infini' : profile.name" :tracks="station.seeds" :settings="station.settings" />
+        </div>
       </section>
 
       <section v-if="state.on" aria-labelledby="suite">

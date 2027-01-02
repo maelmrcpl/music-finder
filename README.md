@@ -8,7 +8,13 @@ Donne un titre, l'outil trouve des morceaux qui s'en rapprochent vraiment, expli
 ./run.sh
 ```
 
-Puis ouvrir <http://localhost:8000>. Le premier lancement installe les dépendances. Il faut Python 3.11 à 3.13 et Node.js. Pour un autre port : `PORT=9000 ./run.sh`.
+Sous Windows, avec [Git](https://git-scm.com/download/win) installé, depuis PowerShell :
+
+```powershell
+.\run.cmd
+```
+
+Puis ouvrir <http://localhost:8000>. Le premier lancement installe les dépendances. Il faut Python 3.11 à 3.14 et Node.js. Pour un autre port : `PORT=9000 ./run.sh`, ou `$env:PORT=9000; .\run.cmd`.
 
 Aucune clé n'est nécessaire. Pour enrichir les tags avec Last.fm, copier `.env.example` en `.env` et y mettre une [clé gratuite](https://www.last.fm/api/account/create).
 
@@ -81,6 +87,8 @@ Le serveur ne télécharge et ne relaie aucune musique : il donne un identifiant
 1. **YouTube** : la vidéo est celle qu'a donnée la radio. Sinon, elle est cherchée sur YouTube Music, puis dans Wikidata, MusicBrainz et l'API YouTube si `YOUTUBE_API_KEY` est renseignée. Chaque vidéo est vérifiée (elle existe, son auteur permet l'intégration, ce n'est ni un concert ni un remix).
 2. **Spotify**, puis **Deezer** : en entier pour qui est connecté chez eux dans son navigateur, 30 secondes sinon.
 3. L'utilisateur peut coller lui-même le lien de la bonne vidéo. Son navigateur la retient.
+
+**Service d'écoute** (Mode infini, et « Options » du lecteur) : YouTube par défaut, ou Spotify. Spotify choisi, l'écoute continue et le mode infini ne passent que par lui. Un titre qu'il n'a pas est passé, jamais remplacé par une vidéo : ses [règles](https://developer.spotify.com/policy) interdisent de mêler ses titres à ceux d'un autre service. Le mode infini écarte d'avance ceux qu'on n'y trouve pas (`/api/services`) : le code ISRC est cherché dans ReccoBeats, puis le nom dans ListenBrainz. « Introuvable » ne veut pas dire absent : sur 77 titres de genres de niche, ReccoBeats en ignorait 34, et ListenBrainz n'en retrouvait que 4. « J'ai son lien Spotify » permet de coller le bon, retenu dans le navigateur. Écouter ne demande qu'un compte gratuit. Pour trouver ces titres tout seul, il faut un compte Premium, que Spotify exige pour créer une clé : renseigner `SPOTIFY_CLIENT_SECRET` en plus de `SPOTIFY_CLIENT_ID` : la recherche officielle de Spotify remplace alors ListenBrainz (écrit d'après sa documentation et testé sans vraie clé). Rien n'est connecté à Music Finder : le lecteur utilise la session Spotify déjà ouverte dans le navigateur. Firefox la cache aux lecteurs intégrés, et son correctif (`spotify-embed.js`) demande un clic à chaque titre : « Ouvrir Spotify » ouvre donc Spotify dans une fenêtre liée au site, où un seul clic suffit pour 30 jours ([règle de Firefox](https://developer.mozilla.org/docs/Web/Privacy/Guides/State_Partitioning)). C'est pourquoi `Cross-Origin-Opener-Policy` vaut `same-origin-allow-popups`. Sur téléphone et dans Safari, Spotify s'en tient aux extraits. Sans compte connecté, il ne donne que 30 secondes : à la fin du premier extrait, le site propose de continuer avec YouTube ou d'enchaîner les extraits. Si ReccoBeats ne répond pas, aucun titre n'est écarté : l'écoute attend et réessaie seule (`identified` dans la réponse de l'API). Deezer reste au choix, titre par titre : son lecteur ne dit pas quand un titre finit.
 
 Presque tous les titres ont ainsi une vidéo, sans clé. Sans les radios (`YOUTUBE_RADIOS=0`), environ un titre sur trois. Pour couvrir le reste, créer une [clé d'API](https://console.cloud.google.com/apis/credentials) dans le même projet Google que la connexion, la limiter à « YouTube Data API v3 » et la mettre dans `YOUTUBE_API_KEY`. Elle permet 100 nouveaux titres par jour ; les résultats sont gardés 30 jours, dans la base Postgres si elle existe.
 

@@ -329,7 +329,7 @@ defineExpose({ move, listen, save, queue, whole })
       <div v-else-if="silent" class="message" role="status">
         <p>Tous les critères sont à zéro : rien ne permet de classer les titres.</p>
         <button type="button" class="button" @click="Object.assign(settings.weights, balanced)">
-          Revenir au réglage équilibré
+          Revenir au réglage par défaut
         </button>
       </div>
       <div v-else-if="source && visible.length" ref="list">

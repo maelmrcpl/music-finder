@@ -22,7 +22,7 @@ function forget() {
 
     <h2>Dans ce navigateur</h2>
     <p>
-      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les vidéos que tu as corrigées. Ils
+      Tes réglages, tes recherches récentes, ta sélection, tes profils du mode infini, ton historique d’écoute et les liens YouTube et Spotify que tu as corrigés. Ils
       ne quittent pas ce navigateur, sauf si tu te connectes : ta sélection, tes recherches récentes et tes profils (titres de départ, avis, réglages et titres joués) rejoignent alors ton compte.
     </p>
     <button v-if="history.length" type="button" class="button" @click="forget">Effacer mon historique d’écoute</button>
@@ -37,6 +37,10 @@ function forget() {
       <a href="https://www.deezer.com/legal/personal-datas" target="_blank" rel="noopener noreferrer">Deezer</a>.
       Music Finder utilise les services API de YouTube. En écoutant une vidéo ou en créant une playlist YouTube, tu acceptes les
       <a href="https://www.youtube.com/t/terms?hl=fr" target="_blank" rel="noopener noreferrer">conditions de YouTube</a>.
+    </p>
+    <p>
+      « Ouvrir Spotify » permet à son lecteur de reconnaître ton compte sur ce site. Firefox garde cette permission 30 jours ;
+      elle s’efface depuis le cadenas de la barre d’adresse. Music Finder ne voit ni ton compte ni ta connexion.
     </p>
     <template v-if="accepted.length">
       <p>Tu as accepté : {{ accepted.map((s) => SERVICES[s].name).join(', ') }}.</p>

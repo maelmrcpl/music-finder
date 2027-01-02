@@ -20,6 +20,11 @@
     insisting = setTimeout(play, 1500, left - 1)
   }
 
+  // Spotify demande un chargement « lazy » : onglet caché ou fenêtre réduite, le titre suivant ne partirait jamais.
+  new MutationObserver(() => {
+    for (const frame of document.querySelectorAll('iframe[loading="lazy"]')) frame.loading = 'eager'
+  }).observe(document.documentElement, { childList: true, subtree: true })
+
   const open = () => {
     if (!api || !wanted) return
     const uri = `spotify:track:${wanted.id}`

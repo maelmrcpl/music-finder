@@ -1926,6 +1926,15 @@ kbd {
   .keyboard {
     display: none;
   }
+  .full .icon {
+    width: 44px;
+    height: 44px;
+  }
+  .full .presets button,
+  .options .presets button,
+  .full .text-button {
+    min-height: 44px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1948,6 +1957,32 @@ kbd {
   border-radius: 14px;
   background: var(--raised);
   box-shadow: var(--shadow);
+  /* Fenêtre basse : les réglages défilent, l'en-tête et la vidéo restent en place. */
+  display: flex;
+  flex-direction: column;
+  max-height: 100dvh;
+}
+.full:focus {
+  outline: none;
+}
+.full > header,
+.full.playing > .screen {
+  flex: none;
+}
+.full:not(.playing) > .screen,
+.full > footer {
+  min-height: 0;
+  overflow-y: auto;
+}
+/* Trop basse pour l'en-tête, la vidéo et des réglages utilisables : tout le lecteur défile. */
+@media (max-height: 340px), (min-width: 960px) and (max-height: 430px) {
+  .full.playing {
+    overflow-y: auto;
+  }
+  .full.playing > footer {
+    flex: none;
+    overflow: visible;
+  }
 }
 .full > header,
 .row-of-tools {
@@ -2044,6 +2079,27 @@ kbd {
 .full .check {
   font-size: 0.875rem;
 }
+.advice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+}
+.advice p {
+  flex-basis: 100%;
+}
+.waking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.keep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
 .full .services {
   display: flex;
   flex-wrap: wrap;
@@ -2059,6 +2115,12 @@ kbd {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 8px;
+}
+.relink {
+  grid-column: 2 / -1;
+}
+.relink .paste {
+  padding-bottom: 8px;
 }
 .paste label {
   display: grid;
@@ -2081,6 +2143,7 @@ kbd {
 @media (min-width: 960px) {
   /* Bord droit aligné sur la colonne de réglages : les résultats restent entièrement libres. */
   .full {
+    max-height: calc(100dvh - 84px); /* sans monter sur l'en-tête du site */
     --edge: calc(max(0px, (100vw - 1240px) / 2) + 350px);
     width: min(480px, calc(var(--edge) - 12px));
     margin-left: calc(var(--edge) - min(480px, var(--edge) - 12px));

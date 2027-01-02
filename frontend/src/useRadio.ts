@@ -11,6 +11,8 @@ import { useToast } from './useToast'
 
 const SENT = 60 // avis envoyés : les plus récents
 const AHEAD = 6 // titres demandés à la fois
+const WIDER = 12 // avec Spotify, où il en manque : le plus que le serveur donne
+const ROUNDS = 3 // demandes de suite quand aucun titre reçu n'est sur Spotify
 const LOW = 2 // titres restants à partir desquels on en redemande
 const MAX_HEARD = 600
 const AGAIN = 3000 // avant de redemander : le serveur a gardé ce qu'il avait déjà trouvé
@@ -74,11 +76,21 @@ async function ask(): Promise<RadioTrack[]> {
   return fetchRadio({
     judged: [...(kept.length ? kept : seeds).map((t) => judged(t, 'depart')), ...opinions.slice(-SENT).map((o) => judged(o.track, o.verdict))],
     played: played.slice(-MAX_PLAYED).map(named),
-    avoid: tired.value.slice(-MAX_PLAYED).map((t) => named(t.track)),
+    avoid: [...absent(), ...tired.value.map((t) => t.track)].slice(-MAX_PLAYED).map(named),
     known: settings.fresh ? [...library.selection.value, ...heard.value].slice(-MAX_HEARD).map(named) : [],
     ...settings,
-    count: AHEAD,
+    count: full.main.value === 'spotify' ? WIDER : AHEAD,
   })
+}
+
+/** Titres reçus que Spotify n'a pas, s'il est le service écouté : inutile de les redemander. */
+const absent = () => (full.main.value === 'spotify' ? [...given.values()].filter((t) => full.lacking(t.id) && !isSeed(t.id)) : [])
+
+/** Retire les titres que le service écouté n'a pas. Si la correspondance est en panne, on les garde tous. */
+async function playableHere(tracks: Song[]): Promise<Song[]> {
+  if (full.main.value !== 'spotify') return tracks
+  await full.identify(tracks.map((t) => t.id)).catch(() => undefined)
+  return tracks.filter((t) => !full.lacking(t.id)).slice(0, AHEAD)
 }
 
 /** Demande la suite. Une demande plus récente rend la précédente caduque. */
@@ -87,15 +99,25 @@ async function refresh(): Promise<Song[] | null> {
   state.loading = true
   state.problem = ''
   try {
-    const answer = await ask().catch(async (error) => {
-      if (!(error instanceof ApiError) || error.status !== 502) throw error
-      await new Promise((resolve) => setTimeout(resolve, AGAIN))
-      return mine === run ? ask() : []
-    })
-    if (mine !== run) return null
-    const tracks = answer.map(song)
-    give(tracks)
-    if (!tracks.length) state.problem = 'Plus aucun titre proche. Ajoute un titre de départ, ou retire un avis.'
+    let tracks: Song[] = []
+    let received = 1
+    for (let round = 0; round < ROUNDS && received && !tracks.length; round++) {
+      const answer = await ask().catch(async (error) => {
+        if (!(error instanceof ApiError) || error.status !== 502) throw error
+        await new Promise((resolve) => setTimeout(resolve, AGAIN))
+        return mine === run ? ask() : []
+      })
+      if (mine !== run) return null
+      received = answer.length
+      give(answer.map(song))
+      tracks = await playableHere(answer.map(song))
+      if (mine !== run) return null
+    }
+    if (!tracks.length) {
+      state.problem = received
+        ? 'Aucun des titres proches n’a été trouvé sur Spotify. Ajoute un titre de départ, ou écoute avec YouTube.'
+        : 'Plus aucun titre proche. Ajoute un titre de départ, ou retire un avis.'
+    }
     return tracks
   } catch (error) {
     if (mine === run) state.problem = error instanceof ApiError ? error.message : 'Le serveur ne répond pas.'
@@ -139,7 +161,8 @@ async function start() {
   const tracks = await refresh()
   if (!tracks?.length) return
   state.on = true
-  void full.listen(playable(tracks[0]), tracks.map(playable))
+  if (full.state.folded) full.unfold(false)
+  void full.listen(playable(tracks[0]), tracks.map(playable), 0, 1)
 }
 
 function stop() {
@@ -194,6 +217,13 @@ function addSeeds(tracks: (Partial<Song> & Pick<Song, 'id' | 'title' | 'artist'>
   if (!state.on) return
   line(coming.value)
   void follow()
+}
+/** Titre de départ passé faute d'être trouvé, puis retrouvé : il revient juste après celui en cours. */
+function bringBack(id: number) {
+  const seed = station.value.seeds.find((t) => t.id === id)
+  if (!state.on || !seed || full.state.track?.id === id) return
+  station.value.played = station.value.played.filter((t) => key(t) !== key(seed))
+  line(coming.value)
 }
 function removeSeed(id: number) {
   station.value.seeds = station.value.seeds.filter((t) => t.id !== id)
@@ -307,7 +337,17 @@ watch(
   },
 )
 
+// Plus rien à jouer chez Spotify dans ce qui était prévu : on demande d'autres titres.
+watch(
+  () => full.state.exhausted,
+  (over) => {
+    if (over && state.on && !state.loading && full.main.value === 'spotify') void follow()
+  },
+)
+// La suite déjà reçue a été choisie pour l'autre service.
+watch(full.main, () => state.on && void follow())
+
 export const useRadio = () => ({
   station, state: readonly(state), isSeed, current, verdict, coming,
-  start, stop, begin, listenFree, addTo, addSeeds, removeSeed, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
+  start, stop, begin, listenFree, addTo, addSeeds, removeSeed, bringBack, skipSeeds, set, judge, tire, choose, forget, restart, retry: () => follow(),
 })

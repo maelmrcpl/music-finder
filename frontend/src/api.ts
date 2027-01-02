@@ -46,6 +46,8 @@ export interface FullSources {
   deezer: number | null
   /** Faux quand une source tardait : redemander donnera peut-être mieux. */
   complete?: boolean
+  /** Faux quand la correspondance avec Spotify n'a pas répondu : `spotify` vide ne veut alors rien dire. */
+  identified?: boolean
 }
 async function get<T>(url: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch(url, { signal })
@@ -92,6 +94,12 @@ export async function readPlaylist(text: string): Promise<Playlist> {
   if (!response.ok) throw await failure(response)
   return response.json()
 }
+
+/** Où trouver un titre ailleurs que sur YouTube. */
+export type OtherSources = Pick<FullSources, 'spotify' | 'deezer'>
+/** Identifiants Spotify et Deezer de plusieurs titres (12 au plus). */
+export const fetchServices = (ids: number[]) =>
+  get<Record<string, OtherSources & { identified: boolean }>>(`/api/services?${new URLSearchParams(ids.map((id) => ['track_id', String(id)]))}`)
 
 /** Vérifie une vidéo collée par l'utilisateur. */
 export const checkVideo = (link: string) =>

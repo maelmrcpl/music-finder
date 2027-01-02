@@ -204,3 +204,17 @@ def test_karaokes_seuls_menent_a_l_original(client, monkeypatch):
     monkeypatch.setattr(main.app.state.finder.deezer, "search", search)
     tracks = client.get("/api/search", params={"q": "米津玄師 Lemon"}).json()["tracks"]
     assert [t["id"] for t in tracks] == [1, 2] and asked[1] == "Kenshi Yonezu Lemon"
+
+
+def test_services_de_plusieurs_titres(client):
+    found = client.get("/api/services?track_id=1&track_id=1&track_id=999999999").json()
+    assert set(found) == {"1", "999999999"} and set(found["1"]) == {"spotify", "deezer", "identified"}
+    assert found["999999999"] == {"spotify": None, "deezer": None, "identified": True}
+    for bad in ("", "?track_id=0", "?track_id=abc", "?" + "&".join(f"track_id={i}" for i in range(1, 14))):
+        assert client.get(f"/api/services{bad}").status_code == 422, bad
+
+
+def test_services_limites_par_visiteur(client, monkeypatch):
+    monkeypatch.setattr(main, "LOOKUPS", main.Throttle(3))
+    assert client.get("/api/services?track_id=1&track_id=2").status_code == 200
+    assert client.get("/api/services?track_id=3&track_id=4").status_code == 429

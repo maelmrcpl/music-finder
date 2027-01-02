@@ -41,6 +41,7 @@ let delays: Record<number, Promise<void>>
 let stage: HTMLElement
 let id = 0
 let groups: number[][] = []
+let broken = false // correspondance Spotify en panne
 const add = (youtube: string[], spotify: string | null = null) => {
   sources[++id] = { youtube, spotify, deezer: id }
   return track(id)
@@ -61,11 +62,17 @@ beforeEach(() => {
   sources = {}
   delays = {}
   groups = []
+  broken = false
   vi.stubGlobal('fetch', async (url: string) => {
     if (url.startsWith('/api/videos')) {
       const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
       groups.push(ids)
       return { ok: true, status: 200, json: async () => Object.fromEntries(ids.map((i) => [i, (sources[i] as { youtube: string[] })?.youtube ?? []])) }
+    }
+    if (url.startsWith('/api/services')) {
+      const ids = [...new URLSearchParams(url.split('?')[1]).values()].map(Number)
+      const found = (i: number) => ({ spotify: broken ? null : ((sources[i] as { spotify: string | null })?.spotify ?? null), deezer: i, identified: !broken })
+      return { ok: true, status: 200, json: async () => Object.fromEntries(ids.map((i) => [i, found(i)])) }
     }
     const wanted = Number(url.split('/').at(-1))
     await delays[wanted]
@@ -258,7 +265,7 @@ test('longue liste sans vidéos : cherchée par groupes, en une poignée de dema
   expect(fake.calls).toContain('youtube:open:ccccccccccc:0')
 })
 
-test('vidéos entières seulement : YouTube même si Spotify a été choisi avant', async () => {
+test('Spotify choisi : l’écoute continue le suit, même en titres entiers seulement', async () => {
   const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'], 't'.repeat(22))]
   await full.listen(a, [a, b])
   await flushPromises()
@@ -267,7 +274,7 @@ test('vidéos entières seulement : YouTube même si Spotify a été choisi avan
   full.onlyWhole.value = true
   full.step(1)
   await flushPromises()
-  expect(fake.calls.at(-1)).toBe('youtube:open:bbbbbbbbbbb:0')
+  expect(fake.calls.at(-1)).toBe(`spotify:open:${'t'.repeat(22)}:0`)
 })
 
 test('essayer un aperçu n’efface pas la position et ne saute pas le titre', async () => {
@@ -403,4 +410,414 @@ test('nouvel essai abandonné si on ferme ou replie entre-temps, et jamais sans 
   full.close()
   await vi.advanceTimersByTimeAsync(60_000)
   expect(full.state.phase).toBe('idle')
+})
+
+/* Spotify comme service de toute l'écoute */
+
+test('Spotify choisi : un titre absent est passé, jamais remplacé par sa vidéo', async () => {
+  const [a, b, c] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb']), add(['ccccccccccc'], 'u'.repeat(22))]
+  full.prefer('spotify')
+  await full.listen(a, [a, b, c])
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(199, 200)
+  heard('spotify').ended()
+  await flushPromises()
+  expect(full.state.track?.id).toBe(c.id)
+  expect(fake.calls.filter((call) => call.includes(':open:'))).toEqual([`spotify:open:${SPOTIFY}:0`, `spotify:open:${'u'.repeat(22)}:0`])
+  expect(full.state.message).toBe(`« T${b.id} » est introuvable sur Spotify : passé.`)
+})
+
+test('extrait terminé : l’écoute s’arrête en le disant, puis continue comme on veut', async () => {
+  const [a, b, c] = [add(['aaaaaaaaaaa'], SPOTIFY), add([], 't'.repeat(22)), add(['ccccccccccc'])]
+  full.onlyWhole.value = true
+  full.prefer('spotify')
+  const excerpt = async () => {
+    await flushPromises()
+    heard('spotify').playing(true)
+    heard('spotify').progress(29, 29.7)
+    heard('spotify').ended()
+    await flushPromises()
+  }
+  await full.listen(a, [a, b, c])
+  await excerpt()
+  expect(full.state).toMatchObject({ cut: true, track: { id: a.id } })
+  full.chainExcerpts()
+  await flushPromises()
+  expect(full.state).toMatchObject({ cut: false, track: { id: b.id } })
+  expect(full.onlyWhole.value).toBe(true) // le réglage reste : YouTube ne mêlera pas d'extraits
+  await full.listen(b, [a, b, c]) // titre choisi : une nouvelle écoute redemande
+  await excerpt()
+  expect(full.state.cut).toBe(true)
+  full.prefer('youtube') // B n'a pas de vidéo : la suite reprend au titre d'après
+  await flushPromises()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:ccccccccccc:0')
+})
+
+test('Deezer essayé sur un titre : Spotify reste le service de l’écoute', async () => {
+  const a = add([], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a)
+  await flushPromises()
+  full.choose('deezer')
+  await flushPromises()
+  expect(full.state.service).toBe('deezer')
+  expect(full.main.value).toBe('spotify')
+})
+
+test('Spotify choisi, plus rien chez lui : on le dit, et YouTube reprend en un clic', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'])]
+  full.prefer('spotify')
+  await full.listen(a, [a, b])
+  await flushPromises()
+  heard('spotify').playing(true)
+  full.step(1)
+  await flushPromises()
+  expect(full.state).toMatchObject({ phase: 'failed', exhausted: true, message: 'Plus aucun titre de la liste n’a été trouvé sur Spotify.' })
+  full.prefer('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:bbbbbbbbbbb:0')
+})
+
+test('correspondance en panne : la liste ne défile pas, et l’écoute repart seule', async () => {
+  vi.useFakeTimers()
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'], 'u'.repeat(22))]
+  full.provide(a.id, 'aaaaaaaaaaa')
+  full.provide(b.id, 'bbbbbbbbbbb')
+  full.prefer('spotify')
+  broken = true
+  void full.listen(a, [a, b], 0, 1)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(full.state.track?.id).toBe(a.id)
+  expect(full.state.message).toContain('Nouvel essai automatique')
+  broken = false
+  await vi.advanceTimersByTimeAsync(1_100)
+  expect(fake.calls.at(-1)).toBe(`spotify:open:${SPOTIFY}:0`)
+})
+
+test('titre du mode infini, connu par sa seule vidéo : Spotify et Deezer deviennent possibles', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.provide(a.id, 'aaaaaaaaaaa')
+  await full.listen(a)
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0') // sans attendre le reste
+  expect(full.available.value).toEqual(['youtube', 'spotify', 'deezer'])
+})
+
+test('titre choisi absent de Spotify : la vidéo, en le disant', async () => {
+  const a = add(['aaaaaaaaaaa'])
+  full.prefer('spotify')
+  await full.listen(a)
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
+  expect(full.state.message).toBe('Titre introuvable sur Spotify : voici YouTube.')
+})
+
+test('aperçu de 30 secondes : reconnu, et YouTube repart du début', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a)
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  expect(full.preview.value).toBe(true)
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
+  expect(full.main.value).toBe('youtube')
+})
+
+test('un extrait essayé au milieu d’un titre : YouTube reprend où il en était, l’historique aussi', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(90, 200)
+  full.choose('spotify')
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
+  full.close()
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('reprise à 1 min 30 avec Spotify, qui n’a qu’un extrait : YouTube repart bien de 1 min 30', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.history.value = [{ track: a, time: 90, duration: 200 }]
+  full.prefer('spotify')
+  await full.resume(full.history.value[0])
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]])
+})
+
+test('titre disparu de Deezer, absent de Spotify : on passe au suivant sans attendre', async () => {
+  const [a, lost, c] = [add([], SPOTIFY), track(++id), add([], 'u'.repeat(22))] // « lost » : erreur du serveur
+  full.prefer('spotify')
+  await full.listen(a, [a, lost, c])
+  await flushPromises()
+  heard('spotify').playing(true)
+  full.step(1)
+  await flushPromises()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe(`spotify:open:${'u'.repeat(22)}:0`)
+})
+
+test('Spotify en panne pendant un extrait : YouTube repart d’où en était le vrai titre', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a, [a], 90, 1)
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  heard('spotify').failed(false)
+  await flushPromises()
+  expect(full.state.phase).toBe('failed')
+  full.prefer('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:90')
+})
+
+test('« précédent » ne mène pas aux titres absents ; de retour à YouTube, plus d’annonce sur Spotify', async () => {
+  const [a, b, c, d] = [add(['aaaaaaaaaaa']), add(['bbbbbbbbbbb']), add(['ccccccccccc'], SPOTIFY), add(['ddddddddddd'])]
+  full.prefer('spotify')
+  await full.listen(a, [a, b, c, d], 0, 1)
+  await flushPromises()
+  await flushPromises()
+  expect(full.state).toMatchObject({ track: { id: c.id }, message: '2 titres introuvables sur Spotify : passés.' })
+  expect(full.previous.value).toBeNull()
+  full.step(1)
+  await flushPromises()
+  expect(full.state.exhausted).toBe(true)
+  full.prefer('youtube')
+  await flushPromises()
+  full.step(-1)
+  await flushPromises()
+  expect(full.state).toMatchObject({ track: { id: c.id }, service: 'youtube', message: '' })
+  expect(full.previous.value?.id).toBe(b.id)
+})
+
+test('Spotify choisi sur un titre qu’il n’a pas : le titre continue, et on dit quand il prendra la suite', async () => {
+  const a = add(['aaaaaaaaaaa'])
+  await full.listen(a, [a, add([], SPOTIFY)])
+  await flushPromises()
+  heard('youtube').playing(true)
+  full.prefer('spotify')
+  await flushPromises()
+  expect(full.state).toMatchObject({ service: 'youtube', playing: true, message: 'Spotify prendra la suite au prochain titre.' })
+  full.prefer('youtube')
+  expect(full.state.message).toBe('')
+})
+
+test('Spotify puis Deezer choisis coup sur coup : la réponse tardive ne remet pas Spotify', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  sources[a.id] = { ...sources[a.id], identified: false }
+  await full.listen(a)
+  await flushPromises()
+  const door = gate()
+  const real = fetch
+  vi.stubGlobal('fetch', async (url: string) => (await door.closed, real(url)))
+  full.prefer('spotify')
+  full.choose('deezer')
+  door.open()
+  await flushPromises()
+  expect(full.state.service).toBe('deezer')
+})
+
+test('titre relancé du début : la position d’une écoute passée ne revient pas en changeant de service', async () => {
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  await full.listen(a)
+  await flushPromises()
+  heard('youtube').playing(true)
+  heard('youtube').progress(90, 200)
+  full.choose('spotify')
+  await flushPromises()
+  await full.listen(a)
+  await flushPromises()
+  full.choose('youtube')
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:aaaaaaaaaaa:0')
+  expect(full.history.value.map((e) => [e.time, e.duration])).toEqual([[90, 200]]) // jamais une durée nulle
+})
+
+test('serveur injoignable pendant l’enchaînement avec Spotify : l’écoute repart seule', async () => {
+  vi.useFakeTimers()
+  const [a, b] = [add([], SPOTIFY), add([], 't'.repeat(22))]
+  full.prefer('spotify')
+  await full.identify([a.id])
+  const real = fetch
+  vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('Failed to fetch')))
+  await full.listen(a, [a, b]) // A est connu, B ne peut pas être préparé
+  await vi.advanceTimersByTimeAsync(10)
+  heard('spotify').playing(true)
+  full.step(1)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(full.state.message).toContain('Nouvel essai automatique')
+  vi.stubGlobal('fetch', real)
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(fake.calls).toContain(`spotify:open:${'t'.repeat(22)}:0`)
+})
+
+test('Spotify affiché mais muet : on demande un clic ; s’il jouait déjà, on passe un titre, pas la liste', async () => {
+  vi.useFakeTimers()
+  const list = [add([], SPOTIFY), ...'tuvwx'.split('').map((letter) => add([], letter.repeat(22)))]
+  full.prefer('spotify')
+  void full.listen(list[0], list, 0, 1)
+  await vi.advanceTimersByTimeAsync(14_000)
+  expect(full.state).toMatchObject({ stalled: false, waking: true }) // rien à l'écran : pas de consigne impossible à suivre
+  heard('spotify').alive()
+  await vi.advanceTimersByTimeAsync(12_100)
+  expect(full.state).toMatchObject({ stalled: true, waking: false, phase: 'playing' })
+  heard('spotify').playing(true)
+  expect(full.state.stalled).toBe(false)
+  const silence = async () => {
+    await vi.advanceTimersByTimeAsync(10)
+    heard('spotify').alive()
+    await vi.advanceTimersByTimeAsync(12_100)
+  }
+  full.step(1)
+  await silence()
+  expect(full.state).toMatchObject({ stalled: true, track: { id: list[1].id } }) // parti d'un clic : rien ne dit qu'il sait démarrer seul
+  full.step(1)
+  await vi.advanceTimersByTimeAsync(10)
+  heard('spotify').playing(true) // tout seul, cette fois
+  full.step(1)
+  await silence()
+  expect(full.state.track?.id).toBe(list[4].id)
+  await silence()
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  expect(full.state).toMatchObject({ stalled: true, track: { id: list[4].id } })
+})
+
+test('replié avant le démarrage : rouvert, le lecteur muet demande toujours un clic', async () => {
+  vi.useFakeTimers()
+  const a = add([], SPOTIFY)
+  full.prefer('spotify')
+  void full.listen(a)
+  await vi.advanceTimersByTimeAsync(10)
+  heard('spotify').alive()
+  full.fold()
+  await vi.advanceTimersByTimeAsync(20_000)
+  heard('spotify').playing(false) // il confirme la pause
+  await vi.advanceTimersByTimeAsync(20_000)
+  full.unfold()
+  await vi.advanceTimersByTimeAsync(12_100)
+  expect(full.state.stalled).toBe(true)
+})
+
+test('correspondance partielle : un titre inconnu n’est ni passé ni dit absent', async () => {
+  vi.useFakeTimers()
+  const [a, b, c] = [add([], SPOTIFY), add(['bbbbbbbbbbb'], 't'.repeat(22)), add([], 'u'.repeat(22))]
+  full.prefer('spotify')
+  await full.identify([a.id, c.id])
+  for (const t of [a, b, c]) full.provide(t.id, 'bbbbbbbbbbb')
+  broken = true
+  void full.listen(a, [a, b, c], 0, 1)
+  await vi.advanceTimersByTimeAsync(10)
+  heard('spotify').playing(true)
+  full.step(1)
+  await vi.advanceTimersByTimeAsync(60_000) // plusieurs essais : le titre attendu n'est pas abandonné
+  expect(full.state.track?.id).toBe(b.id)
+  expect(full.state.message).toContain('Impossible de retrouver les titres sur Spotify')
+  expect(full.lacking(b.id)).toBe(false)
+  broken = false
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(fake.calls).toContain(`spotify:open:${'t'.repeat(22)}:0`)
+})
+
+test('trop de demandes pendant la recherche : l’écoute repart seule, après une minute', async () => {
+  vi.useFakeTimers()
+  const [a, b] = [add(['aaaaaaaaaaa']), add([], 't'.repeat(22))]
+  full.prefer('spotify')
+  await full.identify([a.id])
+  const real = fetch
+  vi.stubGlobal('fetch', async (url: string) =>
+    url.startsWith('/api/services') ? { ok: false, status: 429, json: async () => ({ detail: 'Trop de demandes à la suite.' }) } : real(url))
+  void full.listen(a, [a, b], 0, 1)
+  await vi.advanceTimersByTimeAsync(10)
+  expect(full.state.message).toBe('Trop de demandes à la suite. Nouvel essai automatique.')
+  vi.stubGlobal('fetch', real)
+  await vi.advanceTimersByTimeAsync(50_000)
+  expect(full.state.phase).toBe('failed')
+  await vi.advanceTimersByTimeAsync(11_000)
+  expect(fake.calls.at(-1)).toBe(`spotify:open:${'t'.repeat(22)}:0`)
+})
+
+test('YouTube choisi pendant la recherche sur Spotify : la vidéo lancée n’est pas coupée', async () => {
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'])]
+  full.prefer('spotify')
+  await full.identify([a.id, b.id])
+  await full.listen(a, [a, b, add([])])
+  await flushPromises()
+  const door = gate()
+  const real = fetch
+  vi.stubGlobal('fetch', async (url: string) => (url.startsWith('/api/services') && (await door.closed), real(url)))
+  full.step(1)
+  await flushPromises()
+  expect(full.state.phase).toBe('searching')
+  full.prefer('youtube')
+  await flushPromises()
+  door.open()
+  await flushPromises()
+  expect(fake.calls.at(-1)).toBe('youtube:open:bbbbbbbbbbb:0')
+  expect(full.state).toMatchObject({ phase: 'playing', track: { id: b.id }, exhausted: false })
+})
+
+test('Spotify en panne puis YouTube choisi : les nouveaux essais repartent de zéro', async () => {
+  vi.useFakeTimers()
+  const a = add(['aaaaaaaaaaa'], SPOTIFY)
+  full.onlyWhole.value = true
+  full.prefer('spotify')
+  fake.gates.spotify = new Promise(() => undefined)
+  void full.listen(a, [a], 0, 1)
+  await vi.advanceTimersByTimeAsync(3_600_000)
+  expect(full.state.message).toBe('Spotify ne répond pas pour le moment.')
+  fake.gates.youtube = new Promise(() => undefined)
+  full.prefer('youtube')
+  await vi.advanceTimersByTimeAsync(15_100)
+  expect(full.state.message).toContain('YouTube ne répond pas pour le moment. Nouvel essai automatique.')
+})
+
+test('qui écoute avec YouTube n’attend rien de la correspondance Spotify', async () => {
+  const urls: string[] = []
+  const real = fetch
+  vi.stubGlobal('fetch', async (url: string) => (urls.push(url), real(url)))
+  const [a, b] = [add(['aaaaaaaaaaa'], SPOTIFY), add(['bbbbbbbbbbb'], SPOTIFY)]
+  for (const t of [a, b]) sources[t.id] = { ...sources[t.id], identified: false } // ReccoBeats en panne
+  await full.listen(a, [a, b])
+  await flushPromises()
+  full.step(1)
+  await flushPromises()
+  expect(urls).toEqual([`/api/full/${a.id}`, `/api/full/${b.id}`])
+})
+
+test('« Ouvrir Spotify » : la fenêtre reste liée au site, et le titre repart dans un lecteur neuf au retour', async () => {
+  const a = add([], SPOTIFY)
+  full.prefer('spotify')
+  await full.listen(a, [a], 90)
+  await flushPromises()
+  heard('spotify').playing(true)
+  heard('spotify').progress(12, 29.7)
+  const open = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window)
+  full.openSpotify()
+  expect(open.mock.calls[0]).toEqual(['https://open.spotify.com/', 'spotify']) // ni noopener ni noreferrer : Firefox l'exige
+  fake.calls.length = 0
+  window.dispatchEvent(new Event('focus'))
+  await flushPromises()
+  expect(fake.calls).toEqual(['spotify:destroy', 'spotify:create', `spotify:open:${SPOTIFY}:90`])
+  heard('spotify').playing(true)
+  heard('spotify').progress(91, 200)
+  window.dispatchEvent(new Event('focus')) // plus tard : rien à refaire
+  await flushPromises()
+  expect(fake.calls).toHaveLength(3)
+  expect(full.preview.value).toBe(false)
+  open.mockRestore()
 })

@@ -1,78 +1,51 @@
 # Rapport de réveil
 
-Music Finder fait maintenant écouter les titres en entier sur le site, et sa recherche est plus rapide et plus juste. Le projet se construit sans erreur, 206 tests côté serveur et 95 côté interface passent, et la dernière vérification indépendante ne relève aucun défaut critique ou majeur.
+On peut maintenant choisir Spotify comme service d'écoute, et toute l'écoute le suit : listes, sélection et mode infini. YouTube reste le choix par défaut.
 
-Tout est sur la branche `overnight-ecoute-integrale`. `main` n'a pas bougé et rien n'a été mis en ligne.
+**Depuis :** les titres passent bien en entier avec un compte connecté. Dans Firefox, il fallait pourtant recliquer dans le lecteur à chaque titre. Le bouton « Ouvrir Spotify » règle cela en un clic, pour 30 jours. Confirmé avec un vrai compte, dans Firefox.
 
-## Lancer et tester
+Tout est sur la branche `overnight-service-ecoute`. `main` et `connexion-services` n'ont pas bougé, rien n'est envoyé sur GitHub ni mis en ligne.
 
-```bash
-git switch overnight-ecoute-integrale && ./run.sh
-```
-```bash
-.venv/bin/python -m pytest -q
-```
-```bash
-cd frontend && npm test
+## Lancer
+
+```powershell
+.\run.cmd
 ```
 
-À essayer : « Teardrop », puis « Tout écouter ».
+Puis ouvrir <http://localhost:8000>. Avant, `run.sh` ne pouvait pas démarrer sur ce PC.
 
-## Fonction principale
+## Ce qui change
 
-| | Avant | Maintenant |
-|---|---|---|
-| Premiers titres à écouter | 4,3 à 5,3 s | 1,4 à 3,2 s |
-| Recherche neuve terminée | 10,2 à 12,2 s | 7,6 à 10 s |
-| Poids par défaut | choisis à l'intuition | fondés sur 565 titres et 12 recherches |
-| Titres de départ | un seul | un à trois |
-| Nombre de résultats | 60 | 60, puis « Chercher plus loin » |
+- **Choix du service**, juste au-dessus de « Lancer » dans le mode infini et en bas du lecteur. Il est retenu dans le navigateur.
+- **Titre absent de Spotify :** il est passé, et le site le dit. Il n'est pas remplacé par une vidéo en cours d'écoute, car les règles de Spotify interdisent de mélanger.
+- **Mode infini :** la suite ne contient que des titres trouvés chez Spotify. Sur 84 titres proposés à partir de 7 départs, 75 y étaient.
+- **Sans compte Spotify connecté :** à la fin du premier extrait, deux boutons, « Continuer avec YouTube » ou « Enchaîner les extraits ».
+- **Pannes :** message clair, nouvel essai automatique, et YouTube proposé à côté.
 
-Durées mesurées sur trois mêmes titres, caches vides. Les tout premiers titres n'ont pas encore de score.
+## Corrigé en chemin
 
-Le tempo, la tonalité et l'ambiance pesaient 60 % du score. Pris seuls, ils ne reconnaissent pas mieux que le hasard les titres que les gens écoutent ensemble (0,50). La texture (0,61) et les affinités (0,69) y arrivent : elles pèsent maintenant 70 %. Le score global passe de 0,554 à 0,605 : le gain est modeste, mais présent sur 11 recherches sur 12. « Formidable » de Stromae reste mal servi.
-
-## Écoute entière sur le site
-
-Le serveur ne copie et ne relaie aucun titre entier. Il donne un identifiant, et le lecteur officiel du service joue dans la page : YouTube d'abord, puis Spotify, puis Deezer. La vidéo vient de Wikidata, de MusicBrainz, puis de l'API YouTube si une clé existe. L'utilisateur peut aussi coller le bon lien.
-
-- **Écoute continue :** les titres s'enchaînent, même en changeant de page. Ceux qui n'ont pas de vidéo entière sont passés.
-- **Reprise :** l'accueil propose de reprendre à la bonne seconde, avec la liste d'origine.
-- **Article de l'artiste :** le texte de Wikipédia se lit à côté de la vidéo, sans ses tableaux, listes et notes.
-- **Échecs gérés :** vidéo supprimée ou refusée, service bloqué, liste sans vidéo, serveur en panne.
-
-**Limite principale :** sans clé YouTube, environ 30 % des titres ont une vidéo (238 sur 791). Pour les autres, Spotify et Deezer ne jouent que 30 secondes à qui n'est pas connecté chez eux.
-
-## Audits
-
-Trois sous-agents indépendants ont testé et relu le projet, en deux ou trois passes chacun. Certaines corrections ont créé de nouveaux défauts, trouvés à la passe suivante puis corrigés à leur tour. Les derniers majeurs ont été confirmés corrigés sur la version finale.
-
-**Risque accepté :** le script de Spotify exige `eval`. Il vit dans une page à part, mais de même origine que le site : il faut lui faire la même confiance qu'à celui de YouTube. L'isoler vraiment demande un second domaine.
+- Spotify ne passait pas au titre suivant quand la page n'était pas affichée.
+- Le lecteur sortait de l'écran sur une petite fenêtre ou un téléphone couché.
+- Deux changements de profil au même instant : le second n'arrivait pas dans le compte (défaut ancien).
+- Le lanceur téléchargeait 18 Mo de modèle audio inutiles par défaut.
+- Le préréglage « Équilibré » des résultats s'appelle « Par défaut » : il donne presque tout le poids aux affinités.
 
 ## Décisions prises sans toi
 
-- **Lecteurs officiels** plutôt qu'aspirer YouTube, ce que ses règles interdisent.
-- **Paroles de chansons écartées :** elles sont protégées. Je n'ai pas cherché de fournisseur sous licence.
-- **Accord demandé** avant de charger YouTube, Spotify ou Deezer, à cause de leurs cookies.
-- **Limites par visiteur**, pour protéger tes quotas : 20 recherches par minute, 25 recherches YouTube par jour.
+- **Construire l'étape 1 avant ton test.** Ton étude la prévoyait si le test passait. Comme Spotify est un choix volontaire, avec un retour simple à YouTube, rien ne se dégrade si le test échoue.
+- **Pas de bouton « Se connecter à Spotify » :** il laisserait croire à une connexion au site, limitée à 5 personnes.
+- **Deezer reste au choix titre par titre :** son lecteur ne dit pas quand un titre finit.
+
+## Vérifications
+
+- 285 tests serveur et 176 tests d'interface passent, et l'interface se construit sans erreur.
+- Trois audits indépendants (QA, produit, code), en deux passes, puis un dernier contrôle du code. La dernière passe ne relève ni critique ni majeur, et les cinq mineurs trouvés ensuite sont corrigés.
+- **Non testé :** vrai téléphone, Safari, Firefox, lecteur d'écran, Vercel.
 
 ## Ce qui dépend de toi
 
-1. **Clé YouTube :** à créer dans ton projet Google, puis `YOUTUBE_API_KEY` dans `.env` et sur Vercel. C'est ce qui changera le plus l'écoute. Elle permet 100 nouveaux titres par jour.
-2. **Adresse de contact :** `VITE_CONTACT`, pour les pages légales. YouTube l'exige pour la création de playlists.
-3. **Avant toute publicité ou offre payante :** remplacer le modèle audio ou obtenir sa licence commerciale, obtenir l'accord de Deezer, passer aux offres payantes de Vercel et MetaBrainz, publier ton identité d'éditeur. YouTube interdit de faire payer l'accès à son lecteur.
+1. **Tes deux fichiers non commités** (`.gitignore` et `docs/connexion-services.md`) sont intacts, et toujours non commités.
 
 ## Ressources externes
 
-| Ressource | Licence |
-|---|---|
-| Wikidata, MusicBrainz (liens vidéo) | CC0 |
-| Articles de Wikipédia | CC BY-SA 4.0 |
-| Modèle Discogs-EffNet, déjà présent | CC BY-NC-SA 4.0, non commercial |
-| Police Archivo, déjà présente | SIL OFL 1.1 |
-
-L'image de partage et les nouvelles icônes ont été dessinées pour le projet.
-
-## Non testé
-
-Comptes Spotify et Deezer connectés, vraie clé YouTube, fin naturelle d'une vraie vidéo, Vercel, Safari, Firefox, lecteur d'écran.
+Aucune nouvelle image, police, musique ou librairie.

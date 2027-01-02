@@ -1,11 +1,14 @@
-"""Spotify : création d'une playlist sur le compte de l'utilisateur."""
+"""Spotify : playlist sur le compte de l'utilisateur, et recherche d'un titre au nom du site."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from ..http import Http, expecting
+from ..cache import Cache
+from ..config import DAY
+from ..http import Http, SourceError, expecting
 from ..text import clean_title, norm, same_artist, versions
 
 API = "https://api.spotify.com/v1"
@@ -51,3 +54,33 @@ class Spotify:
                 json={"uris": batch}, once=True,
             )
             yield url, start + len(batch)
+
+
+class SpotifyCatalog:
+    """Recherche officielle, avec la clé du site : aucun compte d'utilisateur n'est en jeu."""
+
+    def __init__(self, http: Http, cache: Cache, client_id: str, secret: str):
+        self.http, self.cache, self.auth = http, cache, (client_id, secret)
+        self._token, self._until = "", 0.0
+
+    async def track_id(self, track: dict[str, Any]) -> str | None:
+        async def produce() -> str | None:
+            try:
+                uri = await Spotify(self.http, await self._access()).find(track)
+            except SourceError as exc:
+                if exc.status == 401:
+                    self._until = 0.0  # jeton retiré avant l'heure : le prochain essai en demandera un autre
+                raise
+            return uri.rsplit(":", 1)[-1] if uri else None
+
+        return await self.cache.remember("sp_track", str(track["id"]), 7 * DAY, produce)
+
+    async def _access(self) -> str:
+        if time.time() >= self._until:
+            data = await self.http.json(
+                "spotify", "https://accounts.spotify.com/api/token", method="POST",
+                data={"grant_type": "client_credentials"}, auth=self.auth,
+            )
+            with expecting("spotify"):
+                self._token, self._until = str(data["access_token"]), time.time() + int(data["expires_in"]) - 60
+        return self._token

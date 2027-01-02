@@ -22,9 +22,11 @@ from .config import DAY
 from .http import Http, SourceError, expecting
 from .sources.deezer import ELSEWHERE, Deezer
 from .sources.links import matches_video, parse_link
+from .sources.listenbrainz import ListenBrainz
 from .sources.musicbrainz import MusicBrainz
 from .sources.radios import Radios
 from .sources.reccobeats import ReccoBeats
+from .sources.spotify import SpotifyCatalog
 from .sources.wikidata import Wikidata
 from .text import versions
 
@@ -38,6 +40,7 @@ SHARE = 25  # recherches YouTube par visiteur et par jour, sur les 100 du site
 PAUSE = 3600  # quota de YouTube épuisé : inutile de redemander avant une heure
 
 
+RESPITE = 20  # secondes sans interroger la correspondance Spotify après une panne
 OUTAGE = 300  # source en panne : on redemande vite
 
 
@@ -49,12 +52,15 @@ class FullTracks:
     def __init__(
         self, http: Http, cache: Cache, deezer: Deezer, reccobeats: ReccoBeats, musicbrainz: MusicBrainz,
         *, youtube_key: str = "", store: Store | None = None, radios: Radios | None = None,
+        listenbrainz: ListenBrainz | None = None, spotify: SpotifyCatalog | None = None,
     ):
         self.http, self.cache = http, cache
         self.deezer, self.reccobeats, self.musicbrainz = deezer, reccobeats, musicbrainz
         self.wikidata = Wikidata(http, cache)
         self.youtube_key, self.store, self.radios = youtube_key, store, radios
+        self.listenbrainz, self.spotify = listenbrainz, spotify
         self._paused_until = 0.0
+        self._unmatched_until = 0.0
         self._warming: set[asyncio.Task] = set()
         self._searching: dict[str, asyncio.Task] = {}
         self._asking_musicbrainz = 0
@@ -64,14 +70,13 @@ class FullTracks:
         """Identifiants du titre chez YouTube, Spotify et Deezer. None si le titre n'existe pas.
 
         `who` : visiteur, pour partager équitablement les recherches YouTube. `complete` : faux si
-        une source tardait encore.
+        une source de vidéos tardait encore. `identified` : faux si l'on n'a pas pu chercher chez Spotify.
         """
         track = await self.deezer.track(track_id, direct=True)
         if track is None:
             return None
-        (youtube, complete), spotify = await asyncio.gather(self._youtube(track, who), self._spotify(track))
-        deezer = track_id if track_id < ELSEWHERE else None
-        return {"youtube": youtube, "spotify": spotify, "deezer": deezer, "complete": complete}
+        (youtube, complete), others = await asyncio.gather(self._youtube(track, who), self._others(track))
+        return {"youtube": youtube, **others, "complete": complete}
 
     async def known_videos(self, track_id: int) -> list[str]:
         """Vidéos trouvées sans recherche payante. Une liste vide ne veut pas dire que le titre n'en a pas."""
@@ -80,6 +85,14 @@ class FullTracks:
             return (await self._youtube(track, None))[0] if track else []
         except SourceError:
             return []
+
+    async def elsewhere(self, track_id: int) -> dict[str, Any]:
+        """Identifiants chez Spotify et Deezer, sans chercher de vidéo. `identified` : faux si une source n'a pas répondu."""
+        try:
+            track = await self.deezer.track(track_id)
+        except SourceError:
+            return {"spotify": None, "deezer": None, "identified": False}
+        return await self._others(track) if track else {"spotify": None, "deezer": None, "identified": True}
 
     def learn(self, videos: dict[int, str]) -> None:
         """Retient la vidéo des titres venus des radios : il n'y aura plus à la chercher."""
@@ -273,13 +286,37 @@ class FullTracks:
             except StoreError:
                 pass
 
-    # ------------------------------------------------------------------ Spotify
+    # -------------------------------------------------------- Spotify et Deezer
 
-    async def _spotify(self, track: dict[str, Any]) -> str | None:
-        if not track["isrc"]:
+    async def _others(self, track: dict[str, Any]) -> dict[str, Any]:
+        spotify, identified = None, True
+        if track["isrc"]:
+            known = self.cache.get("rb_spotify", track["isrc"])
+            try:
+                if known is MISSING and time.time() < self._unmatched_until:
+                    raise SourceError("reccobeats", "en panne il y a un instant")
+                spotify = await asyncio.wait_for(self.reccobeats.spotify_id(track["isrc"]), PATIENCE)
+            except (SourceError, TimeoutError) as exc:
+                log.info("Spotify de %s : %r", track["id"], exc)
+                identified = False
+                # En panne, elle ferait attendre chaque titre, même pour qui écoute avec YouTube. Un délai dépassé
+                # peut venir de notre propre file d'attente : il ne dit rien d'elle.
+                if isinstance(exc, SourceError) and exc.status not in (400, 404) and time.time() >= self._unmatched_until:
+                    self._unmatched_until = time.time() + RESPITE
+        if spotify is None and (spotify := await self._matched(track)):
+            identified = True
+        return {"spotify": spotify, "deezer": track["id"] if track["id"] < ELSEWHERE else None, "identified": identified}
+
+    async def _matched(self, track: dict[str, Any]) -> str | None:
+        """Le même titre cherché par son nom. ReccoBeats ignore près d'un titre sur deux dans les genres de niche."""
+        if self.spotify:
+            search = self.spotify.track_id(track)
+        elif self.listenbrainz:
+            search = self.listenbrainz.spotify_id(track["artist"], track["album"] or "", track["title"])
+        else:
             return None
         try:
-            return await self.reccobeats.spotify_id(track["isrc"])
-        except SourceError as exc:
-            log.info("Spotify de %s : %s", track["id"], exc)
+            return await asyncio.wait_for(search, PATIENCE)
+        except (SourceError, TimeoutError) as exc:
+            log.info("Spotify de %s par son nom : %r", track["id"], exc)
             return None

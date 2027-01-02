@@ -234,7 +234,7 @@ async def full_track(
     if found is None:
         raise HTTPException(404, "Titre introuvable.")
     # Les mêmes titres reviennent souvent : l'hébergeur peut répondre à notre place.
-    shared = 86_400 if found["youtube"] else 3600
+    shared = 86_400 if found["youtube"] and found["identified"] else 3600
     response.headers["Cache-Control"] = f"public, max-age=300, s-maxage={shared}" if found["complete"] else "no-store"
     return found
 
@@ -244,6 +244,14 @@ async def videos(request: Request, track_ids: LookAhead) -> dict[str, list[str]]
     """Vidéos déjà connues de plusieurs titres d'un coup, pour l'écoute continue. Ne consomme pas le quota de YouTube."""
     _limit(LOOKUPS, request, len(track_ids))
     found = await asyncio.gather(*(_finder(request).full.known_videos(i) for i in dict.fromkeys(track_ids)))
+    return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
+
+
+@app.get("/api/services")
+async def services(request: Request, track_ids: LookAhead) -> dict[str, dict[str, Any]]:
+    """Identifiants Spotify et Deezer de plusieurs titres d'un coup, pour qui n'écoute pas avec YouTube."""
+    _limit(LOOKUPS, request, len(track_ids))
+    found = await asyncio.gather(*(_finder(request).full.elsewhere(i) for i in dict.fromkeys(track_ids)))
     return {str(i): v for i, v in zip(dict.fromkeys(track_ids), found)}
 
 

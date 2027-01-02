@@ -17,27 +17,41 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null || curl -s -m 2 -o /dev/null
   exit 1
 fi
 
-if [ ! -x .venv/bin/python ]; then
-  PYTHON=""
-  for candidate in python3.13 python3.12 python3.11 python3; do
-    if command -v "$candidate" >/dev/null 2>&1 &&
-      "$candidate" -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 13))'; then
-      PYTHON="$candidate"
+# Windows (Git Bash) range Python ailleurs, et son « python3 » n'est souvent qu'un raccourci vers le Microsoft Store.
+case "$(uname -s)" in
+  MINGW* | MSYS* | CYGWIN*) VENV=.venv/Scripts/python.exe ;;
+  *) VENV=.venv/bin/python ;;
+esac
+if [ ! -x "$VENV" ]; then
+  [ "$VENV" = .venv/bin/python ] && PYTHONS="python3.13 python3.12 python3.11 python3.14 python3" ||
+    PYTHONS="py:-3.13 py:-3.12 py:-3.11 py:-3.14 python"
+  CREATED=""
+  for candidate in $PYTHONS; do
+    command="${candidate%%:*}" version=""
+    [ "$command" = "$candidate" ] || version="${candidate#*:}"
+    if command -v "$command" >/dev/null 2>&1 &&
+      "$command" $version -c 'import sys; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 14))' 2>/dev/null; then
+      echo "Création de l'environnement Python..."
+      had=$([ -e .venv ] && echo 1 || true)
+      # Interrompu en route, un environnement à moitié fait passerait ensuite pour bon.
+      "$command" $version -m venv .venv || { [ -n "$had" ] || rm -rf .venv; echo "Environnement Python impossible à créer." >&2; exit 1; }
+      CREATED=1
       break
     fi
   done
-  [ -n "$PYTHON" ] || { echo "Python 3.11, 3.12 ou 3.13 est nécessaire." >&2; exit 1; }
-  echo "Création de l'environnement Python..."
-  "$PYTHON" -m venv .venv
+  [ -n "$CREATED" ] || { echo "Python 3.11 à 3.14 est nécessaire." >&2; exit 1; }
 fi
 if [ ! -f .venv/.installed ] || [ backend/requirements.txt -nt .venv/.installed ]; then
   echo "Installation des librairies Python..."
-  .venv/bin/pip install -q -r backend/requirements.txt
+  "$VENV" -m pip install -q --disable-pip-version-check -r backend/requirements.txt
   touch .venv/.installed
 fi
 
-backend/scripts/fetch_model.sh ||
-  echo "La texture sonore reposera sur librosa seul." >&2
+# Le modèle ne sert qu'à l'écoute des extraits, coupée par défaut (AUDIO_ANALYSIS).
+if "$VENV" -c 'import sys; from backend.app.config import AUDIO_ANALYSIS; sys.exit(not AUDIO_ANALYSIS)'; then
+  backend/scripts/fetch_model.sh ||
+    echo "La texture sonore reposera sur librosa seul." >&2
+fi
 
 if [ ! -f frontend/dist/index.html ] ||
   [ -n "$(find frontend/src frontend/index.html frontend/public -newer frontend/dist/index.html | head -1)" ]; then
@@ -52,7 +66,8 @@ if [ "${OPEN:-1}" = "1" ] && [ -t 1 ]; then
     for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
       if curl -s -m 1 -o /dev/null "$URL/api/health"; then
         if command -v open >/dev/null 2>&1; then open "$URL"
-        elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL"; fi
+        elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$URL"
+        elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe //c start "" "$URL"; fi
         break
       fi
       sleep 0.5
@@ -61,4 +76,4 @@ if [ "${OPEN:-1}" = "1" ] && [ -t 1 ]; then
 fi
 
 echo "Music Finder : $URL (Ctrl+C pour arrêter)"
-exec .venv/bin/python -m backend.app --port "$PORT"
+exec "$VENV" -m backend.app --port "$PORT"

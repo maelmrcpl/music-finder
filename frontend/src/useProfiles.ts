@@ -132,7 +132,8 @@ watch(all, (list) => {
     const now = print(p)
     const before = prints.get(p.id)
     prints.set(p.id, now)
-    if (before !== undefined && before !== now) p.changed = Date.now()
+    // Toujours après la version précédente : sinon, deux changements dans la même milliseconde n'en font qu'un pour le compte.
+    if (before !== undefined && before !== now) p.changed = Math.max(Date.now(), p.changed + 1)
   }
   save('profils', list)
 }, { deep: true, flush: 'sync' })

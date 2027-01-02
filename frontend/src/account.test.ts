@@ -379,6 +379,18 @@ test('profils : enregistrés dans le compte, la version la plus récente gagne',
   expect(useProfiles().profiles.value.map((p) => p.id)).not.toContain('autre')
 })
 
+test('profils : deux changements au même instant partent tous les deux vers le compte', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  await openApp()
+  await settle()
+  for (const name of ['Gaming', 'Parties']) {
+    useProfiles().rename('jeu', name)
+    await settle()
+    expect(server.profiles.profiles.find((p) => p.id === 'jeu')!.name).toBe(name)
+  }
+  clock.mockRestore()
+})
+
 test('profils servis avant la connexion : gardés à côté de ceux du compte, puis effacés à la déconnexion', async () => {
   useProfiles().all.value.find((p) => p.id === 'jeu')!.station = profileOf('jeu', 'D’ici', 1).station
   server.profiles = { version: 1, profiles: [profileOf('jeu', 'Du compte', 100, { name: 'Jeu' })], tired: [] }
