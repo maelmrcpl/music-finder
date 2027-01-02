@@ -71,7 +71,7 @@ async function submit() {
 const options = ref(false) // sur mobile, la place manque : les réglages se déplient
 function pick(id: Service) {
   if (state.service === id && state.phase !== 'failed') return
-  choose(id)
+  void act(() => choose(id))
   if (state.queue.length > 1 || endless.value) show(id === 'deezer' ? 'Deezer pour ce titre seulement' : `${SERVICES[id].name} pour toute l’écoute`)
 }
 /** Autre service avant d'avoir donné son accord : le bouton change de sens, le clavier reste dessus. */
