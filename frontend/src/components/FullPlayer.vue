@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { checkVideo } from '../api'
+import { phone } from '../device'
 import { SERVICES, useFull, type Service } from '../useFull'
 import { useMini } from '../useMini'
 import { useProfiles } from '../useProfiles'
@@ -79,12 +80,18 @@ async function switchOffer(id: Service) {
   await nextTick()
   card.value?.querySelector<HTMLElement>('.ask .primary')?.focus()
 }
+/** Le bouton cliqué disparaît avec son message : le clavier reste dans le lecteur. */
+async function act(action: () => void) {
+  action()
+  await nextTick()
+  if (document.activeElement === document.body) card.value?.focus({ preventScroll: true })
+}
 // Plus rien chez Spotify dans la liste, mais le mode infini cherche déjà d'autres titres : ce n'est pas une panne.
 const replacing = computed(() => state.exhausted && !!endless.value && radio.loading)
 </script>
 
 <template>
-  <section v-if="state.track" ref="card" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
+  <section v-if="state.track" ref="card" tabindex="-1" class="full" :class="[state.service, state.phase, { folded: state.folded }]" aria-label="Lecteur de titres entiers">
     <header>
       <button v-if="state.folded" type="button" class="round small" :aria-label="`Reprendre ${state.track.title} en entier`" @click="unfold()">
         <Icon name="play" :size="18" />
@@ -151,20 +158,21 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
       <p v-if="state.waking && state.phase === 'playing' && service" class="hint waking" role="status"><span class="spinner" />Chargement de {{ service.name }}</p>
       <div v-if="state.cut" class="advice" role="status">
         <p>Extrait terminé. Sans compte Spotify connecté, chaque titre s’arrête à 30 secondes.</p>
-        <button type="button" class="button primary" @click="prefer('youtube')">Continuer avec YouTube</button>
-        <button v-if="next || endless" type="button" class="button" @click="chainExcerpts">Enchaîner les extraits</button>
+        <button type="button" class="button primary" @click="act(() => prefer('youtube'))">Continuer avec YouTube</button>
+        <button v-if="next || endless" type="button" class="button" @click="act(chainExcerpts)">Enchaîner les extraits</button>
       </div>
       <div v-else-if="preview" class="advice" role="status">
-        <p>
+        <p v-if="phone">Extrait de 30 secondes. Pour des titres entiers, choisis YouTube.</p>
+        <p v-else>
           Extrait de 30 secondes. Pour le titre entier,
           <a href="https://accounts.spotify.com/fr/login" target="_blank" rel="noopener noreferrer">connecte-toi à Spotify</a>, puis appuie sur
           lecture dans son lecteur.
         </p>
-        <button v-if="available.includes('youtube')" type="button" class="button" @click="choose('youtube')">Revenir à YouTube</button>
+        <button v-if="available.includes('youtube')" type="button" class="button" @click="act(() => choose('youtube'))">Revenir à YouTube</button>
       </div>
       <div v-else-if="state.stalled" class="advice" role="status">
         <p>Spotify attend : appuie sur lecture dans son lecteur.</p>
-        <button v-if="available.includes('youtube')" type="button" class="button" @click="choose('youtube')">Revenir à YouTube</button>
+        <button v-if="available.includes('youtube')" type="button" class="button" @click="act(() => choose('youtube'))">Revenir à YouTube</button>
       </div>
       <p v-else-if="state.service === 'deezer' && state.phase === 'playing'" class="hint">
         Titre entier si tu es connecté à Deezer dans ce navigateur, sinon 30 secondes.
@@ -190,7 +198,7 @@ const replacing = computed(() => state.exhausted && !!endless.value && radio.loa
         </p>
         <button type="button" class="text-button more-options" :aria-expanded="options" @click="options = !options">Options</button>
       </div>
-      <label v-if="state.queue.length > 1" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Titres entiers seulement</label>
+      <label v-if="state.queue.length > 1 && main === 'youtube'" class="check" :class="{ tucked: !options }"><input v-model="onlyWhole" type="checkbox" />Titres entiers seulement</label>
       <div v-if="state.sources" class="services" :class="{ tucked: !options }">
         <div v-if="state.phase !== 'asking'" class="presets" role="group" aria-label="Écouter avec">
           <button v-for="id in available" :key="id" type="button" :aria-pressed="state.service === id" @click="pick(id)">

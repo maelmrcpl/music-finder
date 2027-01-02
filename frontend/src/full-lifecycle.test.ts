@@ -445,8 +445,13 @@ test('extrait terminé : l’écoute s’arrête en le disant, puis continue com
   full.chainExcerpts()
   await flushPromises()
   expect(full.state).toMatchObject({ cut: false, track: { id: b.id } })
-  full.onlyWhole.value = true
+  expect(full.onlyWhole.value).toBe(true) // le réglage reste : YouTube ne mêlera pas d'extraits
+  full.prefer('spotify')
+  full.choose('youtube')
+  full.prefer('spotify') // une nouvelle écoute redemande
+  await full.listen(b, [a, b, c])
   await excerpt()
+  expect(full.state.cut).toBe(true)
   full.prefer('youtube') // B n'a pas de vidéo : la suite reprend au titre d'après
   await flushPromises()
   await flushPromises()

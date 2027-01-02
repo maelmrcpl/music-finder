@@ -70,11 +70,11 @@ const day = (time: number) => new Date(time).toLocaleDateString('fr', { day: 'nu
           </li>
         </ul>
         <SearchBox v-if="station.seeds.length < MAX_SEEDS" :label="station.seeds.length ? 'Ajouter un titre de départ' : 'Choisir un titre de départ'" @select="addSeeds([$event])" />
-        <PlaylistImport />
         <ServiceChoice />
         <button v-if="!state.on" type="button" class="button primary" :disabled="!station.seeds.length || state.loading" @click="start">
           <span v-if="state.loading" class="spinner" /><Icon v-else name="infinite" :size="20" />{{ state.loading ? 'Recherche des premiers titres' : 'Lancer' }}
         </button>
+        <PlaylistImport />
         <div v-if="station.seeds.length" class="keep">
           <AddToProfile v-if="unsaved" :tracks="station.seeds" label="Garder dans un profil" />
           <ShareButton kind="radio" :name="unsaved ? 'Mode infini' : profile.name" :tracks="station.seeds" :settings="station.settings" />

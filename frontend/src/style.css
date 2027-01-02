@@ -1957,6 +1957,22 @@ kbd {
   border-radius: 14px;
   background: var(--raised);
   box-shadow: var(--shadow);
+  /* Fenêtre basse : les réglages défilent, l'en-tête et la vidéo restent en place. */
+  display: flex;
+  flex-direction: column;
+  max-height: 100dvh;
+}
+.full:focus {
+  outline: none;
+}
+.full > header,
+.full.playing > .screen {
+  flex: none;
+}
+.full:not(.playing) > .screen,
+.full > footer {
+  min-height: 0;
+  overflow-y: auto;
 }
 .full > header,
 .row-of-tools {
@@ -2111,9 +2127,7 @@ kbd {
 @media (min-width: 960px) {
   /* Bord droit aligné sur la colonne de réglages : les résultats restent entièrement libres. */
   .full {
-    /* Une fenêtre basse : le lecteur défile, il ne monte pas sur l'en-tête. */
-    max-height: calc(100dvh - 84px);
-    overflow-y: auto;
+    max-height: calc(100dvh - 84px); /* sans monter sur l'en-tête du site */
     --edge: calc(max(0px, (100vw - 1240px) / 2) + 350px);
     width: min(480px, calc(var(--edge) - 12px));
     margin-left: calc(var(--edge) - min(480px, var(--edge) - 12px));

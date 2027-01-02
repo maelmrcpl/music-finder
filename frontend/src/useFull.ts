@@ -97,7 +97,8 @@ const withoutVideo = reactive(new Set<number>())
 
 /** Titres passés par l'enchaînement : le service écouté ne les a pas. */
 const passed = reactive(new Set<number>())
-watch(only, () => (passed.clear(), missed.clear()), { flush: 'sync' })
+watch(only, () => (passed.clear(), missed.clear(), (excerptsOk = false)), { flush: 'sync' })
+let excerptsOk = false // extraits enchaînés à la demande : vaut pour cette écoute, sans toucher au réglage
 
 /** Identifiants chez Spotify et Deezer, pour les titres où ils sont connus avec certitude. */
 const others = reactive(new Map<number, OtherSources>())
@@ -438,7 +439,7 @@ const listener = (box: HTMLElement): Listener => {
       if (!heard() || awaiting || opened !== run) return
       state.playing = false
       // Fin d'un aperçu de 30 secondes : on reste sur le titre, avec l'explication à l'écran.
-      if (onlyWhole.value && isPreview()) return void (state.cut = true)
+      if (onlyWhole.value && !excerptsOk && isPreview()) return void (state.cut = true)
       finish()
     },
     failed(gone) {
@@ -462,7 +463,7 @@ function finish() {
 }
 /** Accepte d'enchaîner les extraits de 30 secondes, et passe au suivant. */
 function chainExcerpts() {
-  onlyWhole.value = false
+  excerptsOk = true
   state.cut = false
   finish()
 }
@@ -537,7 +538,7 @@ function fail(message: string) {
 function release() {
   clearTimeout(watchdog)
   const old = slot
-  state.waking = false
+  state.waking = excerpt.value = false
   slot = null // d'abord : ce que dit un lecteur qui se ferme ne compte plus
   old?.driver?.destroy()
   old?.box.remove()
@@ -701,6 +702,7 @@ function close() {
   clearTimeout(again)
   settle()
   release()
+  excerptsOk = false
   Object.assign(state, {
     track: null, queue: [], service: null, sources: null, phase: 'idle', message: '', exhausted: false, cut: false, playing: false, folded: false, time: 0, duration: 0,
   })

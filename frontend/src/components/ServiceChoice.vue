@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import { phone } from '../device'
 import { SERVICES, useFull, type MainService } from '../useFull'
 
 const { main, prefer } = useFull()
 const CHOICES: MainService[] = ['youtube', 'spotify']
-const phone = window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
 </script>
 
 <template>

@@ -100,6 +100,17 @@ test('passer à Spotify en cours d’écoute : même titre, et la suite est revu
   expect(useRadio().coming.value.every((t) => has(t.id))).toBe(true)
 })
 
+test('service changé dans le lecteur : on dit pour quoi il vaut', async () => {
+  await useRadio().begin([seed()])
+  await flushPromises()
+  const services = () => wrapper.findAll('.full .presets button')
+  await services().find((b) => b.text() === 'Spotify')!.trigger('click')
+  expect(wrapper.find('.toast').text()).toContain('Spotify pour toute l’écoute')
+  await services().find((b) => b.text() === 'Deezer')!.trigger('click')
+  expect(wrapper.find('.toast').text()).toContain('Deezer pour ce titre seulement')
+  expect(pick('Spotify').attributes('aria-pressed')).toBe('true')
+})
+
 test('premier accord : Spotify se propose à côté de YouTube', async () => {
   full.accepted.value = []
   await useRadio().begin([seed()])
