@@ -170,7 +170,7 @@ async def test_titre_absent_de_deezer_garde_avec_sa_video(listen):
     assert track["title"] == "Titre 0" and track["id"] >= ELSEWHERE and not track["has_preview"]
     assert track["link"] == "https://www.youtube.com/watch?v=proche00000"
     before = len(internet.calls)
-    assert await finder.full.find(track["id"]) == {"youtube": [], "spotify": None, "deezer": None, "complete": True}
+    assert await finder.full.find(track["id"]) == {"youtube": [], "spotify": None, "deezer": None, "complete": True, "identified": True}
     assert internet.calls[before] == "www.youtube.com/oembed", "la vidéo est vérifiée sans être cherchée"
     # On peut repartir de lui.
     music.near = [r for r in NEAR if r["videoId"] != "proche00000"]
